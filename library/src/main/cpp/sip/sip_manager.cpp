@@ -203,8 +203,8 @@ void SipManager::onMediaClosed(const int cid) {
     _stream_manager_ptr->callClosed(cid);
 }
 
-void SipManager::onG711DataReceived(uint8_t *g711, const size_t len) {
-    _jni_callback_ptr->onG711DataToJava(g711, len);
+void SipManager::onG711DataReceived(uint8_t *g711, const size_t len, int type) {
+    _jni_callback_ptr->onG711DataToJava(g711, len, type);
 }
 
 void SipManager::onPcmDataReceived(int16_t *pcm, const size_t samples) {

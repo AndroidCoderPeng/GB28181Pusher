@@ -61,7 +61,7 @@ public:
     // ============================================================
     void onPcmDataReceived(int16_t *pcm, size_t samples) override;
 
-    void onG711DataReceived(uint8_t *g711, size_t len) override;
+    void onG711DataReceived(uint8_t *g711, size_t len, int type) override;
 
     void onStreamStateChanged(int code, const std::string &message) override;
 

@@ -45,7 +45,7 @@ bool JniCallback::initialize(JNIEnv *env, jobject callback_obj) {
 
     _method_event = env->GetMethodID(cls, "onEventReceived", "(ILjava/lang/String;)V");
     _method_pcm = env->GetMethodID(cls, "onAudioReceived", "([S)V");
-    _method_g711 = env->GetMethodID(cls, "onRawAudioReceived", "([B)V");
+    _method_g711 = env->GetMethodID(cls, "onRawAudioReceived", "([BI)V");
 
     env->DeleteLocalRef(cls);
 
@@ -166,7 +166,7 @@ void JniCallback::onPcmDataToJava(int16_t *pcm, size_t samples) {
     }
 }
 
-void JniCallback::onG711DataToJava(uint8_t *g711, size_t len) {
+void JniCallback::onG711DataToJava(uint8_t *g711, size_t len, int type) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_g711 || !g711 || len == 0) {
@@ -197,7 +197,7 @@ void JniCallback::onG711DataToJava(uint8_t *g711, size_t len) {
                                 0,
                                 length,
                                 reinterpret_cast<const jbyte *>(g711));
-        env->CallVoidMethod(_callback_obj, _method_g711, j_g711_buffer);
+        env->CallVoidMethod(_callback_obj, _method_g711, j_g711_buffer, type);
         env->DeleteLocalRef(j_g711_buffer);
     }
 

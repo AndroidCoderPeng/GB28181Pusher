@@ -277,7 +277,7 @@ void StreamManager::handleAudioAnswer(const eXosip_event_t *event) {
     _logger.i("等待平台发送音频流...");
     thread_local std::vector<int16_t> pcm_buffer;
     _audio_receiver_ptr->start([this, decode_type](uint8_t *buffer, size_t len) -> void {
-        _stream_observer_ptr->onG711DataReceived(buffer, len);
+        _stream_observer_ptr->onG711DataReceived(buffer, len, decode_type);
         /**
          * len 就是 recv() 返回的接收字节数。
          *

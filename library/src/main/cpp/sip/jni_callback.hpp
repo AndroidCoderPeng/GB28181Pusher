@@ -28,7 +28,7 @@ public:
 
     void onPcmDataToJava(int16_t *pcm, size_t samples);
 
-    void onG711DataToJava(uint8_t *g711, size_t len);
+    void onG711DataToJava(uint8_t *g711, size_t len, int type);
 
 private:
     Logger _logger;

@@ -399,7 +399,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             }
         }
 
-        override fun onRawAudioReceived(g711: ByteArray) {
+        override fun onRawAudioReceived(g711: ByteArray, type: Int) {
             val copy = g711.copyOf() // 创建副本避免数据覆盖
             if (receivedRawChannel.trySend(copy).isFailure) {
                 Log.w(kTag, "raw channel full, dropping frame")
