@@ -15,12 +15,17 @@ import android.os.Environment
 import android.util.Log
 import android.view.SurfaceHolder
 import android.view.View
+import android.widget.Button
+import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.appbar.MaterialToolbar
 import com.pengxh.kt.lite.base.KotlinBaseActivity
 import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.extensions.timestampToCompleteDate
+import com.pengxh.kt.lite.widget.DeleteEditText
 import com.pengxh.media.GB28181Pusher
+import com.pengxh.media.R
 import com.pengxh.media.databinding.ActivityMainBinding
 import com.pengxh.media.extensions.chooseOptimalSize
 import com.pengxh.media.extensions.clear
@@ -53,6 +58,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
     private val kTag = "MainActivity"
     private val context = this
+
+    private var sipParameter: SipParameter? = null
 
     // SIP 注册、注销
     @Volatile
@@ -288,7 +295,75 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             }
         }
 
+        binding.configButton.setOnClickListener {
+            if (isRegistered) {
+                "请先注销当前推流再修改配置".show(context)
+                return@setOnClickListener
+            }
+            val dialog = AlertDialog.Builder(this).create()
+            val rootView = layoutInflater.inflate(R.layout.dialog_gb_config, null)
+            dialog.setView(rootView)
+            rootView.findViewById<MaterialToolbar>(R.id.toolbar)
+                .setOnMenuItemClickListener { menuItem ->
+                    when (menuItem.itemId) {
+                        R.id.menu_close_dialog -> dialog.dismiss()
+                    }
+                    true
+                }
+
+            rootView.findViewById<Button>(R.id.cancelButton).setOnClickListener {
+                dialog.dismiss()
+            }
+
+            rootView.findViewById<Button>(R.id.confirmButton).setOnClickListener {
+                val serverIp =
+                    rootView.findViewById<DeleteEditText>(R.id.serverIpView).text.toString()
+                val port =
+                    rootView.findViewById<DeleteEditText>(R.id.serverPortView).text.toString()
+                val serverId =
+                    rootView.findViewById<DeleteEditText>(R.id.serverIdView).text.toString()
+                val domainId =
+                    rootView.findViewById<DeleteEditText>(R.id.domainIdView).text.toString()
+                val deviceId =
+                    rootView.findViewById<DeleteEditText>(R.id.deviceIdView).text.toString()
+                val deviceName =
+                    rootView.findViewById<DeleteEditText>(R.id.deviceNameView).text.toString()
+                val password =
+                    rootView.findViewById<DeleteEditText>(R.id.passwordView).text.toString()
+                val longitude =
+                    rootView.findViewById<DeleteEditText>(R.id.longitudeView).text.toString()
+                val latitude =
+                    rootView.findViewById<DeleteEditText>(R.id.latitudeView).text.toString()
+                if (serverIp.isNotBlank() && port.isNotBlank() && serverId.isNotBlank() && domainId.isNotBlank() && deviceId.isNotBlank() && deviceName.isNotBlank() && password.isNotBlank() && longitude.isNotBlank() && latitude.isNotBlank()) {
+                    sipParameter = SipParameter(
+                        "",
+                        serverIp,
+                        port.toInt(),
+                        serverId,
+                        domainId,
+                        deviceId,
+                        generateSerialNumber(),
+                        deviceName,
+                        password,
+                        longitude.toDouble(),
+                        latitude.toDouble()
+                    )
+                    dialog.dismiss()
+                } else {
+                    "请填写完整信息".show(context)
+                }
+            }
+
+            dialog.setCancelable(false)
+            dialog.show()
+        }
+
         binding.registerButton.setOnClickListener {
+            if (sipParameter == null) {
+                "请先填写配置信息".show(context)
+                return@setOnClickListener
+            }
+
             // 防止快速重复点击
             it.isEnabled = false
 
@@ -299,25 +374,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                 return@setOnClickListener
             }
 
-            val sipParameter = SipParameter(
-                localHost,
-                "111.198.10.15",
-                22117, // wvp 22117, gbs 30390
-                "11010800002000000002",
-                "1101080000",
-                "11010800001300021220",
-                generateSerialNumber(),
-                "M1300021220",
-                "1234qwer",
-                116.3975,
-                39.9085,
-            )
-
-            lifecycleScope.launch(Dispatchers.IO) {
-                if (!isRegistered) {
-                    GB28181Pusher.register(sipParameter, sipEventCallback)
-                } else {
-                    GB28181Pusher.unregister()
+            sipParameter?.localHost = localHost
+            sipParameter?.let { parameter ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    if (!isRegistered) {
+                        GB28181Pusher.register(parameter, sipEventCallback)
+                    } else {
+                        GB28181Pusher.unregister()
+                    }
                 }
             }
         }

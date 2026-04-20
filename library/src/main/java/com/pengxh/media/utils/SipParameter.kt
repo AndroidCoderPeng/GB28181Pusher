@@ -15,15 +15,15 @@ package com.pengxh.media.utils
  * @param latitude          纬度
  */
 data class SipParameter(
-    val localHost: String,
-    val serverHost: String,
-    val serverPort: Int,
-    val serverCode: String,
-    val serverDomain: String,
-    val deviceCode: String,
-    val serialNumber: String,
-    val deviceName: String,
-    val password: String,
-    val longitude: Double,
-    val latitude: Double
+    var localHost: String,
+    var serverHost: String,
+    var serverPort: Int,
+    var serverCode: String,
+    var serverDomain: String,
+    var deviceCode: String,
+    var serialNumber: String,
+    var deviceName: String,
+    var password: String,
+    var longitude: Double,
+    var latitude: Double
 )

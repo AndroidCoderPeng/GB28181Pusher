@@ -29,11 +29,23 @@
         android:checked="true"
         android:text="添加水印" />
 
-    <Button
-        android:id="@+id/registerButton"
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="16dp"
-        android:text="流媒体注册" />
+        android:orientation="vertical">
+
+        <Button
+            android:id="@+id/configButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="国标参数配置" />
+
+        <Button
+            android:id="@+id/registerButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="流媒体注册" />
+    </LinearLayout>
 </FrameLayout>
