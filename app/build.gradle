@@ -1,3 +1,5 @@
+import java.text.SimpleDateFormat
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -19,10 +21,20 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            storeFile file('GB28181Pusher.jks')
+            storePassword '123456789'
+            keyAlias 'key0'
+            keyPassword '123456789'
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles 'proguard-rules.pro'
+            signingConfig signingConfigs.release
         }
     }
 
@@ -38,13 +50,24 @@ android {
     kotlinOptions {
         jvmTarget = '1.8'
     }
+
+    applicationVariants.configureEach {
+        outputs.configureEach {
+            outputFileName = "GB28181Pusher_${getBuildDate()}_${android.defaultConfig.versionName}.apk"
+        }
+    }
+}
+
+static def getBuildDate() {
+    SimpleDateFormat dateFormat = new SimpleDateFormat('yyyyMMdd', Locale.CHINA)
+    return dateFormat.format(System.currentTimeMillis())
 }
 
 dependencies {
     implementation fileTree(include: ['*.jar', '*.aar'], dir: 'libs')
     implementation project(':library')
     implementation 'com.github.AndroidCoderPeng:Kotlin-lite-lib:1.1.7'
-    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.core:core-ktx:1.17.0'
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'pub.devrel:easypermissions:3.0.0'
