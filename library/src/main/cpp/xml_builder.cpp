@@ -95,7 +95,7 @@ std::string XmlBuilder::buildCatalog(const std::string &sn,
 
     // 正确生成通道ID：设备ID + "0001" (子设备编号)
     std::string channel_id = device_code.substr(0, 16) + "0001";
-    item.append_child("DeviceID").text() = channel_id.c_str();
+    item.append_child("DeviceID").text() = device_code.c_str();
     item.append_child("Name").text() = "Channel01";
     item.append_child("Manufacturer").text() = "CasicGBDevice";
     item.append_child("Model").text() = "AndroidPhone";
