@@ -1,4 +1,4 @@
-package com.pengxh.media.ui
+package com.pengxh.pusher.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -25,15 +25,15 @@ import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.extensions.timestampToCompleteDate
 import com.pengxh.kt.lite.widget.DeleteEditText
 import com.pengxh.media.GB28181Pusher
-import com.pengxh.media.R
-import com.pengxh.media.databinding.ActivityMainBinding
-import com.pengxh.media.extensions.chooseOptimalSize
-import com.pengxh.media.extensions.clear
-import com.pengxh.media.utils.NetworkHelper
 import com.pengxh.media.utils.SipEventCallback
 import com.pengxh.media.utils.SipParameter
 import com.pengxh.media.utils.WatermarkOverlay
 import com.pengxh.media.utils.YuvEncoder
+import com.pengxh.pusher.R
+import com.pengxh.pusher.databinding.ActivityMainBinding
+import com.pengxh.pusher.extensions.chooseOptimalSize
+import com.pengxh.pusher.extensions.clear
+import com.pengxh.pusher.utils.NetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel

@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace 'com.pengxh.media'
+    namespace 'com.pengxh.pusher'
     compileSdk 36
 
     defaultConfig {

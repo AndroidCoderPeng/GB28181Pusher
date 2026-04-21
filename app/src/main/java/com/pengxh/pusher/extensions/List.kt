@@ -1,4 +1,4 @@
-package com.pengxh.media.extensions
+package com.pengxh.pusher.extensions
 
 import android.hardware.Camera
 import android.util.Log

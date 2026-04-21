@@ -1,4 +1,4 @@
-package com.pengxh.media.ui
+package com.pengxh.pusher.ui
 
 import android.Manifest
 import android.os.Build
@@ -7,8 +7,6 @@ import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import com.pengxh.kt.lite.extensions.navigatePageTo
 import pub.devrel.easypermissions.EasyPermissions
-import kotlin.collections.toMutableList
-import kotlin.collections.toTypedArray
 
 class PermissionActivity : AppCompatActivity(), EasyPermissions.PermissionCallbacks {
 
