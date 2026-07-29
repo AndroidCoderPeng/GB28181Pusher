@@ -9,6 +9,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -37,6 +40,7 @@ import com.pengxh.pusher.utils.NetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,7 +63,19 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     private val kTag = "MainActivity"
     private val context = this
 
-    private var sipParameter: SipParameter? = null
+    private var sipParameter = SipParameter(
+        "",
+        "111.198.10.15",
+        22175,
+        "11010800002000000002",
+        "1101080000",
+        "11010800001300021220",
+        generateSerialNumber(),
+        "M1300021220",
+        "1234qwer",
+        0.00,
+        0.00
+    )
 
     // SIP 注册、注销
     @Volatile
@@ -86,9 +102,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     private var audioRecord: AudioRecord? = null
     private var startTimeNs = 0L
     private val pcmDataChannel = Channel<Pair<ShortArray, Long>>(50)
+    private var encodeJob: Job? = null
 
     // 硬编码
-    private val yuvEncoder by lazy { YuvEncoder() }
+    private val yuvEncoder = YuvEncoder()
 
     // 媒体推送
     @Volatile
@@ -106,6 +123,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     private var receivedRawSaveJob: Job? = null
     private lateinit var rawAudioFile: File
     private val receivedRawChannel = Channel<ByteArray>(50)
+    private val connectivityManager by lazy { getSystemService(ConnectivityManager::class.java) }
+
+    @Volatile
+    private var autoReconnectEnabled = false
+
+    // 网络断开前是否已注册，用于网络恢复后自动重连
+    @Volatile
+    private var reconnectPending = false
 
     override fun setupTopBarLayout() {
 
@@ -120,7 +145,81 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     }
 
     override fun initOnCreate(savedInstanceState: Bundle?) {
+        connectivityManager.registerNetworkCallback(
+            NetworkRequest.Builder().build(), networkCallback
+        )
         binding.surfaceView.holder.addCallback(this)
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            Log.d(kTag, "onAvailable: 网络恢复")
+            if (autoReconnectEnabled && reconnectPending) {
+                reconnectPending = false
+                binding.registerButton.isEnabled = false
+                Log.i(kTag, "网络恢复，延迟1s后自动重新注册")
+
+                lifecycleScope.launch(Dispatchers.Main) {
+                    delay(1000L)
+
+                    val activeNetwork = connectivityManager.activeNetwork
+                    if (activeNetwork == null) {
+                        Log.w(kTag, "网络在延迟期间又断开，取消自动重连")
+                        reconnectPending = true
+                        return@launch
+                    }
+
+                    val localHost = NetworkHelper.findLocalHost()
+                    if (localHost.isNullOrBlank()) {
+                        "无法获取设备IP，重连失败".show(context)
+                        reconnectPending = true                  // 恢复标记，等待下次重试
+                        binding.registerButton.isEnabled = true  // 恢复按钮
+                        return@launch
+                    }
+
+                    sipParameter.localHost = localHost
+                    Log.i(kTag, "重新注册到 ${sipParameter.serverHost}:${sipParameter.serverPort}")
+
+                    withContext(Dispatchers.IO) {
+                        GB28181Pusher.register(sipParameter, sipEventCallback)
+                    }
+                }
+            }
+        }
+
+        override fun onLost(network: Network) {
+            Log.w(kTag, "onLost: 网络断开")
+            // 确认是否还有可用网络
+            if (connectivityManager.activeNetwork != null) {
+                Log.d(kTag, "其他网络仍可用，忽略")
+                return
+            }
+
+            if (isRegistered) {
+                reconnectPending = true
+                isRegistered = false
+                binding.registerButton.text = "流媒体注册"
+
+                // 停止推流
+                if (isPushing) {
+                    isPushing = false
+                    yuvDataChannel.clear()
+                    yuvEncoder.release()
+                    stopAudioRecording()
+                    stopIntercomAudio()
+                    receivedPcmChannel.clear()
+                    flushRawAudioFile()
+                    receivedRawChannel.clear()
+                }
+
+                GB28181Pusher.releaseMuxer()
+
+                // best-effort 尝试注销
+                lifecycleScope.launch(Dispatchers.IO) {
+                    GB28181Pusher.unregister()
+                }
+            }
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -153,11 +252,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
             // 调用 Native 旋转，直接操作 Direct Buffer
             GB28181Pusher.rotateYuv(
-                inputBuffer,
-                optimalSize.width,
-                optimalSize.height,
-                rotation,
-                outputBuffer
+                inputBuffer, optimalSize.width, optimalSize.height, rotation, outputBuffer
             )
 
             // 从 outputBuffer 读取到 byte[] 给编码器
@@ -272,7 +367,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     }
 
     private fun closeCamera() {
-        yuvEncoder.release()
+        if (yuvEncoder.isInitialized()) {
+            yuvEncoder.release()
+        }
+
         try {
             camera?.let {
                 it.stopPreview()
@@ -334,24 +432,21 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                     rootView.findViewById<DeleteEditText>(R.id.longitudeView).text.toString()
                 val latitude =
                     rootView.findViewById<DeleteEditText>(R.id.latitudeView).text.toString()
-                if (serverIp.isNotBlank() && port.isNotBlank() && serverId.isNotBlank() && domainId.isNotBlank() && deviceId.isNotBlank() && deviceName.isNotBlank() && password.isNotBlank() && longitude.isNotBlank() && latitude.isNotBlank()) {
-                    sipParameter = SipParameter(
-                        "",
-                        serverIp,
-                        port.toInt(),
-                        serverId,
-                        domainId,
-                        deviceId,
-                        generateSerialNumber(),
-                        deviceName,
-                        password,
-                        longitude.toDouble(),
-                        latitude.toDouble()
-                    )
-                    dialog.dismiss()
-                } else {
-                    "请填写完整信息".show(context)
-                }
+                sipParameter = SipParameter(
+                    "",
+                    serverIp,
+                    port.toInt(),
+                    serverId,
+                    domainId,
+                    deviceId,
+                    generateSerialNumber(),
+                    deviceName,
+                    password,
+                    longitude.toDouble(),
+                    latitude.toDouble()
+                )
+
+                dialog.dismiss()
             }
 
             dialog.setCancelable(false)
@@ -359,11 +454,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         }
 
         binding.registerButton.setOnClickListener {
-            if (sipParameter == null) {
-                "请先填写配置信息".show(context)
-                return@setOnClickListener
-            }
-
             // 防止快速重复点击
             it.isEnabled = false
 
@@ -374,8 +464,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                 return@setOnClickListener
             }
 
-            sipParameter?.localHost = localHost
-            sipParameter?.let { parameter ->
+            sipParameter.localHost = localHost
+            sipParameter.let { parameter ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     if (!isRegistered) {
                         GB28181Pusher.register(parameter, sipEventCallback)
@@ -397,6 +487,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         binding.registerButton.isEnabled = true
                         isRegistered = true
                         binding.registerButton.text = "注销流媒体"
+                        autoReconnectEnabled = true
+                        reconnectPending = false
                         initYuvEncoder()
                     }
 
@@ -404,6 +496,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         binding.registerButton.isEnabled = true
                         binding.registerButton.text = "流媒体注册"
                         isRegistered = false
+                        autoReconnectEnabled = false   // 用户主动注销，关闭自动重连
+                        reconnectPending = false       // 清除重连标记
                         // 停止推流相关资源
                         if (isPushing) {
                             isPushing = false
@@ -452,6 +546,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         flushRawAudioFile()
                         receivedRawChannel.clear()
                     }
+
+                    else -> {
+                        binding.registerButton.isEnabled = true
+                        if (autoReconnectEnabled && !isRegistered) {
+                            reconnectPending = true  // 自动重连失败，标记等待下次重试
+                        }
+                        Log.w(kTag, "未处理的响应码: $code, $content")
+                    }
                 }
             }
         }
@@ -472,6 +574,11 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     }
 
     private fun initYuvEncoder() {
+        // 先释放旧的，避免反复注册导致泄漏
+        if (::watermarkOverlay.isInitialized) {
+            watermarkOverlay.release()
+        }
+
         startTimeNs = System.nanoTime()
         val (rotatedWidth, rotatedHeight) = if (rotation == 90 || rotation == 270) {
             Pair(optimalSize.height, optimalSize.width)
@@ -507,9 +614,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     }
 
     private fun startEncodeFrame() {
+        if (encodeJob?.isActive == true) {
+            Log.w(kTag, "startEncodeFrame: 已在编码中")
+            return
+        }
+
         val company = "Casic"
         val location = "北京市海淀区永定路52号"
-        lifecycleScope.launch(Dispatchers.IO) {
+        encodeJob = lifecycleScope.launch(Dispatchers.IO) {
             var time = ""
             var lastTimeUpdate = 0L
             while (isActive && isPushing) {
@@ -530,11 +642,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
                         // 画面帧添加水印
                         watermarkOverlay.addWatermark(
-                            frame,
-                            company,
-                            time,
-                            location,
-                            watermarkedBuffer
+                            frame, company, time, location, watermarkedBuffer
                         )
 
                         // 编码带水印的帧
@@ -551,6 +659,11 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     }
 
     private fun startRecording() {
+        if (audioRecord != null) {
+            Log.w(kTag, "startRecording: 已在录音中")
+            return
+        }
+
         val recordPermission = ActivityCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO
         )
@@ -563,9 +676,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         val sampleRate = 8000 // G.711标准采样率
         val channelConfig = AudioFormat.CHANNEL_IN_MONO // 单声道
         val minBufferSize = AudioRecord.getMinBufferSize(
-            sampleRate,
-            channelConfig,
-            AudioFormat.ENCODING_PCM_16BIT
+            sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT
         )
         audioRecord = AudioRecord(
             MediaRecorder.AudioSource.MIC,
@@ -577,6 +688,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
         if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
             Log.e(kTag, "AudioRecord initialization failed")
+            audioRecord?.release()
+            audioRecord = null
             return
         }
 
@@ -637,25 +750,16 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             val sampleRate = 8000 // G.711标准采样率
             val channelConfig = AudioFormat.CHANNEL_OUT_MONO // 单声道
             val minBufferSize = AudioTrack.getMinBufferSize(
-                sampleRate,
-                channelConfig,
-                AudioFormat.ENCODING_PCM_16BIT
+                sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT
             )
-            val audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val audioFormat = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(channelConfig)
-                .build()
-            audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(audioAttributes)
-                .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(4 * minBufferSize)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
+            val audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+            val audioFormat = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate).setChannelMask(channelConfig).build()
+            audioTrack =
+                AudioTrack.Builder().setAudioAttributes(audioAttributes).setAudioFormat(audioFormat)
+                    .setBufferSizeInBytes(4 * minBufferSize).setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
         }
         Log.d(kTag, "initAudioTrack: 对讲音频初始化成功")
     }
@@ -672,7 +776,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         receivedPcmPlayJob = lifecycleScope.launch(Dispatchers.IO) {
             audioTrack?.play()
             try {
-                while (isActive && isPushing) {
+                while (isActive && isIntercomAudio) {
                     val pcm = withTimeoutOrNull(100) {
                         receivedPcmChannel.receive()
                     } ?: continue  // 超时后继续循环
@@ -725,22 +829,16 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         isIntercomAudio = false
         receivedPcmPlayJob?.cancel()
         receivedPcmPlayJob = null
-        audioTrack?.let {
-            try {
-                it.stop()
-                it.release()
-            } catch (e: Exception) {
-                Log.w(kTag, "释放 AudioTrack 异常: ${e.message}")
-            }
-        }
-        audioTrack = null
-        Log.d(kTag, "stopIntercomAudio: 停止语音对讲")
+        Log.d(
+            kTag,
+            "stopIntercomAudio: 停止语音对讲，不在此处释放 audioTrack，由 playIntercomAudio 的 finally 负责"
+        )
     }
 
     private fun saveRawAudioFile() {
         Log.d(kTag, "saveRawAudioFile(): 音频原始裸流保存协程启动...")
         receivedRawSaveJob = lifecycleScope.launch(Dispatchers.IO) {
-            while (isActive && isPushing) {
+            while (isActive && isIntercomAudio) {
                 try {
                     val rawData = withTimeoutOrNull(100) {
                         receivedRawChannel.receive()
@@ -788,8 +886,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
     override fun onDestroy() {
         super.onDestroy()
+        connectivityManager.unregisterNetworkCallback(networkCallback)
         closeCamera()
-        watermarkOverlay.release()
+
+        if (::watermarkOverlay.isInitialized) {
+            watermarkOverlay.release()
+        }
 
         stopAudioRecording()
         stopIntercomAudio()

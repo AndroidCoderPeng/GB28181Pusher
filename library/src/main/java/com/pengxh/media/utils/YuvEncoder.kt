@@ -9,6 +9,10 @@ import android.util.Log
 import com.pengxh.media.extensions.toNV12
 
 /**
+ * 硬编码器
+ * - 不要用lazy委托此类，因为会导致 isInitialized() 时序问题，就会导致初始化状态一直不对
+ *
+ * 支持以下格式：
  * - GB/T 28181 要求的 Annex B + PS
  * */
 class YuvEncoder() {
@@ -21,6 +25,11 @@ class YuvEncoder() {
     private var startTimeNs = 0L
     private lateinit var nv12Bytes: ByteArray
     private val encodeLock = Any()
+
+    @Volatile
+    private var isPrepared = false
+
+    fun isInitialized(): Boolean = isPrepared
 
     fun prepare(width: Int, height: Int, ts: Long, fps: Int, callback: H264DataCallback): Boolean {
         Log.d(kTag, "prepare: 初始化编码器, 宽高: $width x $height")
@@ -77,6 +86,7 @@ class YuvEncoder() {
                     Log.w(kTag, "request sync frame failed: ${e.message}")
                 }
             }
+            isPrepared = true
             return true
         } catch (e: Exception) {
             Log.w(kTag, "编码器初始化失败: ${e.message}", e)
@@ -86,12 +96,9 @@ class YuvEncoder() {
 
     fun encodeFrame(input: ByteArray) {
         synchronized(encodeLock) {
-            if (mediaCodec == null) return
+            if (!isPrepared) return
 
-            if (!::nv12Bytes.isInitialized) {
-                Log.w(kTag, "encodeFrame: encoder not prepared")
-                return
-            }
+            if (mediaCodec == null) return
 
             // encodeFrame size: 3110400
             val expected = width * height * 3 / 2
@@ -160,6 +167,7 @@ class YuvEncoder() {
         } finally {
             mediaCodec = null
             callback = null
+            isPrepared = false
         }
         Log.d(kTag, "编码器已释放");
     }
