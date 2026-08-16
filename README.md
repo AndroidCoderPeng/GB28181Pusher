@@ -1,4 +1,149 @@
-# Android平台（Java/Kotlin/C++）GB/T 28181-2016 推流与语音对讲技术详解
+# GB28181Pusher
+
+基于 Android（Java/Kotlin/C++）的 GB/T 28181-2016 国标推流与语音对讲
+SDK，支持设备注册、实时视频推流（H.264 + PS + RTP）与双向语音对讲（G.711 A/μ-law）。
+
+## 目录
+
+- [项目简介](#项目简介)
+- [功能特性](#功能特性)
+- [工程结构](#工程结构)
+- [环境要求](#环境要求)
+- [快速开始](#快速开始)
+- [接口说明](#接口说明)
+- [推流流程](#推流流程)
+- [语音对讲流程](#语音对讲流程)
+
+## 项目简介
+
+本项目实现了一套自主可控的 GB/T 28181 推流与语音对讲方案，核心链路（协议栈 +
+媒体处理）全栈自研，仅依赖开源基础库（osip2 / eXosip2 / libyuv），摆脱对第三方商业 SDK 的依赖。
+
+- **SIP 信令**：基于 eXosip2 实现设备注册、心跳保活、实时视频协商、语音对讲协商
+- **视频链路**：Camera1 采集（NV21）→ libyuv 旋转 → 硬件 H.264 编码 → MPEG-2 PS 封装 → RTP 分片发送
+- **音频链路**：AudioRecord 采集（PCM）→ G.711 μ/A 律编码 → PS 封装 → RTP 发送
+- **对讲链路**：接收平台 G.711 数据 → 解码为 PCM → AudioTrack 播放
+
+## 功能特性
+
+- 设备注册 / 注销（支持 Digest 认证）
+- 心跳保活
+- 实时视频推流（H.264 + MPEG-2 PS + RTP，支持 TCP / UDP 传输）
+- 双向语音对讲（G.711 μ-law / A-law）
+- 视频画面旋转（libyuv）
+- 水印叠加（公司名称 / 时间 / 位置）
+- 下行音频落盘（PCM / RAW 文件保存）
+
+## 工程结构
+
+```
+GB28181Pusher/
+├── app/                          # 示例应用（应用层）
+│   └── src/main/
+│       ├── java/com/pengxh/pusher/
+│       │   ├── PusherApplication.kt      # 应用入口
+│       │   ├── ui/
+│       │   │   ├── PermissionActivity.kt  # 权限申请
+│       │   │   └── MainActivity.kt        # 采集/编码/推流/对讲调度
+│       │   ├── extensions/                # 预览尺寸选择、列表扩展
+│       │   └── utils/NetworkHelper.kt     # 本机 IP 获取
+│       └── AndroidManifest.xml
+├── library/                      # 媒体核心库（SDK 模块）
+│   └── src/main/
+│       ├── cpp/                  # C++ 原生层
+│       │   ├── eXosip2/          # SIP 信令库
+│       │   ├── osip2/            # SIP 协议栈
+│       │   ├── osipparser2/      # SIP 消息解析
+│       │   ├── src/
+│       │   │   ├── sip/          # 注册/心跳/SDP/流管理
+│       │   │   ├── stream/       # PS 封装/头构建/RTP 发送
+│       │   │   ├── audio/        # G.711 编解码/环形缓冲
+│       │   │   └── video/        # H.264 分片
+│       │   ├── GB28181Pusher.cpp # JNI 入口
+│       │   └── CMakeLists.txt
+│       ├── java/com/pengxh/media/          # Kotlin API 层
+│       │   ├── GB28181Pusher.kt            # 对外 API
+│       │   └── utils/                      # 编码器/水印/参数/回调
+│       └── jniLibs/              # 预编译 .so（4 架构）
+├── share/                        # 技术文档与架构图
+├── build_*.sh                    # 依赖库交叉编译脚本
+└── sip_command.md                # SIP 信令示例
+```
+
+## 环境要求
+
+| 项                      | 要求                                     |
+|------------------------|----------------------------------------|
+| Android Gradle Plugin  | 8.10.0                                 |
+| Kotlin                 | 2.3.20                                 |
+| Gradle                 | 8.x（wrapper）                           |
+| NDK                    | 21.4.7075529                           |
+| CMake                  | 3.22.1                                 |
+| minSdk                 | 26（Android 8.0）                        |
+| targetSdk / compileSdk | 36                                     |
+| 支持架构                   | armeabi-v7a / arm64-v8a / x86 / x86_64 |
+
+## 快速开始
+
+### 1. 克隆并构建
+
+```bash
+git clone <仓库地址>
+cd GB28181Pusher
+./gradlew assembleDebug
+```
+
+### 2. 安装运行
+
+构建产物位于 `app/build/outputs/apk/`，安装到 Android 8.0 及以上设备后：
+
+1. 首次启动会申请相机、麦克风权限
+2. 点击「流媒体配置」，填写 SIP 平台参数：
+    - 服务器 IP / 端口
+    - 服务器账号（SIP 服务器 ID）
+    - 域 ID（服务器域）
+    - 设备 ID（国标设备编码）
+    - 设备名称、密码、经纬度
+3. 点击「流媒体注册」完成设备注册
+4. 平台侧下发拉流 / 对讲信令后，自动开始推流 / 对讲
+
+### 3. SIP 参数说明
+
+注册参数由 `SipParameter` 描述，字段含义如下：
+
+| 字段                       | 说明                   |
+|--------------------------|----------------------|
+| `localHost`              | 本地 IP（程序自动获取，无需手动填写） |
+| `serverHost`             | SIP 服务器 IP           |
+| `serverPort`             | SIP 服务器端口            |
+| `serverCode`             | SIP 服务器账号            |
+| `serverDomain`           | SIP 服务器域             |
+| `deviceCode`             | 设备国标编码（20 位）         |
+| `serialNumber`           | 设备序列号（自动生成）          |
+| `deviceName`             | 设备名称                 |
+| `password`               | 认证密码                 |
+| `longitude` / `latitude` | 经纬度                  |
+
+## 接口说明
+
+核心 API 封装在 `com.pengxh.media.GB28181Pusher` 单例对象中：
+
+| 方法                              | 说明                    |
+|---------------------------------|-----------------------|
+| `register(parameter, callback)` | 注册到国标平台               |
+| `unregister()`                  | 注销                    |
+| `rotateYuv(...)`                | 旋转 YUV（NV21）          |
+| `addOverlay(...)`               | 叠加水印                  |
+| `pushVideoFrame(h264, ptsUs)`   | 推送 H.264 视频帧（Annex B） |
+| `pushAudioFrame(pcm, ptsUs)`    | 推送 PCM 音频帧            |
+| `releaseMuxer()`                | 释放 PS 封装器             |
+| `shutdown()`                    | 销毁并回收所有资源             |
+
+事件通过 `SipEventCallback` 回调（含 SIP 事件码、下行 PCM / G.711 音频数据）。
+
+---
+
+# Android 平台（Java/Kotlin/C++）GB/T 28181-2016 推流与语音对讲技术详解
 
 ## 推流流程
 
