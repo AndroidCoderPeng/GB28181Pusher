@@ -74,9 +74,9 @@ GB28181Pusher/
 
 | 项                      | 要求                                     |
 |------------------------|----------------------------------------|
-| Android Gradle Plugin  | 8.10.0                                 |
+| Android Gradle Plugin  | 8.11.1                                 |
 | Kotlin                 | 2.3.20                                 |
-| Gradle                 | 8.x（wrapper）                           |
+| Gradle                 | 8.13                                   |
 | NDK                    | 21.4.7075529                           |
 | CMake                  | 3.22.1                                 |
 | minSdk                 | 26（Android 8.0）                        |
