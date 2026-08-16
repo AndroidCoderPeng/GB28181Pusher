@@ -12,12 +12,11 @@
 
 #include "libyuv.h"
 
-#include "logger.hpp"
-#include "utils.hpp"
-#include "audio/audio_processor.hpp"
-#include "sip/sip.hpp"
-#include "sip/sip_manager.hpp"
-#include "video/ps_muxer.hpp"
+#include "src/logger.hpp"
+#include "src/utils.hpp"
+#include "src/audio/audio_processor.hpp"
+#include "src/sip/sip_manager.hpp"
+#include "src/stream/ps_muxer.hpp"
 
 // 预分配旋转缓冲区（线程局部存储，最大支持 2K 分辨率）
 static constexpr int MAX_WIDTH = 2560;
@@ -48,7 +47,7 @@ Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject 
                                              jobject callback) {
     logger_ptr = std::make_unique<Logger>("JNI-MediaPusher");
 
-    Sip::SipParameter param;
+    SipParameter param;
     if (!Utils::get()->readSipParameter(env, parameter, param)) {
         // 错误日志已在函数内部打印
         return;

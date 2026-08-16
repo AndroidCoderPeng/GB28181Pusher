@@ -24,45 +24,55 @@ set_target_properties(libosipparser2 PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE
 add_library(libyuv SHARED IMPORTED)
 set_target_properties(libyuv PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libyuv.so)
 
-# 基础源文件
-set(BASE_SOURCES
+# JNI入口以及回调
+set(JNI_ENTRY_FUNCTION_SOURCE
         GB28181Pusher.cpp
-        pugixml.cpp
-        xml_builder.cpp
-        logger.cpp
-        sdp_parser.cpp
-        utils.cpp
-        rtp_sender.cpp
+        jni_callback.cpp
 )
 
-# SIP模块源文件
-set(SIP_SOURCES
-        sip/sip_manager.cpp
-        sip/sip_context.cpp
-        sip/register_manager.cpp
-        sip/heartbeat_manager.cpp
-        sip/event_dispatcher.cpp
-        sip/stream_manager.cpp
-        sip/response_sender.cpp
-        sip/jni_callback.cpp
+# 基础源文件
+set(BASE_SOURCES
+        src/logger.cpp
+        src/pugixml.cpp
+        src/ssrc.cpp
+        src/utils.cpp
 )
 
 # 视频模块源文件
 set(VIDEO_SOURCES
-        video/h264_splitter.cpp
-        video/header_builder.cpp
-        video/ps_muxer.cpp
+        src/video/h264_splitter.cpp
 )
 
 # 音频模块源文件
 set(AUDIO_SOURCES
-        audio/audio_processor.cpp
-        audio/audio_receiver.cpp
-        audio/ring_buffer.cpp
+        src/audio/audio_processor.cpp
+        src/audio/audio_receiver.cpp
+        src/audio/ring_buffer.cpp
+)
+
+# PS流模块源文件
+set(STREAM_SOURCES
+        src/stream/header_builder.cpp
+        src/stream/ps_muxer.cpp
+        src/stream/rtp_sender.cpp
+)
+
+# SIP模块源文件
+set(SIP_SOURCES
+        src/sip/event_dispatcher.cpp
+        src/sip/heartbeat_manager.cpp
+        src/sip/register_manager.cpp
+        src/sip/response_sender.cpp
+        src/sip/sdp_parser.cpp
+        src/sip/sip_context.cpp
+        src/sip/sip_manager.cpp
+        src/sip/stream_manager.cpp
+        src/sip/event_dispatcher.cpp
+        src/sip/xml_builder.cpp
 )
 
 # 合并所有源文件
-set(ALL_SOURCES ${BASE_SOURCES} ${SIP_SOURCES} ${VIDEO_SOURCES} ${AUDIO_SOURCES})
+set(ALL_SOURCES ${JNI_ENTRY_FUNCTION_SOURCE} ${BASE_SOURCES} ${VIDEO_SOURCES} ${AUDIO_SOURCES} ${STREAM_SOURCES} ${SIP_SOURCES})
 
 # 创建单一的共享库目标
 add_library(${CMAKE_PROJECT_NAME} SHARED ${ALL_SOURCES})
@@ -71,8 +81,10 @@ add_library(${CMAKE_PROJECT_NAME} SHARED ${ALL_SOURCES})
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/sip
         ${CMAKE_CURRENT_SOURCE_DIR}/video
         ${CMAKE_CURRENT_SOURCE_DIR}/audio
+        ${CMAKE_CURRENT_SOURCE_DIR}/stream
 )
 
 # 链接库
