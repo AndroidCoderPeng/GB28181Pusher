@@ -39,6 +39,8 @@ private:
     bool _is_waiting_for_idr = true;     // 等待接收IDR帧
     bool _is_idr_sent = false;
     std::mutex _muxer_mutex{};
+
+    std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 };
 
 

@@ -25,7 +25,9 @@ public:
                                              uint8_t audio_stream_type, uint8_t audio_stream_id);
 
     static std::vector<uint8_t> build_ps_pack_header(uint64_t pts_90k);
-};
 
+private:
+    static uint32_t calculate_crc32(const std::vector<uint8_t> &data, size_t length);
+};
 
 #endif //GB28181PUSHER_HEADER_BUILDER_HPP

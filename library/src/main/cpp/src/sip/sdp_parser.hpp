@@ -8,6 +8,9 @@
 #include <map>
 #include <regex>
 #include <string>
+#include <cstdint>
+#include <random>
+#include <vector>
 
 #include "src/global_definition.hpp"
 
@@ -23,6 +26,8 @@ public:
     SdpParser(const SdpParser &) = delete;
 
     SdpParser &operator=(const SdpParser &) = delete;
+
+    std::string random_ssrc();
 
     SdpStruct parse(const std::string &sdp);
 
@@ -45,6 +50,10 @@ public:
                                    bool alaw);
 
 private:
+    std::random_device _rd;
+    std::mt19937 _gen{_rd()};
+    std::uniform_int_distribution<int> _dis{100000, 999999};
+
     SdpStruct _sdp_struct{};
 };
 

@@ -16,7 +16,6 @@
 #include <sys/socket.h>
 
 #include "src/logger.hpp"
-#include "src/utils.hpp"
 
 #define LOG_TAG "JNI-RtpSender"
 
@@ -162,7 +161,7 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
     if (!ssrc.empty()) {
         ssrc_str = ssrc;
     } else {
-        ssrc_str = Utils::get()->random_ssrc();
+        ssrc_str = SdpParser::get()->random_ssrc();
     }
 
     // 在 GB28181 里通常是十进制 32 位 SSRC，所以应按十进制解析
@@ -172,13 +171,13 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
         // 验证整个字符串都被成功解析
         if (pos != ssrc_str.length()) {
             Logger::tag(LOG_TAG).e_fmt("SSRC 格式无效: %s", ssrc_str.c_str());
-            _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->random_ssrc(), nullptr, 10));
+            _ssrc = static_cast<uint32_t>(std::stoul(SdpParser::get()->random_ssrc(), nullptr, 10));
         } else {
             _ssrc = static_cast<uint32_t>(ssrc_val);
         }
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("SSRC 解析失败: %s, 使用随机值", e.what());
-        _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->random_ssrc(), nullptr, 10));
+        _ssrc = static_cast<uint32_t>(std::stoul(SdpParser::get()->random_ssrc(), nullptr, 10));
     }
 
     // 初始化 seq 为随机值

@@ -4,10 +4,8 @@
 
 #include "header_builder.hpp"
 
-#include "src/utils.hpp"
-
 std::vector<uint8_t> HeaderBuilder::build_pes_header(uint8_t stream_id, size_t len,
-                                                   uint64_t pts_90k) {
+                                                     uint64_t pts_90k) {
     // 前 6 字节（起始码 + stream_id + length）总是存在
     std::vector<uint8_t> pes_header(14); // 一般14字节即可满足需求，如果有私有字段，这个长度也需要变
 
@@ -80,7 +78,7 @@ std::vector<uint8_t> HeaderBuilder::build_pes_header(uint8_t stream_id, size_t l
 }
 
 std::vector<uint8_t> HeaderBuilder::build_system_header(const uint8_t video_stream_id,
-                                                      const uint8_t audio_stream_id) {
+                                                        const uint8_t audio_stream_id) {
     static const uint8_t system_header[] = {
             0x00, 0x00, 0x01,       // 起始码，固定值
             0xBB,                   // PS流ID，固定值
@@ -97,9 +95,9 @@ std::vector<uint8_t> HeaderBuilder::build_system_header(const uint8_t video_stre
 }
 
 std::vector<uint8_t> HeaderBuilder::build_ps_map(const uint8_t video_stream_type,
-                                               const uint8_t video_stream_id,
-                                               const uint8_t audio_stream_type,
-                                               const uint8_t audio_stream_id) {
+                                                 const uint8_t video_stream_id,
+                                                 const uint8_t audio_stream_type,
+                                                 const uint8_t audio_stream_id) {
     std::vector<uint8_t> psm;
 
     // 起始码和 PS Map ID
@@ -159,7 +157,7 @@ std::vector<uint8_t> HeaderBuilder::build_ps_map(const uint8_t video_stream_type
     psm[length_pos + 1] = psm_length & 0xFF;
 
     // CRC32校验【4字节】(从 PS Map ID 之后到 CRC 之前的所有字节)
-    uint32_t crc = Utils::get()->calculate_crc32(psm, 4, crc_pos - 4);
+    uint32_t crc = calculate_crc32(psm, crc_pos - 4);
     psm[crc_pos] = (crc >> 24) & 0xFF;
     psm[crc_pos + 1] = (crc >> 16) & 0xFF;
     psm[crc_pos + 2] = (crc >> 8) & 0xFF;
@@ -182,29 +180,29 @@ std::vector<uint8_t> HeaderBuilder::build_ps_pack_header(uint64_t pts_90k) {
     auto scr_ext = 0; // SCR extension，通常为 0
     // byte[4]:  '0100' + scr[32:30] + '1' + scr[29:28]
     ps_header[4] = 0x40                    // '0100 0000' 起始标记
-                   | ((scr >> 27) & 0x38)    // scr[32:30] 移到 bit[5: 3]
-                   | 0x04                     // marker_bit = 1 在 bit[2]
-                   | ((scr >> 28) & 0x03);   // scr[29:28] 移到 bit[1:0]
+            | ((scr >> 27) & 0x38)    // scr[32:30] 移到 bit[5: 3]
+            | 0x04                     // marker_bit = 1 在 bit[2]
+            | ((scr >> 28) & 0x03);   // scr[29:28] 移到 bit[1:0]
 
     // byte[5]: scr[27:20]
     ps_header[5] = (scr >> 20) & 0xFF;
 
     // byte[6]: scr[19:15] + '1' + scr[14:13]
     ps_header[6] = ((scr >> 12) & 0xF8)   // scr[19:15] 移到 bit[7:3]
-                   | 0x04                    // marker_bit = 1 在 bit[2]
-                   | ((scr >> 13) & 0x03);   // scr[14:13] 移到 bit[1:0]
+            | 0x04                    // marker_bit = 1 在 bit[2]
+            | ((scr >> 13) & 0x03);   // scr[14:13] 移到 bit[1:0]
 
     // byte[7]:  scr[12:5]
     ps_header[7] = (scr >> 5) & 0xFF;
 
     // byte[8]: scr[4:0] + '1' + scr_ext[8:7]
     ps_header[8] = ((scr << 3) & 0xF8)    // scr[4:0] 移到 bit[7:3]
-                   | 0x04                    // marker_bit = 1 在 bit[2]
-                   | ((scr_ext >> 7) & 0x03); // scr_ext[8:7] 移到 bit[1:0]
+            | 0x04                    // marker_bit = 1 在 bit[2]
+            | ((scr_ext >> 7) & 0x03); // scr_ext[8:7] 移到 bit[1:0]
 
     // byte[9]: scr_ext[6:0] + '1'
     ps_header[9] = ((scr_ext << 1) & 0xFE) // scr_ext[6:0] 移到 bit[7:1]
-                   | 0x01;                    // marker_bit = 1 在 bit[0]
+            | 0x01;                    // marker_bit = 1 在 bit[0]
 
     // 码流率，直接用最大值模板，提高兼容性
     ps_header[10] = 0xFF;
@@ -212,4 +210,19 @@ std::vector<uint8_t> HeaderBuilder::build_ps_pack_header(uint64_t pts_90k) {
     ps_header[12] = 0xFC;
     ps_header[13] = 0x00;
     return ps_header;
+}
+
+uint32_t HeaderBuilder::calculate_crc32(const std::vector<uint8_t> &data, size_t length) {
+    uint32_t crc = 0xFFFFFFFF;
+    for (size_t i = 4; i < 4 + length; ++i) {
+        crc ^= data[i];
+        for (int j = 0; j < 8; ++j) {
+            if (crc & 1) {
+                crc = (crc >> 1) ^ 0xEDB88320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    return crc ^ 0xFFFFFFFF;
 }

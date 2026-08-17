@@ -13,7 +13,6 @@
 #include "libyuv.h"
 
 #include "src/logger.hpp"
-#include "src/utils.hpp"
 #include "src/audio/audio_processor.hpp"
 #include "src/sip/sip_manager.hpp"
 #include "src/stream/ps_muxer.hpp"

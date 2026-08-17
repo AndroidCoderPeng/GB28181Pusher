@@ -34,8 +34,6 @@ set(JNI_ENTRY_FUNCTION_SOURCE
 set(BASE_SOURCES
         src/logger.cpp
         src/pugixml.cpp
-        src/ssrc.cpp
-        src/utils.cpp
 )
 
 # 视频模块源文件

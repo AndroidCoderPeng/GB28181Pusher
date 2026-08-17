@@ -11,7 +11,6 @@
 #include "header_builder.hpp"
 #include "rtp_sender.hpp"
 #include "src/logger.hpp"
-#include "src/utils.hpp"
 
 #define LOG_TAG "JNI-PsMuxer"
 
@@ -37,7 +36,7 @@ static constexpr size_t MAX_PES_PAYLOAD_PER_PACKET = 1300;
  * @param is_key_frame 是否为关键帧
  * */
 static void build_ps_packet(const uint8_t *payload, size_t len, uint64_t pts_90k,
-                          bool is_key_frame) {
+                            bool is_key_frame) {
     // ================================ 添加PS头 ================================//
     auto ps_header = HeaderBuilder::build_ps_pack_header(pts_90k);
 
@@ -46,9 +45,9 @@ static void build_ps_packet(const uint8_t *payload, size_t len, uint64_t pts_90k
     if (is_key_frame) {
         config = HeaderBuilder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
         auto psm = HeaderBuilder::build_ps_map(VIDEO_STREAM_TYPE,
-                                             VIDEO_STREAM_ID,
-                                             AUDIO_STREAM_TYPE,
-                                             AUDIO_STREAM_ID);
+                                               VIDEO_STREAM_ID,
+                                               AUDIO_STREAM_TYPE,
+                                               AUDIO_STREAM_ID);
         config.insert(config.end(), psm.begin(), psm.end());
     }
 
@@ -85,7 +84,7 @@ static void build_ps_packet(const uint8_t *payload, size_t len, uint64_t pts_90k
  * @param is_key_frame 是否为关键帧
  * */
 static void build_pes_packet(uint8_t stream_id, const uint8_t *payload, const size_t len,
-                           uint64_t pts_90k, bool is_key_frame) {
+                             uint64_t pts_90k, bool is_key_frame) {
     // 如果负载小于阈值，直接封装成一个 PS 包
     if (len <= MAX_PES_PAYLOAD_PER_PACKET) {
         std::vector<uint8_t> pes_header = HeaderBuilder::build_pes_header(stream_id, len, pts_90k);
@@ -113,7 +112,7 @@ static void build_pes_packet(uint8_t stream_id, const uint8_t *payload, const si
 
             // 为每个分片构建PES包
             std::vector<uint8_t> pes_header = HeaderBuilder::build_pes_header(stream_id, chunk_size,
-                                                                            pts_90k);
+                                                                              pts_90k);
             std::vector<uint8_t> pes_pkt(pes_header.size() + chunk_size);
 
             std::copy(pes_header.begin(), pes_header.end(), pes_pkt.begin());
@@ -170,7 +169,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
                 Logger::tag(LOG_TAG).d_box()
                         .add_fmt("保存SPS，大小=%zu", _sps_cache.size())
                         .add_fmt("所有字节: %s",
-                                 Utils::get()->bytes_to_hex(_sps_cache, _sps_cache.size()).c_str())
+                                 bytes_to_hex(_sps_cache, _sps_cache.size()).c_str())
                         .print();
                 break;
             case 8: // PPS
@@ -179,7 +178,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
                 Logger::tag(LOG_TAG).d_box()
                         .add_fmt("保存PPS，大小=%zu", _pps_cache.size())
                         .add_fmt("所有字节: %s",
-                                 Utils::get()->bytes_to_hex(_pps_cache, _pps_cache.size()).c_str())
+                                 bytes_to_hex(_pps_cache, _pps_cache.size()).c_str())
                         .print();
                 break;
             default:
@@ -248,7 +247,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
         // 打印最终的PES payload前64字节
         size_t print_len = pes_payload.size() < 64 ? pes_payload.size() : 64;
         box.add_fmt("最终 PES 载荷前%zu字节: ", print_len)
-                .add(Utils::get()->bytes_to_hex(pes_payload, print_len))
+                .add(bytes_to_hex(pes_payload, print_len))
                 .print();
 
         // 封装IDR帧为PES包（标记为关键帧）
@@ -267,7 +266,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
         if (!pes_payload.empty()) {
             // 封装非关键帧为PES包
             build_pes_packet(VIDEO_STREAM_ID, pes_payload.data(), pes_payload.size(), pts_90k,
-                           false);
+                             false);
         }
     } else {
         Logger::tag(LOG_TAG).w("没有IDR帧也没有P帧");
@@ -295,4 +294,21 @@ void PsMuxer::release() {
     _is_idr_sent = false;
 
     Logger::tag(LOG_TAG).i("PsMuxer released");
+}
+
+std::string PsMuxer::bytes_to_hex(const std::vector<uint8_t> &data, size_t length) { // NOLINT
+    if (data.empty() || length == 0) {
+        return "";
+    }
+    std::string str;
+    size_t len = std::min(length, data.size());
+    str.reserve(len * 3);
+    for (size_t i = 0; i < len; i++) {
+        char hex_byte[4];
+        snprintf(hex_byte, sizeof(hex_byte), "%02X", data[i]);
+        str += hex_byte;
+        if (i < len - 1)
+            str += " ";  // 只在中间加空格，末尾不加
+    }
+    return str;
 }

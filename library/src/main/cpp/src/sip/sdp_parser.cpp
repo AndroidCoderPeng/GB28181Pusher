@@ -7,11 +7,17 @@
 #include <sstream>
 
 #include "src/logger.hpp"
-#include "src/utils.hpp"
 
 #define LOG_TAG "JNI-SdpParser"
 
 SdpParser::SdpParser() = default;
+
+/**
+ * SSRC = 设备类型代码(2位) + 厂商代码(2位) + 设备序列号(6位)
+ * */
+std::string SdpParser::random_ssrc() {
+    return "0108" + std::to_string(_dis(_gen));
+}
 
 SdpStruct SdpParser::parse(const std::string &sdp) {
     // 提取 c= 行的 IP【c=IN IP4 111.198.10.15】
@@ -85,7 +91,7 @@ SdpStruct SdpParser::parse(const std::string &sdp) {
  * */
 std::string SdpParser::build_upstream_sdp(const std::string &device_code,
                                           const std::string &local_ip,
-                                        const std::string &ssrc) {
+                                          const std::string &ssrc) {
     std::ostringstream oss;
     //o=<username> <sess-id> <sess-version> IN IP4 <unicast-address>
     oss << "v=0\r\n";
@@ -107,10 +113,10 @@ std::string SdpParser::build_upstream_sdp(const std::string &device_code,
 }
 
 std::string SdpParser::build_downstream_sdp(const std::string &device_code,
-                                          const std::string &local_ip,
-                                          uint16_t local_port, bool alaw) {
+                                            const std::string &local_ip,
+                                            uint16_t local_port, bool alaw) {
     std::ostringstream oss;
-    std::string ssrc = Utils::get()->random_ssrc();
+    std::string ssrc = random_ssrc();
     oss << "v=0\r\n";
     oss << "o=" << device_code << " 0 0 IN IP4 " << local_ip << "\r\n";
     oss << "s=Play\r\n"
