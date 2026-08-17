@@ -17,6 +17,8 @@ StreamManager::StreamManager(SipContext *context, StreamObserver *observer)
     Logger::tag(LOG_TAG).i("StreamManager created");
 }
 
+StreamManager::~StreamManager() = default;
+
 void StreamManager::handle_video_invite(eXosip_event_t *event) {
     if (!event) {
         Logger::tag(LOG_TAG).e("事件对象为空");
@@ -230,7 +232,7 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
 
     const auto audio_sdp_struct = SdpParser::get()->parse(sdp_answer);
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,
-                                              audio_sdp_struct.remote_port)) {
+                                               audio_sdp_struct.remote_port)) {
         _stream_observer_ptr->on_stream_state_changed(2203, StateCode::to_string(2203));
         return;
     }

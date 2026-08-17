@@ -15,6 +15,8 @@ class StreamManager {
 public:
     explicit StreamManager(SipContext *context, StreamObserver *observer);
 
+    ~StreamManager();
+
     // 视频推流相关
     void handle_video_invite(eXosip_event_t *event);
 
@@ -54,6 +56,5 @@ private:
     // ============================================================
     bool send_sip_call_error_response(int tid, int code, const std::string &reason) const;
 };
-
 
 #endif //GB28181PUSHER_STREAM_MANAGER_HPP
