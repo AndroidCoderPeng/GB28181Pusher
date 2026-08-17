@@ -23,7 +23,7 @@ public:
     /**
      * 初始化 eXosip 栈
      */
-    explicit SipManager(JNIEnv *env, jobject callback, const SipParameter &parameter);
+    explicit SipManager(JNIEnv *env, jobject callback, jobject parameter);
 
     void login() const;
 

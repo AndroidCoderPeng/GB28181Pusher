@@ -17,8 +17,11 @@
 
 using namespace std::chrono;
 
-SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parameter) {
-    _sip_context_ptr = std::make_unique<SipContext>(parameter);
+SipManager::SipManager(JNIEnv *env, jobject callback, jobject parameter) {
+    _sip_context_ptr = std::make_unique<SipContext>();
+    if (!_sip_context_ptr->read_sip_parameter(env, parameter)) {
+        return;
+    }
     _sip_context_ptr->initialize();
 
     _jni_callback_ptr = std::make_unique<JniCallback>();

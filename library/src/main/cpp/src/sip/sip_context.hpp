@@ -6,13 +6,16 @@
 #define GB28181PUSHER_SIP_CONTEXT_HPP
 
 #include "eXosip2/eX_setup.h"
+#include <jni.h>
 #include "src/global_definition.hpp"
 
 class SipContext {
 public:
-    explicit SipContext(const SipParameter &param);
+    explicit SipContext();
 
     ~SipContext();
+
+    bool read_sip_parameter(JNIEnv *env, jobject obj);
 
     bool initialize();
 

@@ -6,7 +6,6 @@
 #define GB28181PUSHER_UTILS_HPP
 
 #include <cstdint>
-#include <jni.h>
 #include <random>
 #include <string>
 #include <vector>
@@ -29,8 +28,6 @@ public:
     uint32_t calculate_crc32(const std::vector<uint8_t> &data, size_t start, size_t length);
 
     std::string random_ssrc();
-
-    bool read_sip_parameter(JNIEnv *env, jobject obj, SipParameter &out);
 
     std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 

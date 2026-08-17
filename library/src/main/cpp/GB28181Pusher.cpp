@@ -45,15 +45,9 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject parameter,
                                              jobject callback) {
-    SipParameter param;
-    if (!Utils::get()->read_sip_parameter(env, parameter, param)) {
-        // 错误日志已在函数内部打印
-        return;
-    }
-
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
     if (sip_manager_ptr == nullptr) {
-        sip_manager_ptr = std::make_unique<SipManager>(env, callback, param);
+        sip_manager_ptr = std::make_unique<SipManager>(env, callback, parameter);
     } else if (sip_manager_ptr->is_registered()) {
         sip_manager_ptr->logout();
     }
