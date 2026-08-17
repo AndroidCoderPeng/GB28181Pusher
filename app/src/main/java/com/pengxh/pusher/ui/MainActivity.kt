@@ -474,6 +474,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                 longitude.toDouble(),
                 latitude.toDouble()
             )
+            SaveKeyValues.putValue("sip_parameter", sipParameter?.toJson())
 
             dialog.dismiss()
             "配置成功".show(context)
@@ -522,7 +523,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
                 when (code) {
                     1000 -> { // 注册成功
-                        SaveKeyValues.putValue("sip_parameter", sipParameter?.toJson())
                         binding.registerButton.isEnabled = true
                         isRegistered = true
                         binding.registerButton.text = "注销流媒体"
