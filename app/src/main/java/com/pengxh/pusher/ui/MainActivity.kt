@@ -65,6 +65,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
     private var sipParameter: SipParameter? = null
 
+    // 标记配置完成后是否自动注册（由点击注册按钮触发配置时置为 true）
+    private var pendingRegister = false
+
     // SIP 注册、注销
     @Volatile
     private var isRegistered = false
@@ -132,11 +135,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     }
 
     override fun initOnCreate(savedInstanceState: Bundle?) {
+        // 初始化SIP参数：本地已有保存参数则可直接注册，否则为空需要先进行参数配置
         val json = SaveKeyValues.getValue("sip_parameter", "") as String
         if (json.isNotBlank()) {
-            sipParameter = Gson().fromJson<SipParameter>(
-                json, object : TypeToken<SipParameter>() {}.rawType
-            )
+            sipParameter = runCatching {
+                Gson().fromJson<SipParameter>(
+                    json, object : TypeToken<SipParameter>() {}.rawType
+                )
+            }.getOrNull()
         }
 
 //        connectivityManager.registerNetworkCallback(
@@ -388,100 +394,123 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                 "请先注销当前推流再修改配置".show(context)
                 return@setOnClickListener
             }
-            val dialog = AlertDialog.Builder(this).create()
-            val rootView = layoutInflater.inflate(R.layout.dialog_gb_config, null)
-            dialog.setView(rootView)
-            rootView.findViewById<MaterialToolbar>(R.id.toolbar)
-                .setOnMenuItemClickListener { menuItem ->
-                    when (menuItem.itemId) {
-                        R.id.menu_close_dialog -> dialog.dismiss()
-                    }
-                    true
-                }
-
-            val serverIpView = rootView.findViewById<DeleteEditText>(R.id.serverIpView)
-            val serverPortView = rootView.findViewById<DeleteEditText>(R.id.serverPortView)
-            val serverIdView = rootView.findViewById<DeleteEditText>(R.id.serverIdView)
-            val domainIdView = rootView.findViewById<DeleteEditText>(R.id.domainIdView)
-            val deviceIdView = rootView.findViewById<DeleteEditText>(R.id.deviceIdView)
-            val deviceNameView = rootView.findViewById<DeleteEditText>(R.id.deviceNameView)
-            val passwordView = rootView.findViewById<DeleteEditText>(R.id.passwordView)
-            val longitudeView = rootView.findViewById<DeleteEditText>(R.id.longitudeView)
-            val latitudeView = rootView.findViewById<DeleteEditText>(R.id.latitudeView)
-            sipParameter?.let { parameter ->
-                serverIpView.setText(parameter.serverHost)
-                serverPortView.setText(parameter.serverPort.toString())
-                serverIdView.setText(parameter.serverCode)
-                domainIdView.setText(parameter.serverDomain)
-                deviceIdView.setText(parameter.deviceCode)
-                deviceNameView.setText(parameter.deviceName)
-                passwordView.setText(parameter.password)
-                longitudeView.setText(parameter.longitude.toString())
-                latitudeView.setText(parameter.latitude.toString())
-            }
-
-            rootView.findViewById<Button>(R.id.cancelButton).setOnClickListener {
-                dialog.dismiss()
-            }
-
-            rootView.findViewById<Button>(R.id.confirmButton).setOnClickListener {
-                val serverIp = serverIpView.text.toString()
-                val port = serverPortView.text.toString()
-                val serverId = serverIdView.text.toString()
-                val domainId = domainIdView.text.toString()
-                val deviceId = deviceIdView.text.toString()
-                val deviceName = deviceNameView.text.toString()
-                val password = passwordView.text.toString()
-                val longitude = longitudeView.text.toString()
-                val latitude = latitudeView.text.toString()
-
-                sipParameter = SipParameter(
-                    "",
-                    serverIp,
-                    port.toInt(),
-                    serverId,
-                    domainId,
-                    deviceId,
-                    generateSerialNumber(),
-                    deviceName,
-                    password,
-                    longitude.toDouble(),
-                    latitude.toDouble()
-                )
-
-                dialog.dismiss()
-                "配置成功".show(context)
-            }
-
-            dialog.setCancelable(false)
-            dialog.show()
+            // 手动配置不触发自动注册
+            pendingRegister = false
+            showConfigDialog()
         }
 
         binding.registerButton.setOnClickListener {
             if (sipParameter == null) {
-                "请先配置SIP参数".show(context)
+                // 未配置参数，先进行参数配置，配置完成后自动注册
+                pendingRegister = true
+                showConfigDialog()
                 return@setOnClickListener
             }
+            registerToServer()
+        }
+    }
 
-            // 防止快速重复点击
-            it.isEnabled = false
-
-            val localHost = NetworkHelper.findLocalHost()
-            if (localHost.isNullOrBlank()) {
-                "无法获取设备IP，注册失败".show(context)
-                it.isEnabled = true
-                return@setOnClickListener
-            }
-
-            sipParameter?.let { parameter ->
-                parameter.localHost = localHost
-                lifecycleScope.launch(Dispatchers.IO) {
-                    if (!isRegistered) {
-                        GB28181Pusher.register(parameter, sipEventCallback)
-                    } else {
-                        GB28181Pusher.unregister()
-                    }
+    /**
+     * 弹出SIP参数配置对话框，配置完成后写入 sipParameter
+     */
+    private fun showConfigDialog() {
+        val dialog = AlertDialog.Builder(this).create()
+        val rootView = layoutInflater.inflate(R.layout.dialog_gb_config, null)
+        dialog.setView(rootView)
+        rootView.findViewById<MaterialToolbar>(R.id.toolbar)
+            .setOnMenuItemClickListener { menuItem ->
+                when (menuItem.itemId) {
+                    R.id.menu_close_dialog -> dialog.dismiss()
                 }
+                true
+            }
+
+        val serverIpView = rootView.findViewById<DeleteEditText>(R.id.serverIpView)
+        val serverPortView = rootView.findViewById<DeleteEditText>(R.id.serverPortView)
+        val serverIdView = rootView.findViewById<DeleteEditText>(R.id.serverIdView)
+        val domainIdView = rootView.findViewById<DeleteEditText>(R.id.domainIdView)
+        val deviceIdView = rootView.findViewById<DeleteEditText>(R.id.deviceIdView)
+        val deviceNameView = rootView.findViewById<DeleteEditText>(R.id.deviceNameView)
+        val passwordView = rootView.findViewById<DeleteEditText>(R.id.passwordView)
+        val longitudeView = rootView.findViewById<DeleteEditText>(R.id.longitudeView)
+        val latitudeView = rootView.findViewById<DeleteEditText>(R.id.latitudeView)
+        sipParameter?.let { parameter ->
+            serverIpView.setText(parameter.serverHost)
+            serverPortView.setText(parameter.serverPort.toString())
+            serverIdView.setText(parameter.serverCode)
+            domainIdView.setText(parameter.serverDomain)
+            deviceIdView.setText(parameter.deviceCode)
+            deviceNameView.setText(parameter.deviceName)
+            passwordView.setText(parameter.password)
+            longitudeView.setText(parameter.longitude.toString())
+            latitudeView.setText(parameter.latitude.toString())
+        }
+
+        rootView.findViewById<Button>(R.id.cancelButton).setOnClickListener {
+            dialog.dismiss()
+        }
+
+        rootView.findViewById<Button>(R.id.confirmButton).setOnClickListener {
+            val serverIp = serverIpView.text.toString()
+            val port = serverPortView.text.toString()
+            val serverId = serverIdView.text.toString()
+            val domainId = domainIdView.text.toString()
+            val deviceId = deviceIdView.text.toString()
+            val deviceName = deviceNameView.text.toString()
+            val password = passwordView.text.toString()
+            val longitude = longitudeView.text.toString()
+            val latitude = latitudeView.text.toString()
+
+            sipParameter = SipParameter(
+                "",
+                serverIp,
+                port.toInt(),
+                serverId,
+                domainId,
+                deviceId,
+                generateSerialNumber(),
+                deviceName,
+                password,
+                longitude.toDouble(),
+                latitude.toDouble()
+            )
+
+            dialog.dismiss()
+            "配置成功".show(context)
+
+            // 由注册流程触发的配置，配置完成后自动注册
+            if (pendingRegister) {
+                pendingRegister = false
+                registerToServer()
+            }
+        }
+
+        dialog.setCancelable(false)
+        dialog.show()
+    }
+
+    /**
+     * sipParameter 有值时直接注册；已注册则注销
+     */
+    private fun registerToServer() {
+        val parameter = sipParameter ?: return
+
+        // 防止快速重复点击
+        binding.registerButton.isEnabled = false
+
+        val localHost = NetworkHelper.findLocalHost()
+        if (localHost.isNullOrBlank()) {
+            "无法获取设备IP，注册失败".show(context)
+            binding.registerButton.isEnabled = true
+            return
+        }
+
+        parameter.localHost = localHost
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (!isRegistered) {
+                GB28181Pusher.register(parameter, sipEventCallback)
+            } else {
+                GB28181Pusher.unregister()
             }
         }
     }
