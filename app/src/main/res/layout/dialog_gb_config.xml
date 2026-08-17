@@ -39,10 +39,10 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="111.198.10.15"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -65,9 +65,9 @@
                 android:background="@drawable/background_edit"
                 android:inputType="number"
                 android:maxLines="5"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:text="22175"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -89,10 +89,10 @@
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
                 android:inputType="number"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="11010800002000000002"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -114,10 +114,10 @@
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
                 android:inputType="number"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="1101080000"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -139,10 +139,10 @@
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
                 android:inputType="number"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="11010800001300021220"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -163,10 +163,10 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="M1300021220"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -188,10 +188,10 @@
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
                 android:inputType="textPassword"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="1234qwer"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -213,10 +213,10 @@
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
                 android:inputType="numberDecimal"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="116.265794"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
@@ -238,17 +238,17 @@
                 android:layout_weight="1"
                 android:background="@drawable/background_edit"
                 android:inputType="numberDecimal"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:singleLine="true"
                 android:text="39.914264"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingVertical="4dp">
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/cancelButton"
