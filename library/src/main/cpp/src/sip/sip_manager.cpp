@@ -23,16 +23,16 @@ SipManager::SipManager(JNIEnv *env, jobject callback, jobject parameter) {
     }
     _sip_context_ptr->initialize();
 
-    _jni_callback_ptr = std::make_unique<JniCallback>();
-    if (!_jni_callback_ptr->initialize(env, callback)) {
+    _java_callback_ptr = std::make_unique<JavaCallback>();
+    if (!_java_callback_ptr->initialize(env, callback)) {
         Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
-        _jni_callback_ptr->on_sip_event_to_java(3000, "JNI 回调初始化失败");
+        _java_callback_ptr->on_sip_event_to_java(3000, "JNI 回调初始化失败");
         return;
     }
 
     _register_mgr_ptr = std::make_unique<RegisterManager>(_sip_context_ptr.get());
     _register_mgr_ptr->set_state_callback([this](const int error_code) {
-        _jni_callback_ptr->on_sip_event_to_java(error_code, StateCode::to_string(error_code));
+        _java_callback_ptr->on_sip_event_to_java(error_code, StateCode::to_string(error_code));
     });
 
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(_sip_context_ptr.get(),
@@ -47,7 +47,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback, jobject parameter) {
         _is_sip_loop_running = true;
         _sip_event_thread_ptr = std::make_unique<std::thread>(&SipManager::sip_event_loop, this);
     } catch (const std::exception &e) {
-        _jni_callback_ptr->on_sip_event_to_java(3003, StateCode::to_string(3003));
+        _java_callback_ptr->on_sip_event_to_java(3003, StateCode::to_string(3003));
         _is_sip_loop_running = false;
         _sip_context_ptr->destroy();
         throw;
@@ -120,13 +120,13 @@ void SipManager::shutdown() {
     }
 
     // 清理 JNI 引用
-    if (_jni_callback_ptr) {
+    if (_java_callback_ptr) {
         JNIEnv *env = nullptr;
-        JavaVM *vm = _jni_callback_ptr->get_jvm();
+        JavaVM *vm = _java_callback_ptr->get_jvm();
         if (vm) {
             vm->GetEnv((void **) &env, JNI_VERSION_1_6);
         }
-        _jni_callback_ptr->release(env);
+        _java_callback_ptr->release(env);
     }
 }
 
@@ -158,7 +158,7 @@ void SipManager::on_login_success() {
     }
     _heartbeat_manager_ptr->start();
 
-    _jni_callback_ptr->on_sip_event_to_java(1000, StateCode::to_string(1000));
+    _java_callback_ptr->on_sip_event_to_java(1000, StateCode::to_string(1000));
 }
 
 void SipManager::on_logout_success() {
@@ -182,12 +182,12 @@ void SipManager::on_logout_success() {
         Logger::tag(LOG_TAG).i("已移除eXosip注册记录");
     }
 
-    _jni_callback_ptr->on_sip_event_to_java(201, StateCode::to_string(201));
+    _java_callback_ptr->on_sip_event_to_java(201, StateCode::to_string(201));
     Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
 }
 
 void SipManager::on_event_error(const int code, const std::string &message) {
-    _jni_callback_ptr->on_sip_event_to_java(code, message);
+    _java_callback_ptr->on_sip_event_to_java(code, message);
 }
 
 void SipManager::on_start_push_stream(eXosip_event_t *event) {
@@ -207,15 +207,15 @@ void SipManager::on_media_closed(const int cid) {
 }
 
 void SipManager::on_g711_data_received(uint8_t *g711, const size_t len, int type) {
-    _jni_callback_ptr->on_g711_data_to_java(g711, len, type);
+    _java_callback_ptr->on_g711_data_to_java(g711, len, type);
 }
 
 void SipManager::on_pcm_data_received(int16_t *pcm, const size_t samples) {
-    _jni_callback_ptr->on_pcm_data_to_java(pcm, samples);
+    _java_callback_ptr->on_pcm_data_to_java(pcm, samples);
 }
 
 void SipManager::on_stream_state_changed(const int code, const std::string &message) {
-    _jni_callback_ptr->on_sip_event_to_java(code, message);
+    _java_callback_ptr->on_sip_event_to_java(code, message);
 }
 
 // ----------------------------- 私有函数 ----------------------------- //
@@ -233,7 +233,7 @@ void SipManager::sip_event_loop() {
     // 主循环：持续运行直到收到停止信号
     while (_is_sip_loop_running.load()) {
         if (!_sip_context_ptr->is_valid()) {
-            _jni_callback_ptr->on_sip_event_to_java(1107, StateCode::to_string(1107));
+            _java_callback_ptr->on_sip_event_to_java(1107, StateCode::to_string(1107));
             break;
         }
 

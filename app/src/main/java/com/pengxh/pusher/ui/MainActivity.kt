@@ -61,7 +61,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     Camera.PreviewCallback, YuvEncoder.H264DataCallback {
 
     private val kTag = "MainActivity"
-    private val context = this
+    private val context by lazy { this@MainActivity }
 
     private var sipParameter: SipParameter? = null
 

@@ -11,7 +11,7 @@
 #include "eXosip2/eX_setup.h"
 #include "event_dispatcher.hpp"
 #include "heartbeat_manager.hpp"
-#include "jni_callback.hpp"
+#include "java_callback.hpp"
 #include "register_manager.hpp"
 #include "sdp_parser.hpp"
 #include "sip_context.hpp"
@@ -70,7 +70,7 @@ private:
     std::unique_ptr<HeartbeatManager> _heartbeat_manager_ptr = nullptr;
     std::unique_ptr<EventDispatcher> _event_dispatcher_ptr = nullptr;
     std::unique_ptr<StreamManager> _stream_manager_ptr = nullptr;
-    std::unique_ptr<JniCallback> _jni_callback_ptr = nullptr;
+    std::unique_ptr<JavaCallback> _java_callback_ptr = nullptr;
 
     // sip事件循环
     std::atomic<bool> _is_sip_loop_running{false};

@@ -2,20 +2,20 @@
 // Created by pengx on 2026/3/2.
 //
 
-#include "jni_callback.hpp"
+#include "java_callback.hpp"
 
 #include "src/logger.hpp"
 
-#define TAG "JNI-JniCallback"
+#define TAG "JNI-JavaCallback"
 
-JniCallback::JniCallback() = default;
+JavaCallback::JavaCallback() = default;
 
-JniCallback::~JniCallback() {
+JavaCallback::~JavaCallback() {
     // 注意：release 应该在 JNIEnv 可用的上下文中显式调用
     Logger::tag(TAG).i("JNI 回调释放");
 }
 
-bool JniCallback::initialize(JNIEnv *env, jobject callback_obj) {
+bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!env || !callback_obj) {
@@ -65,7 +65,7 @@ bool JniCallback::initialize(JNIEnv *env, jobject callback_obj) {
     return true;
 }
 
-void JniCallback::release(JNIEnv *env) {
+void JavaCallback::release(JNIEnv *env) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (_callback_obj) {
@@ -87,7 +87,11 @@ void JniCallback::release(JNIEnv *env) {
     _method_g711 = nullptr;
 }
 
-void JniCallback::on_sip_event_to_java(int code, const std::string &msg) {
+JavaVM *JavaCallback::get_jvm() const {
+    return _jvm_ptr;
+}
+
+void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_event) {
@@ -126,7 +130,7 @@ void JniCallback::on_sip_event_to_java(int code, const std::string &msg) {
     }
 }
 
-void JniCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
+void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_pcm || !pcm || samples == 0) {
@@ -170,7 +174,7 @@ void JniCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
     }
 }
 
-void JniCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
+void JavaCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_g711 || !g711 || len == 0) {

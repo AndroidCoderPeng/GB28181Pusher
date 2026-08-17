@@ -27,7 +27,7 @@ set_target_properties(libyuv PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/..
 # JNI入口以及回调
 set(JNI_ENTRY_FUNCTION_SOURCE
         GB28181Pusher.cpp
-        jni_callback.cpp
+        java_callback.cpp
 )
 
 # 基础源文件

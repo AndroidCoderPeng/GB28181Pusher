@@ -9,17 +9,17 @@
 #include <mutex>
 #include <string>
 
-class JniCallback {
+class JavaCallback {
 public:
-    JniCallback();
+    explicit JavaCallback();
 
-    ~JniCallback();
+    ~JavaCallback();
 
     bool initialize(JNIEnv *env, jobject callback_obj);
 
     void release(JNIEnv *env);
 
-    JavaVM *get_jvm() const { return _jvm_ptr; }
+    JavaVM *get_jvm() const;
 
     // 各种回调方法
     void on_sip_event_to_java(int code, const std::string &msg);
