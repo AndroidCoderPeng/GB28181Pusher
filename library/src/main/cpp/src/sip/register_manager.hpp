@@ -11,8 +11,6 @@
 #include "sip_context.hpp"
 #include "src/global_definition.hpp"
 
-#define REGISTER_EXPIRED_TIME 7200 // 注册有效期
-
 class RegisterManager {
 public:
     using StateCallback = std::function<void(int error_code)>;

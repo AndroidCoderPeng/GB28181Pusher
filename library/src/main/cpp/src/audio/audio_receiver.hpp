@@ -22,7 +22,7 @@ public:
 
     int initialize();
 
-    bool connect_platform(const std::string &server_ip, uint16_t server_port);
+    bool connect_platform(const std::string &server_ip, uint16_t server_port) const;
 
     void start(AudioDataCallback callback);
 

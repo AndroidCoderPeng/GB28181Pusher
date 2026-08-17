@@ -8,13 +8,6 @@
 #include <map>
 #include <string>
 
-#define VIDEO_WIDTH     640     // 视频画面宽度
-#define VIDEO_HEIGHT    360     // 视频画面高度
-#define VIDEO_FPS       25      // 视频帧率
-#define VIDEO_BIT_RATE  1500000 // 视频比特率 480P: 1-2 Mbps, 720P: 2-3 Mbps, 1080P: 3-6 Mbps
-
-#define TIMESTAMP_BASE  90000   // 90kHz
-
 /**
  * @brief NALU 结构体，用于存储单个 NALU 数据
  * 1: 非 IDR 图像的编码条带
@@ -61,5 +54,28 @@ enum class RegisterState {
     SUCCESS,
     FAILED
 };
+
+/**
+ * G.711参数：每帧160字节 = 20ms @ 8kHz采样，8bit量化
+ * */
+#define G711_FRAME_SIZE 160
+#define RING_BUFFER_SIZE (256 * 1024)  // 256KB环形缓冲
+
+#define REGISTER_EXPIRED_TIME 7200 // SIP注册有效期
+#define HEARTBEAT_INTERVAL 30 // SIP心跳间隔
+
+#define VIDEO_STREAM_TYPE 0x1B // 视频Stream Type
+#define AUDIO_STREAM_TYPE 0x91 // 音频Stream Type（PCMU）
+#define VIDEO_STREAM_ID 0xE0 // 视频Stream ID
+#define AUDIO_STREAM_ID 0xBD // 音频Stream ID（私有流，常用于非 MPEG 音频，如 AC-3、DTS、G.711）
+
+/**
+ * GB28181 标准：每个 PS 包的最大大小（考虑 MTU 1500，减去 IP/UDP/RTP 头部）
+ * PS包 = PS Header(14) + System Header(~18) + PSM(~24) + PES Header(~19) + Payload
+ * 为了确保不超过 MTU，PES 负载应控制在 1300 字节以内
+ * */
+#define MAX_PES_PAYLOAD_PER_PACKET 1300
+#define MAX_RTP_PAYLOAD 1400 // 单个 PS 包的最大尺寸
+#define MAX_RTP_PACKET 1412  // 完整 RTP 包最大长度（1412）
 
 #endif //GB28181PUSHER_GLOBAL_DEFINITION_HPP

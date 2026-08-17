@@ -13,7 +13,6 @@
 #include "eXosip2/eX_register.h"
 
 #define LOG_TAG "JNI-SipManager"
-#define HEARTBEAT_INTERVAL 30 // 心跳间隔
 
 using namespace std::chrono;
 

@@ -12,7 +12,6 @@
 
 // 前向声明
 class SipContext;
-
 class RegisterManager;
 
 class EventDispatcher {

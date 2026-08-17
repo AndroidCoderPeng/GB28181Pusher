@@ -42,9 +42,6 @@ public:
     ~RtpSender();
 
 private:
-    static constexpr size_t MAX_RTP_PAYLOAD = 1400;                 // 单个 PS 包的最大尺寸
-    static constexpr size_t MAX_RTP_PACKET = 12 + MAX_RTP_PAYLOAD;  // 完整 RTP 包最大长度（1412）
-
     int _rtp_socket = -1;
     bool _is_tcp = false;
 

@@ -4,9 +4,7 @@
 
 #include "logger.hpp"
 
-void Logger::draw_border(const char *left,
-                         const char *fill,
-                         const char *right,
+void Logger::draw_border(const char *left, const char *fill, const char *right,
                          const LogLevel level) {
     std::string border;
     border += left;

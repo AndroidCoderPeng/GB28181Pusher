@@ -15,13 +15,10 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 
+#include "src/global_definition.hpp"
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-AudioReceiver"
-
-// G.711参数：每帧160字节 = 20ms @ 8kHz采样，8bit量化
-#define G711_FRAME_SIZE 160
-#define RING_BUFFER_SIZE (256 * 1024)  // 256KB环形缓冲
 
 AudioReceiver::AudioReceiver() {
     Logger::tag(LOG_TAG).i("AudioReceiver created");
@@ -86,7 +83,7 @@ int AudioReceiver::initialize() {
     return audio_port;
 }
 
-bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) {
+bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) const {
     if (_receive_socket_fd <= 0) {
         Logger::tag(LOG_TAG).e("socket 未初始化");
         return false;

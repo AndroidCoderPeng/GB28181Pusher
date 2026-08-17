@@ -14,17 +14,6 @@
 
 #define LOG_TAG "JNI-PsMuxer"
 
-#define VIDEO_STREAM_TYPE 0x1B // 视频Stream Type
-#define AUDIO_STREAM_TYPE 0x91 // 音频Stream Type（PCMU）
-
-#define VIDEO_STREAM_ID 0xE0 // 视频Stream ID
-#define AUDIO_STREAM_ID 0xBD // 音频Stream ID（私有流，常用于非 MPEG 音频，如 AC-3、DTS、G.711）
-
-// GB28181 标准：每个 PS 包的最大大小（考虑 MTU 1500，减去 IP/UDP/RTP 头部）
-// PS包 = PS Header(14) + System Header(~18) + PSM(~24) + PES Header(~19) + Payload
-// 为了确保不超过 MTU，PES 负载应控制在 1300 字节以内
-static constexpr size_t MAX_PES_PAYLOAD_PER_PACKET = 1300;
-
 /**
  * 封装 PS 包，其实就是把 PES 包转为 PS 包，通俗来说就是将音视频同一化，方便后续封装为PS流
  *
