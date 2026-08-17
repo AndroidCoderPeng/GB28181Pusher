@@ -86,7 +86,7 @@ int AudioReceiver::initialize() {
     return audio_port;
 }
 
-bool AudioReceiver::connectPlatform(const std::string &server_ip, uint16_t server_port) {
+bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) {
     if (_receive_socket_fd <= 0) {
         Logger::tag(LOG_TAG).e("socket 未初始化");
         return false;

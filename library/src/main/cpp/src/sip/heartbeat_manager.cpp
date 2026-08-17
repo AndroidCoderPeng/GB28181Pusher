@@ -17,7 +17,7 @@ HeartbeatManager::~HeartbeatManager() {
     Logger::tag(LOG_TAG).i("HeartbeatManager deconstruction");
 }
 
-void HeartbeatManager::setCallback(HeartbeatSendCallback callback) {
+void HeartbeatManager::set_callback(HeartbeatSendCallback callback) {
     std::lock_guard<std::mutex> lock(_mutex);
     _callback = std::move(callback);
 }
@@ -77,7 +77,7 @@ void HeartbeatManager::stop() {
     Logger::tag(LOG_TAG).i("心跳线程已停止");
 }
 
-bool HeartbeatManager::isRunning() const {
+bool HeartbeatManager::is_running() const {
     return _is_running.load();
 }
 

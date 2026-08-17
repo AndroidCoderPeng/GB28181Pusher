@@ -24,13 +24,13 @@ SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parame
     _jni_callback_ptr = std::make_unique<JniCallback>();
     if (!_jni_callback_ptr->initialize(env, callback)) {
         Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
-        _jni_callback_ptr->onSipEventToJava(3000, "JNI 回调初始化失败");
+        _jni_callback_ptr->on_sip_event_to_java(3000, "JNI 回调初始化失败");
         return;
     }
 
     _register_mgr_ptr = std::make_unique<RegisterManager>(_sip_context_ptr.get());
-    _register_mgr_ptr->setStateCallback([this](const int error_code) {
-        _jni_callback_ptr->onSipEventToJava(error_code, StateCode::toString(error_code));
+    _register_mgr_ptr->set_state_callback([this](const int error_code) {
+        _jni_callback_ptr->on_sip_event_to_java(error_code, StateCode::to_string(error_code));
     });
 
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(_sip_context_ptr.get(),
@@ -45,7 +45,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parame
         _is_sip_loop_running = true;
         _sip_event_thread_ptr = std::make_unique<std::thread>(&SipManager::sip_event_loop, this);
     } catch (const std::exception &e) {
-        _jni_callback_ptr->onSipEventToJava(3003, StateCode::toString(3003));
+        _jni_callback_ptr->on_sip_event_to_java(3003, StateCode::to_string(3003));
         _is_sip_loop_running = false;
         _sip_context_ptr->destroy();
         throw;
@@ -67,7 +67,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parame
  * - 符合GB28181标准注册流程
  */
 void SipManager::login() const {
-    _register_mgr_ptr->startRegistration();
+    _register_mgr_ptr->start_registration();
 }
 
 /**
@@ -86,7 +86,7 @@ void SipManager::login() const {
  * - 用户可能后续再次调用login，所以保留基础设施
  */
 void SipManager::logout() const {
-    _register_mgr_ptr->stopRegistration();
+    _register_mgr_ptr->stop_registration();
 }
 
 /**
@@ -120,7 +120,7 @@ void SipManager::shutdown() {
     // 清理 JNI 引用
     if (_jni_callback_ptr) {
         JNIEnv *env = nullptr;
-        JavaVM *vm = _jni_callback_ptr->getJvm();
+        JavaVM *vm = _jni_callback_ptr->get_jvm();
         if (vm) {
             vm->GetEnv((void **) &env, JNI_VERSION_1_6);
         }
@@ -128,8 +128,8 @@ void SipManager::shutdown() {
     }
 }
 
-bool SipManager::isRegistered() const {
-    return _register_mgr_ptr->isRegistered();
+bool SipManager::is_registered() const {
+    return _register_mgr_ptr->is_registered();
 }
 
 SipManager::~SipManager() {
@@ -138,82 +138,82 @@ SipManager::~SipManager() {
     Logger::tag(LOG_TAG).i("SipManager 已析构完成");
 }
 
-void SipManager::onLoginSuccess() {
-    _register_mgr_ptr->setState(RegisterState::SUCCESS);
+void SipManager::on_login_success() {
+    _register_mgr_ptr->set_state(RegisterState::SUCCESS);
     // ============ 启动心跳线程 ============
-    if (_heartbeat_manager_ptr && _heartbeat_manager_ptr->isRunning()) {
+    if (_heartbeat_manager_ptr && _heartbeat_manager_ptr->is_running()) {
         Logger::tag(LOG_TAG).i("停止旧的心跳线程");
         _heartbeat_manager_ptr->stop();
     }
 
     if (!_heartbeat_manager_ptr) {
         _heartbeat_manager_ptr = std::make_unique<HeartbeatManager>(HEARTBEAT_INTERVAL);
-        _heartbeat_manager_ptr->setCallback([this]() -> void {
-            const auto rid = _register_mgr_ptr->getRegisterId();
+        _heartbeat_manager_ptr->set_callback([this]() -> void {
+            const auto rid = _register_mgr_ptr->get_register_id();
             const auto sn = _sn_counter.fetch_add(1);
-            ResponseSender::get()->sendHeartbeatResponse(_sip_context_ptr.get(), rid, sn);
+            ResponseSender::get()->send_heartbeat_response(_sip_context_ptr.get(), rid, sn);
         });
     }
     _heartbeat_manager_ptr->start();
 
-    _jni_callback_ptr->onSipEventToJava(1000, StateCode::toString(1000));
+    _jni_callback_ptr->on_sip_event_to_java(1000, StateCode::to_string(1000));
 }
 
-void SipManager::onLogoutSuccess() {
+void SipManager::on_logout_success() {
     if (_heartbeat_manager_ptr) {
         _heartbeat_manager_ptr->stop();
     }
 
-    _stream_manager_ptr->stopPushStream();
-    _stream_manager_ptr->stopReceiveAudio();
+    _stream_manager_ptr->stop_push_stream();
+    _stream_manager_ptr->stop_receive_audio();
 
     // 重置注册状态
-    _register_mgr_ptr->setState(RegisterState::IDLE);
+    _register_mgr_ptr->set_state(RegisterState::IDLE);
     _stream_manager_ptr->reset();
 
     // 清理eXosip内部的注册事务
-    if (_sip_context_ptr->isValid() && _register_mgr_ptr->getRegisterId() > 0) {
+    if (_sip_context_ptr->is_valid() && _register_mgr_ptr->get_register_id() > 0) {
         _sip_context_ptr->lock();
-        eXosip_register_remove(_sip_context_ptr->getContextPtr(),
-                               _register_mgr_ptr->getRegisterId());
+        eXosip_register_remove(_sip_context_ptr->get_context_ptr(),
+                               _register_mgr_ptr->get_register_id());
         _sip_context_ptr->unlock();
         Logger::tag(LOG_TAG).i("已移除eXosip注册记录");
     }
 
-    _jni_callback_ptr->onSipEventToJava(201, StateCode::toString(201));
+    _jni_callback_ptr->on_sip_event_to_java(201, StateCode::to_string(201));
     Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
 }
 
-void SipManager::onEventError(const int code, const std::string &message) {
-    _jni_callback_ptr->onSipEventToJava(code, message);
+void SipManager::on_event_error(const int code, const std::string &message) {
+    _jni_callback_ptr->on_sip_event_to_java(code, message);
 }
 
-void SipManager::onStartPushStream(eXosip_event_t *event) {
-    _stream_manager_ptr->handleVideoInvite(event);
+void SipManager::on_start_push_stream(eXosip_event_t *event) {
+    _stream_manager_ptr->handle_video_invite(event);
 }
 
-void SipManager::initAudioReceiver(const std::string &source_id, const std::string &target_id) {
-    _stream_manager_ptr->initAudioReceiver(source_id, target_id);
+void SipManager::init_audio_receiver(const std::string &source_id, const std::string &target_id) {
+    _stream_manager_ptr->init_audio_receiver(source_id, target_id);
 }
 
-void SipManager::onStartReceiveAudio(eXosip_event_t *event) {
-    _stream_manager_ptr->handleAudioAnswer(event);
+void SipManager::on_start_receive_audio(eXosip_event_t *event) {
+    _stream_manager_ptr->handle_audio_answer(event);
 }
 
-void SipManager::onMediaClosed(const int cid) {
-    _stream_manager_ptr->callClosed(cid);
+void SipManager::on_media_closed(const int cid) {
+    _stream_manager_ptr->call_closed(cid);
 }
 
-void SipManager::onG711DataReceived(uint8_t *g711, const size_t len, int type) {
-    _jni_callback_ptr->onG711DataToJava(g711, len, type);
+void SipManager::on_g711_data_received(uint8_t *g711, const size_t len, int type) {
+    _jni_callback_ptr->on_g711_data_to_java(g711, len, type);
 }
 
-void SipManager::onPcmDataReceived(int16_t *pcm, const size_t samples) {
-    _jni_callback_ptr->onPcmDataToJava(pcm, samples);
+void SipManager::on_pcm_data_received(int16_t *pcm, const size_t samples) {
+    _jni_callback_ptr->on_pcm_data_to_java(pcm, samples);
 }
 
-void SipManager::onStreamStateChanged(const int code, const std::string &message) {
-    _jni_callback_ptr->onSipEventToJava(code, message);
+void SipManager::on_stream_state_changed(const int code, const std::string &message) {
+    _jni_callback_ptr->on_sip_event_to_java(code, message);
 }
 
 // ----------------------------- 私有函数 ----------------------------- //
@@ -230,17 +230,17 @@ void SipManager::sip_event_loop() {
 
     // 主循环：持续运行直到收到停止信号
     while (_is_sip_loop_running.load()) {
-        if (!_sip_context_ptr->isValid()) {
-            _jni_callback_ptr->onSipEventToJava(1107, StateCode::toString(1107));
+        if (!_sip_context_ptr->is_valid()) {
+            _jni_callback_ptr->on_sip_event_to_java(1107, StateCode::to_string(1107));
             break;
         }
 
         // 等待Sip事件（阻塞100毫秒）
-        eXosip_event_t *event = eXosip_event_wait(_sip_context_ptr->getContextPtr(), 100, 0);
+        eXosip_event_t *event = eXosip_event_wait(_sip_context_ptr->get_context_ptr(), 100, 0);
         if (event == nullptr) {
             if (_sip_context_ptr) {
                 // 执行 eXosip 内部定时任务——处理重传、超时等内部维护工作
-                eXosip_execute(_sip_context_ptr->getContextPtr());
+                eXosip_execute(_sip_context_ptr->get_context_ptr());
             }
             idle_cycle_count++;
 
@@ -248,12 +248,12 @@ void SipManager::sip_event_loop() {
             auto elapsed = duration_cast<seconds>(now - last_heartbeat_log_time);
 
             if (elapsed.count() >= 30) {
-                const auto state = _register_mgr_ptr->getState();
+                const auto state = _register_mgr_ptr->get_state();
                 Logger::tag(LOG_TAG).d_box()
                         .add("SIP 事件循环心跳")
                         .add_fmt("空闲循环次数: %d (过去30秒)", idle_cycle_count)
                         .add_fmt("当前注册状态: %s",
-                                 _register_mgr_ptr->toStateString(state).c_str())
+                                 _register_mgr_ptr->to_state_string(state).c_str())
                         .print();
                 last_heartbeat_log_time = now;
             }
@@ -263,7 +263,7 @@ void SipManager::sip_event_loop() {
         // ============ 收到事件，重置空闲计数并获取响应消息 ============
         idle_cycle_count = 0;
         if (_event_dispatcher_ptr) {
-            _event_dispatcher_ptr->dispatchEvent(event);
+            _event_dispatcher_ptr->dispatch_event(event);
         }
 
         /**

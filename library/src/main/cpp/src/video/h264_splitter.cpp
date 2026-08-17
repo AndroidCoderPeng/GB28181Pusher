@@ -12,7 +12,7 @@
 
 H264Splitter::H264Splitter() = default;
 
-size_t H264Splitter::splitH264Frame(const uint8_t *frame, size_t frame_size,
+size_t H264Splitter::split_h264_frame(const uint8_t *frame, size_t frame_size,
                                     std::vector<NALU> &nalu_vector) {
     if (frame == nullptr || frame_size == 0) {
         return 0;

@@ -12,11 +12,11 @@ class StreamObserver {
 public:
     virtual ~StreamObserver() = default;
 
-    virtual void onPcmDataReceived(int16_t *pcm, size_t samples) = 0;
+    virtual void on_pcm_data_received(int16_t *pcm, size_t samples) = 0;
 
-    virtual void onG711DataReceived(uint8_t *g711, size_t len, int type) = 0;
+    virtual void on_g711_data_received(uint8_t *g711, size_t len, int type) = 0;
 
-    virtual void onStreamStateChanged(int code, const std::string &message) = 0;
+    virtual void on_stream_state_changed(int code, const std::string &message) = 0;
 };
 
 

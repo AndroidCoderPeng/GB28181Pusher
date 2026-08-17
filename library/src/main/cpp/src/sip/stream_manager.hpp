@@ -16,23 +16,23 @@ public:
     explicit StreamManager(SipContext *context, StreamObserver *observer);
 
     // 视频推流相关
-    void handleVideoInvite(eXosip_event_t *event);
+    void handle_video_invite(eXosip_event_t *event);
 
-    bool stopPushStream();
+    bool stop_push_stream();
 
-    bool isPushing() const { return _video_call_id > 0; };
+    bool is_pushing() const { return _video_call_id > 0; };
 
     // 音频接收相关
-    void initAudioReceiver(const std::string &source_id, const std::string &target_id);
+    void init_audio_receiver(const std::string &source_id, const std::string &target_id);
 
-    void handleAudioAnswer(const eXosip_event_t *event);
+    void handle_audio_answer(const eXosip_event_t *event);
 
-    bool stopReceiveAudio();
+    bool stop_receive_audio();
 
-    bool isReceiving() const { return _audio_call_id > 0; };
+    bool is_receiving() const { return _audio_call_id > 0; };
 
     // 会话管理
-    void callClosed(int cid);
+    void call_closed(int cid);
 
     // 重置
     void reset();

@@ -12,13 +12,14 @@ class MediaObserver {
 public:
     virtual ~MediaObserver() = default;
 
-    virtual void onStartPushStream(eXosip_event_t *event) = 0;
+    virtual void on_start_push_stream(eXosip_event_t *event) = 0;
 
-    virtual void initAudioReceiver(const std::string &source_id, const std::string &target_id) = 0;
+    virtual void init_audio_receiver(const std::string &source_id,
+                                     const std::string &target_id) = 0;
 
-    virtual void onStartReceiveAudio(eXosip_event_t *event) = 0;
+    virtual void on_start_receive_audio(eXosip_event_t *event) = 0;
 
-    virtual void onMediaClosed(int cid) = 0;
+    virtual void on_media_closed(int cid) = 0;
 };
 
 

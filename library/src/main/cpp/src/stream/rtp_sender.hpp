@@ -23,9 +23,9 @@ public:
 
     RtpSender &operator=(const RtpSender &) = delete;
 
-    bool initTcpSocket(const SdpStruct &sdp);
+    bool init_tcp_socket(const SdpStruct &sdp);
 
-    bool initUdpSocket(const SdpStruct &sdp);
+    bool init_udp_socket(const SdpStruct &sdp);
 
     /**
      * 发送 PS 数据包
@@ -35,7 +35,7 @@ public:
      * @param is_end 数据包是否结束
      * @param ts 时间戳
      */
-    void sendDataPacket(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts);
+    void send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts);
 
     void stop();
 

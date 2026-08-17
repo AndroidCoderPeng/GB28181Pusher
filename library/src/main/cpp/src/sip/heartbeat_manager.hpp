@@ -30,7 +30,7 @@ public:
      * 设置心跳发送回调
      * 必须在 start() 之前调用
      */
-    void setCallback(HeartbeatSendCallback callback);
+    void set_callback(HeartbeatSendCallback callback);
 
     /**
      * 启动心跳线程
@@ -47,7 +47,7 @@ public:
     /**
      * 检查心跳线程是否正在运行
      */
-    bool isRunning() const;
+    bool is_running() const;
 
 private:
     const int _interval_seconds;

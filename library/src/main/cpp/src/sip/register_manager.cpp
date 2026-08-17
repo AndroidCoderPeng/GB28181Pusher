@@ -14,11 +14,11 @@ RegisterManager::RegisterManager(SipContext *context) : _sip_context_ptr(context
     Logger::tag(LOG_TAG).i("RegisterManager created");
 }
 
-void RegisterManager::setStateCallback(StateCallback callback) {
+void RegisterManager::set_state_callback(StateCallback callback) {
     _state_callback = std::move(callback);
 }
 
-void RegisterManager::startRegistration() {
+void RegisterManager::start_registration() {
     if (_is_registering.load()) {
         Logger::tag(LOG_TAG).w("注册正在进行中");
         return;
@@ -29,7 +29,7 @@ void RegisterManager::startRegistration() {
     send_register_request(REGISTER_EXPIRED_TIME);
 }
 
-void RegisterManager::stopRegistration() {
+void RegisterManager::stop_registration() {
     if (_register_id <= 0) {
         Logger::tag(LOG_TAG).w("未注册，无需注销");
         return;
@@ -41,7 +41,7 @@ void RegisterManager::stopRegistration() {
 }
 
 void RegisterManager::send_register_request(uint16_t expires) {
-    if (!_sip_context_ptr->isValid()) {
+    if (!_sip_context_ptr->is_valid()) {
         Logger::tag(LOG_TAG).e("SIP 上下文无效");
         return;
     }
@@ -55,9 +55,9 @@ void RegisterManager::send_register_request(uint16_t expires) {
 
     osip_message_t *reg_request = nullptr;
     if (is_register) {
-        const int rid = eXosip_register_build_initial_register(_sip_context_ptr->getContextPtr(),
-                                                               _sip_context_ptr->getFromUri().c_str(),
-                                                               _sip_context_ptr->getProxyUri().c_str(),
+        const int rid = eXosip_register_build_initial_register(_sip_context_ptr->get_context_ptr(),
+                                                               _sip_context_ptr->get_from_uri().c_str(),
+                                                               _sip_context_ptr->get_proxy_uri().c_str(),
                                                                nullptr,
                                                                expires,
                                                                &reg_request);
@@ -77,7 +77,7 @@ void RegisterManager::send_register_request(uint16_t expires) {
      * 当 reg_request 为 nullptr 时，eXosip2 会自动使用默认的 REGISTER 请求
      * 当 reg 不为 nullptr 时：使用你手动构建的请求
      * */
-    const int result = eXosip_register_send_register(_sip_context_ptr->getContextPtr(),
+    const int result = eXosip_register_send_register(_sip_context_ptr->get_context_ptr(),
                                                      _register_id.load(),
                                                      reg_request);
     _sip_context_ptr->unlock();
@@ -86,7 +86,7 @@ void RegisterManager::send_register_request(uint16_t expires) {
         Logger::tag(LOG_TAG).e_fmt("发送%s消息失败: %d", is_register ? "注册" : "注销", result);
         if (is_register) {
             _register_id = -1;
-            // 这里不调用 setState，让调用者处理失败状态
+            // 这里不调用 set_state，让调用者处理失败状态
         }
     } else if (is_register) {
         // 初始注册请求发送成功，设置状态为 SENT_INITIAL
@@ -95,7 +95,7 @@ void RegisterManager::send_register_request(uint16_t expires) {
     Logger::tag(LOG_TAG).i_fmt("%s请求已发送，等待服务器响应...", is_register ? "注册" : "注销");
 }
 
-void RegisterManager::handleAuthentication() {
+void RegisterManager::handle_authentication() {
     Logger::tag(LOG_TAG).i("开始注册认证流程");
 
     if (_register_id <= 0) {
@@ -106,8 +106,8 @@ void RegisterManager::handleAuthentication() {
     _sip_context_ptr->lock();
 
     // 添加认证信息（如果已存在也没关系，会更新）
-    const auto parameter = _sip_context_ptr->getSipParameter();
-    eXosip_add_authentication_info(_sip_context_ptr->getContextPtr(),
+    const auto parameter = _sip_context_ptr->get_sip_parameter();
+    eXosip_add_authentication_info(_sip_context_ptr->get_context_ptr(),
                                    parameter.deviceName.c_str(),
                                    parameter.deviceCode.c_str(),
                                    parameter.password.c_str(),
@@ -117,13 +117,13 @@ void RegisterManager::handleAuthentication() {
 
     // 构建认证请求
     osip_message_t *auth_reg = nullptr;
-    eXosip_register_build_register(_sip_context_ptr->getContextPtr(),
+    eXosip_register_build_register(_sip_context_ptr->get_context_ptr(),
                                    _register_id.load(),
                                    REGISTER_EXPIRED_TIME,
                                    &auth_reg);
     Logger::tag(LOG_TAG).i("认证注册消息已构建");
 
-    const int result = eXosip_register_send_register(_sip_context_ptr->getContextPtr(),
+    const int result = eXosip_register_send_register(_sip_context_ptr->get_context_ptr(),
                                                      _register_id.load(),
                                                      auth_reg);
     _sip_context_ptr->unlock();
@@ -137,11 +137,11 @@ void RegisterManager::handleAuthentication() {
     Logger::tag(LOG_TAG).i("注册认证请求已发送");
 }
 
-void RegisterManager::setState(RegisterState new_state) {
+void RegisterManager::set_state(RegisterState new_state) {
     exchange_state(new_state);
 }
 
-std::string RegisterManager::toStateString(RegisterState state) { // NOLINT
+std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
     switch (state) {
         case RegisterState::IDLE:
             return "idle";

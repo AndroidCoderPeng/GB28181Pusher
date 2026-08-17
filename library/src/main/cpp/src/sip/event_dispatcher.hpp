@@ -29,7 +29,7 @@ public:
      * 分发SIP事件
      * @param event eXosip事件
      */
-    void dispatchEvent(eXosip_event_t *event);
+    void dispatch_event(eXosip_event_t *event);
 
 private:
     SipContext *_sip_context_ptr;

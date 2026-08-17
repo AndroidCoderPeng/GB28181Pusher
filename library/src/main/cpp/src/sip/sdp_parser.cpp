@@ -83,7 +83,8 @@ SdpStruct SdpParser::parse(const std::string &sdp) {
  * 视频会议: 双方都需要发送和接收音视频
  * P2P通话: 双向实时通信，双方角色对等
  * */
-std::string SdpParser::buildUpstreamSdp(const std::string &device_code, const std::string &local_ip,
+std::string SdpParser::build_upstream_sdp(const std::string &device_code,
+                                          const std::string &local_ip,
                                         const std::string &ssrc) {
     std::ostringstream oss;
     //o=<username> <sess-id> <sess-version> IN IP4 <unicast-address>
@@ -105,11 +106,11 @@ std::string SdpParser::buildUpstreamSdp(const std::string &device_code, const st
     return result;
 }
 
-std::string SdpParser::buildDownstreamSdp(const std::string &device_code,
+std::string SdpParser::build_downstream_sdp(const std::string &device_code,
                                           const std::string &local_ip,
                                           uint16_t local_port, bool alaw) {
     std::ostringstream oss;
-    std::string ssrc = Utils::get()->randomSsrc();
+    std::string ssrc = Utils::get()->random_ssrc();
     oss << "v=0\r\n";
     oss << "o=" << device_code << " 0 0 IN IP4 " << local_ip << "\r\n";
     oss << "s=Play\r\n"

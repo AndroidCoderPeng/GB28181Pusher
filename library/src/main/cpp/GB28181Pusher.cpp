@@ -46,7 +46,7 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject parameter,
                                              jobject callback) {
     SipParameter param;
-    if (!Utils::get()->readSipParameter(env, parameter, param)) {
+    if (!Utils::get()->read_sip_parameter(env, parameter, param)) {
         // 错误日志已在函数内部打印
         return;
     }
@@ -54,7 +54,7 @@ Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject 
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
     if (sip_manager_ptr == nullptr) {
         sip_manager_ptr = std::make_unique<SipManager>(env, callback, param);
-    } else if (sip_manager_ptr->isRegistered()) {
+    } else if (sip_manager_ptr->is_registered()) {
         sip_manager_ptr->logout();
     }
     sip_manager_ptr->login();
@@ -64,7 +64,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_unregister(JNIEnv *env, jobject thiz) {
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
-    if (sip_manager_ptr && sip_manager_ptr->isRegistered()) {
+    if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
         sip_manager_ptr->logout();
     }
 }
@@ -244,7 +244,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrame(JNIEnv *env, jobject thiz, jb
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
     // 封装 H.264 帧
-    PsMuxer::get()->writeVideoFrame(h264_buffer.data(), len, pts_90kHz);
+    PsMuxer::get()->write_video_frame(h264_buffer.data(), len, pts_90kHz);
 }
 
 extern "C"
@@ -278,7 +278,7 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioFrame(JNIEnv *env, jobject thiz, js
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
     // 封装 G.711μ 帧
-    PsMuxer::get()->writeAudioFrame(g711_buffer.data(), g711_buffer.size(), pts_90kHz);
+    PsMuxer::get()->write_audio_frame(g711_buffer.data(), g711_buffer.size(), pts_90kHz);
 }
 
 extern "C"

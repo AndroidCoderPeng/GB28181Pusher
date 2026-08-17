@@ -26,7 +26,7 @@ EventDispatcher::EventDispatcher(SipContext *sip_context, RegisterManager *regis
     Logger::tag(LOG_TAG).i("EventDispatcher created");
 }
 
-void EventDispatcher::dispatchEvent(eXosip_event_t *event) {
+void EventDispatcher::dispatch_event(eXosip_event_t *event) {
     if (!event) {
         Logger::tag(LOG_TAG).e("event is null");
         return;
@@ -115,15 +115,15 @@ void EventDispatcher::handle_registration_success(const eXosip_event_t *event) {
     const auto response = event->response;
     const auto status = response ? response->status_code : 0;
 
-    if (_register_mgr_ptr && _register_mgr_ptr->getState() == RegisterState::SENT_AUTH) {
+    if (_register_mgr_ptr && _register_mgr_ptr->get_state() == RegisterState::SENT_AUTH) {
         Logger::tag(LOG_TAG).d_fmt("注册成功，响应码: %d", status);
         if (_event_observer_ptr) {
-            _event_observer_ptr->onLoginSuccess();
+            _event_observer_ptr->on_login_success();
         }
     } else {
         Logger::tag(LOG_TAG).d_fmt("注销成功，响应码: %d", status);
         if (_event_observer_ptr) {
-            _event_observer_ptr->onLogoutSuccess();
+            _event_observer_ptr->on_logout_success();
         }
     }
 }
@@ -134,12 +134,12 @@ void EventDispatcher::handle_registration_failure(const eXosip_event_t *event) {
     Logger::tag(LOG_TAG).w_fmt("注册失败，响应码: %d", status);
 
     if (response && (status == 401 || status == 407) && _register_mgr_ptr &&
-            _register_mgr_ptr->getState() == RegisterState::SENT_INITIAL) {
+            _register_mgr_ptr->get_state() == RegisterState::SENT_INITIAL) {
         // 添加授权再次注册
-        _register_mgr_ptr->handleAuthentication();
+        _register_mgr_ptr->handle_authentication();
     } else {
         if (_event_observer_ptr) {
-            _event_observer_ptr->onEventError(status, StateCode::toString(status));
+            _event_observer_ptr->on_event_error(status, StateCode::to_string(status));
         }
     }
 }
@@ -247,9 +247,9 @@ void EventDispatcher::process_message_event(const eXosip_event_t *event) {
      * 3. 符合 SIP 协议规范
      */
     osip_message_t *ack = nullptr;
-    eXosip_message_build_answer(_sip_context_ptr->getContextPtr(), event->tid, 200, &ack);
+    eXosip_message_build_answer(_sip_context_ptr->get_context_ptr(), event->tid, 200, &ack);
     if (ack) {
-        eXosip_message_send_answer(_sip_context_ptr->getContextPtr(), event->tid, 200, ack);
+        eXosip_message_send_answer(_sip_context_ptr->get_context_ptr(), event->tid, 200, ack);
     }
 
     // 处理消息内容
@@ -309,9 +309,9 @@ void EventDispatcher::process_query_message(const pugi::xml_document &xml) {
         return;
     }
     std::string response_xml;
-    const auto parameter = _sip_context_ptr->getSipParameter();
+    const auto parameter = _sip_context_ptr->get_sip_parameter();
     if (cmd_type == "Catalog") {
-        response_xml = XmlBuilder::get()->buildCatalog(sn,
+        response_xml = XmlBuilder::get()->build_catalog(sn,
                                                        parameter.deviceCode,
                                                        parameter.serverDomain,
                                                        parameter.longitude,
@@ -321,7 +321,7 @@ void EventDispatcher::process_query_message(const pugi::xml_document &xml) {
             return;
         }
     } else if (cmd_type == "DeviceInfo") {
-        response_xml = XmlBuilder::get()->buildDeviceInfo(sn,
+        response_xml = XmlBuilder::get()->build_device_info(sn,
                                                           parameter.deviceCode,
                                                           parameter.deviceName,
                                                           parameter.serialNumber);
@@ -344,7 +344,7 @@ void EventDispatcher::process_query_message(const pugi::xml_document &xml) {
     }
 
     if (!response_xml.empty()) {
-        if (ResponseSender::get()->sendEventResponse(_sip_context_ptr, response_xml)) {
+        if (ResponseSender::get()->send_event_response(_sip_context_ptr, response_xml)) {
             Logger::tag(LOG_TAG).d_box()
                     .add("查询响应已发送")
                     .add_fmt("CmdType: %s", cmd_type.c_str())
@@ -415,7 +415,7 @@ void EventDispatcher::process_notify_message(const pugi::xml_document &xml) {
 
         Logger::tag(LOG_TAG).i("初始化音频接收器...");
         if (_media_observer_ptr) {
-            _media_observer_ptr->initAudioReceiver(source_id, target_id);
+            _media_observer_ptr->init_audio_receiver(source_id, target_id);
         }
     } else {
         Logger::tag(LOG_TAG).w_fmt("不支持的通知类型: %s", cmd_type.c_str());
@@ -436,8 +436,8 @@ void EventDispatcher::handle_message_request_failure(const eXosip_event_t *event
         return;
     }
     if (_event_observer_ptr) {
-        _event_observer_ptr->onEventError(event->response->status_code,
-                                          StateCode::toString(event->response->status_code));
+        _event_observer_ptr->on_event_error(event->response->status_code,
+                                            StateCode::to_string(event->response->status_code));
     }
 }
 
@@ -456,7 +456,7 @@ void EventDispatcher::handle_call_invite(eXosip_event_t *event) {
     }
     box.print();
     if (_media_observer_ptr) {
-        _media_observer_ptr->onStartPushStream(event);
+        _media_observer_ptr->on_start_push_stream(event);
     }
 }
 
@@ -471,7 +471,7 @@ void EventDispatcher::handle_call_answered(eXosip_event_t *event) {
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
     if (_media_observer_ptr) {
-        _media_observer_ptr->onStartReceiveAudio(event);
+        _media_observer_ptr->on_start_receive_audio(event);
     }
 }
 
@@ -489,7 +489,7 @@ void EventDispatcher::handle_call_closed(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
     if (_media_observer_ptr) {
-        _media_observer_ptr->onMediaClosed(event->cid);
+        _media_observer_ptr->on_media_closed(event->cid);
     }
 }
 
@@ -506,7 +506,7 @@ void EventDispatcher::handle_call_no_answer(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d", event->cid)
             .print();
     if (_event_observer_ptr) {
-        _event_observer_ptr->onEventError(1012, StateCode::toString(1012));
+        _event_observer_ptr->on_event_error(1012, StateCode::to_string(1012));
     }
 }
 
@@ -516,7 +516,7 @@ void EventDispatcher::handle_call_cancelled(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d", event->cid)
             .print();
     if (_event_observer_ptr) {
-        _event_observer_ptr->onEventError(1021, StateCode::toString(1021));
+        _event_observer_ptr->on_event_error(1021, StateCode::to_string(1021));
     }
 }
 
@@ -527,7 +527,7 @@ void EventDispatcher::handle_call_request_failure(const eXosip_event_t *event) {
     }
     const auto status_code = event->response->status_code;
     if (_event_observer_ptr) {
-        _event_observer_ptr->onEventError(status_code, StateCode::toString(status_code));
+        _event_observer_ptr->on_event_error(status_code, StateCode::to_string(status_code));
     }
     Logger::tag(LOG_TAG).d_box()
             .add_fmt("呼叫请求失败，响应码: %d", status_code)
@@ -574,5 +574,5 @@ void EventDispatcher::handle_unknown_event(const eXosip_event_t *event) {
 
 void EventDispatcher::send_event_error_response(const int tid, const int code,
                                                 const std::string &reason) const {
-    ResponseSender::get()->sendEventErrorResponse(_sip_context_ptr, tid, code, reason);
+    ResponseSender::get()->send_event_error_response(_sip_context_ptr, tid, code, reason);
 }

@@ -31,38 +31,38 @@ public:
 
     void shutdown();
 
-    bool isRegistered() const;
+    bool is_registered() const;
 
     ~SipManager() override;
 
     // ============================================================
     // IEventObserver 接口实现
     // ============================================================
-    void onLoginSuccess() override;
+    void on_login_success() override;
 
-    void onLogoutSuccess() override;
+    void on_logout_success() override;
 
-    void onEventError(int code, const std::string &message) override;
+    void on_event_error(int code, const std::string &message) override;
 
     // ============================================================
     // IMediaObserver 接口实现
     // ============================================================
-    void onStartPushStream(eXosip_event_t *event) override;
+    void on_start_push_stream(eXosip_event_t *event) override;
 
-    void initAudioReceiver(const std::string &source_id, const std::string &target_id) override;
+    void init_audio_receiver(const std::string &source_id, const std::string &target_id) override;
 
-    void onStartReceiveAudio(eXosip_event_t *event) override;
+    void on_start_receive_audio(eXosip_event_t *event) override;
 
-    void onMediaClosed(int cid) override;
+    void on_media_closed(int cid) override;
 
     // ============================================================
     // IStreamObserver 接口实现
     // ============================================================
-    void onPcmDataReceived(int16_t *pcm, size_t samples) override;
+    void on_pcm_data_received(int16_t *pcm, size_t samples) override;
 
-    void onG711DataReceived(uint8_t *g711, size_t len, int type) override;
+    void on_g711_data_received(uint8_t *g711, size_t len, int type) override;
 
-    void onStreamStateChanged(int code, const std::string &message) override;
+    void on_stream_state_changed(int code, const std::string &message) override;
 
 private:
     std::unique_ptr<SipContext> _sip_context_ptr = nullptr;

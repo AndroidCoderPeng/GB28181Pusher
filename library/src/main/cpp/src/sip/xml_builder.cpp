@@ -24,7 +24,7 @@ static void add_xml_declaration(pugi::xml_document &doc) {
     declaration.append_attribute("encoding") = "GB2312";
 }
 
-std::string XmlBuilder::buildDeviceInfo(const std::string &sn,
+std::string XmlBuilder::build_device_info(const std::string &sn,
                                         const std::string &device_code,
                                         const std::string &device_name,
                                         const std::string &serial_number) {
@@ -61,7 +61,7 @@ std::string XmlBuilder::buildDeviceInfo(const std::string &sn,
     return result;
 }
 
-std::string XmlBuilder::buildCatalog(const std::string &sn,
+std::string XmlBuilder::build_catalog(const std::string &sn,
                                      const std::string &device_code,
                                      const std::string &server_domain,
                                      double longitude,
@@ -128,7 +128,7 @@ std::string XmlBuilder::buildCatalog(const std::string &sn,
     return result;
 }
 
-std::string XmlBuilder::buildHeartbeat(const std::string &sn, const std::string &device_code) {
+std::string XmlBuilder::build_heartbeat(const std::string &sn, const std::string &device_code) {
     Logger::tag(LOG_TAG).d_box()
             .add("构建心跳 XML")
             .add("CmdType: Keepalive")

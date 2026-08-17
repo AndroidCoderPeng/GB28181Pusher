@@ -19,28 +19,28 @@ public:
 
     explicit RegisterManager(SipContext *context);
 
-    void setStateCallback(StateCallback callback);
+    void set_state_callback(StateCallback callback);
 
     // 注册
-    void startRegistration();
+    void start_registration();
 
     // 处理401/407认证
-    void handleAuthentication();
+    void handle_authentication();
 
     // 注销（expires=0）
-    void stopRegistration();
+    void stop_registration();
 
-    bool isRegistered() const {
+    bool is_registered() const {
         return _state == RegisterState::SUCCESS;
     }
 
-    void setState(RegisterState new_state);
+    void set_state(RegisterState new_state);
 
-    RegisterState getState() const { return _state; }
+    RegisterState get_state() const { return _state; }
 
-    std::string toStateString(RegisterState state);
+    std::string to_state_string(RegisterState state);
 
-    int getRegisterId() const { return _register_id; }
+    int get_register_id() const { return _register_id; }
 
 private:
     SipContext *_sip_context_ptr;

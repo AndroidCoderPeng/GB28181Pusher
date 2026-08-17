@@ -10,7 +10,7 @@
 
 Utils::Utils() = default;
 
-uint32_t Utils::calculateCRC32(const std::vector<uint8_t> &data, size_t start, // NOLINT
+uint32_t Utils::calculate_crc32(const std::vector<uint8_t> &data, size_t start, // NOLINT
                                size_t length) {
     uint32_t crc = 0xFFFFFFFF;
     for (size_t i = start; i < start + length; ++i) {
@@ -29,11 +29,11 @@ uint32_t Utils::calculateCRC32(const std::vector<uint8_t> &data, size_t start, /
 /**
  * SSRC = 设备类型代码(2位) + 厂商代码(2位) + 设备序列号(6位)
  * */
-std::string Utils::randomSsrc() {
+std::string Utils::random_ssrc() {
     return "0108" + std::to_string(_dis(_gen));
 }
 
-bool Utils::readSipParameter(JNIEnv *env, jobject obj, SipParameter &out) {
+bool Utils::read_sip_parameter(JNIEnv *env, jobject obj, SipParameter &out) {
     if (!obj) {
         Logger::tag(LOG_TAG).e("SipParameter is null");
         return false;
@@ -85,7 +85,7 @@ bool Utils::readSipParameter(JNIEnv *env, jobject obj, SipParameter &out) {
     auto box = Logger::tag(LOG_TAG).d_box();
 
     // 读取字符串字段的 Lambda
-    auto readString = [&](int index, std::string &dest) -> bool {
+    auto read_string = [&](int index, std::string &dest) -> bool {
         auto jstr = (jstring) env->GetObjectField(obj, fieldIds[index]);
         if (!jstr) {
             Logger::tag(LOG_TAG).e_fmt("String field is null: %s", fieldInfos[index].name);
@@ -103,21 +103,21 @@ bool Utils::readSipParameter(JNIEnv *env, jobject obj, SipParameter &out) {
     };
 
     // 读取所有字符串字段
-    if (!readString(0, out.localHost))
+    if (!read_string(0, out.localHost))
         return false;
-    if (!readString(1, out.serverHost))
+    if (!read_string(1, out.serverHost))
         return false;
-    if (!readString(3, out.serverCode))
+    if (!read_string(3, out.serverCode))
         return false;
-    if (!readString(4, out.serverDomain))
+    if (!read_string(4, out.serverDomain))
         return false;
-    if (!readString(5, out.deviceCode))
+    if (!read_string(5, out.deviceCode))
         return false;
-    if (!readString(6, out.serialNumber))
+    if (!read_string(6, out.serialNumber))
         return false;
-    if (!readString(7, out.deviceName))
+    if (!read_string(7, out.deviceName))
         return false;
-    if (!readString(8, out.password))
+    if (!read_string(8, out.password))
         return false;
 
     // 读取数值字段
@@ -185,7 +185,7 @@ bool Utils::readSipParameter(JNIEnv *env, jobject obj, SipParameter &out) {
     return true;
 }
 
-std::string Utils::bytesToHex(const std::vector<uint8_t> &data, size_t length) { // NOLINT
+std::string Utils::bytes_to_hex(const std::vector<uint8_t> &data, size_t length) { // NOLINT
     if (data.empty() || length == 0) {
         return "";
     }

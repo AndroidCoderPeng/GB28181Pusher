@@ -20,18 +20,18 @@ public:
 
     XmlBuilder &operator=(const XmlBuilder &) = delete;
 
-    std::string buildDeviceInfo(const std::string &sn,
+    std::string build_device_info(const std::string &sn,
                                 const std::string &device_code,
                                 const std::string &device_name,
                                 const std::string &serial_number);
 
-    std::string buildCatalog(const std::string &sn,
+    std::string build_catalog(const std::string &sn,
                              const std::string &device_code,
                              const std::string &server_domain,
                              double longitude,
                              double latitude);
 
-    std::string buildHeartbeat(const std::string &sn, const std::string &device_code);
+    std::string build_heartbeat(const std::string &sn, const std::string &device_code);
 };
 
 #endif //GB28181PUSHER_XML_BUILDER_HPP

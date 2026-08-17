@@ -6,7 +6,7 @@
 
 #include "src/utils.hpp"
 
-std::vector<uint8_t> HeaderBuilder::buildPesHeader(uint8_t stream_id, size_t len,
+std::vector<uint8_t> HeaderBuilder::build_pes_header(uint8_t stream_id, size_t len,
                                                    uint64_t pts_90k) {
     // 前 6 字节（起始码 + stream_id + length）总是存在
     std::vector<uint8_t> pes_header(14); // 一般14字节即可满足需求，如果有私有字段，这个长度也需要变
@@ -79,7 +79,7 @@ std::vector<uint8_t> HeaderBuilder::buildPesHeader(uint8_t stream_id, size_t len
     return pes_header;
 }
 
-std::vector<uint8_t> HeaderBuilder::buildSystemHeader(const uint8_t video_stream_id,
+std::vector<uint8_t> HeaderBuilder::build_system_header(const uint8_t video_stream_id,
                                                       const uint8_t audio_stream_id) {
     static const uint8_t system_header[] = {
             0x00, 0x00, 0x01,       // 起始码，固定值
@@ -96,7 +96,7 @@ std::vector<uint8_t> HeaderBuilder::buildSystemHeader(const uint8_t video_stream
     return {system_header, system_header + sizeof(system_header)};
 }
 
-std::vector<uint8_t> HeaderBuilder::buildPsMap(const uint8_t video_stream_type,
+std::vector<uint8_t> HeaderBuilder::build_ps_map(const uint8_t video_stream_type,
                                                const uint8_t video_stream_id,
                                                const uint8_t audio_stream_type,
                                                const uint8_t audio_stream_id) {
@@ -159,7 +159,7 @@ std::vector<uint8_t> HeaderBuilder::buildPsMap(const uint8_t video_stream_type,
     psm[length_pos + 1] = psm_length & 0xFF;
 
     // CRC32校验【4字节】(从 PS Map ID 之后到 CRC 之前的所有字节)
-    uint32_t crc = Utils::get()->calculateCRC32(psm, 4, crc_pos - 4);
+    uint32_t crc = Utils::get()->calculate_crc32(psm, 4, crc_pos - 4);
     psm[crc_pos] = (crc >> 24) & 0xFF;
     psm[crc_pos + 1] = (crc >> 16) & 0xFF;
     psm[crc_pos + 2] = (crc >> 8) & 0xFF;
@@ -168,7 +168,7 @@ std::vector<uint8_t> HeaderBuilder::buildPsMap(const uint8_t video_stream_type,
     return psm;
 }
 
-std::vector<uint8_t> HeaderBuilder::buildPsPackHeader(uint64_t pts_90k) {
+std::vector<uint8_t> HeaderBuilder::build_ps_pack_header(uint64_t pts_90k) {
     std::vector<uint8_t> ps_header(14);
 
     // 起始码【4字节】

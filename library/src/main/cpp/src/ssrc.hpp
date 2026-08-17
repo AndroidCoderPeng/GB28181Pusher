@@ -21,7 +21,7 @@ public:
 
     Ssrc &operator=(const Ssrc &) = delete;
 
-    std::string randomSsrc();
+    std::string random_ssrc();
 
 private:
     std::random_device _rd;

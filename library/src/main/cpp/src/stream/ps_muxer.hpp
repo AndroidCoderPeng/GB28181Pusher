@@ -27,9 +27,9 @@ public:
 
     PsMuxer &operator=(const PsMuxer &) = delete;
 
-    void writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k);
+    void write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90k);
 
-    void writeAudioFrame(const uint8_t *mulaw, size_t len, uint64_t pts_90k);
+    void write_audio_frame(const uint8_t *mulaw, size_t len, uint64_t pts_90k);
 
     void release();
 

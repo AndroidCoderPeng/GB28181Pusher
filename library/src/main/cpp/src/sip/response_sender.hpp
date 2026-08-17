@@ -25,19 +25,22 @@ public:
 
     using AudioInviteCallback = std::function<void(int code, const std::string &message)>;
 
-    bool sendEventResponse(SipContext *context, const std::string &response) const;
+    bool send_event_response(SipContext *context, const std::string &response) const;
 
-    void sendEventErrorResponse(SipContext *context, int tid, int code, const std::string &reason);
+    void send_event_error_response(SipContext *context,
+                                   int tid,
+                                   int code,
+                                   const std::string &reason);
 
-    bool sendHeartbeatResponse(SipContext *context, int rid, int sn);
+    bool send_heartbeat_response(SipContext *context, int rid, int sn);
 
     /**
      * 在音频下行场景中，设备需要主动向平台发送INVITE，请求平台推送音频流
      * - From = 设备自己（发起请求的一方），设备在平台SIP域内的注册地址（与注册时保持一致）
      * - To = 平台（接收请求的一方），平台在其SIP域内的地址
      * */
-    int sendAudioInvite(SipContext *context, const std::string &sid, const std::string &tid,
-                        uint16_t port, const AudioInviteCallback &callback);
+    int send_audio_invite(SipContext *context, const std::string &sid, const std::string &tid,
+                          uint16_t port, const AudioInviteCallback &callback);
 
     /**
      * 向平台发送呼叫相关的错误响应
@@ -48,7 +51,10 @@ public:
      * @param reason 原因短语
      * @return true=成功, false=失败
      */
-    bool sendCallErrorResponse(SipContext *context, int tid, int code, const std::string &reason);
+    bool send_call_error_response(SipContext *context,
+                                  int tid,
+                                  int code,
+                                  const std::string &reason);
 };
 
 #endif //GB28181PUSHER_RESPONSE_SENDER_HPP

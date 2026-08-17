@@ -26,13 +26,13 @@ public:
 
     Utils &operator=(const Utils &) = delete;
 
-    uint32_t calculateCRC32(const std::vector<uint8_t> &data, size_t start, size_t length);
+    uint32_t calculate_crc32(const std::vector<uint8_t> &data, size_t start, size_t length);
 
-    std::string randomSsrc();
+    std::string random_ssrc();
 
-    bool readSipParameter(JNIEnv *env, jobject obj, SipParameter &out);
+    bool read_sip_parameter(JNIEnv *env, jobject obj, SipParameter &out);
 
-    std::string bytesToHex(const std::vector<uint8_t> &data, size_t length);
+    std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 
 private:
     std::random_device _rd;

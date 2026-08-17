@@ -12,13 +12,13 @@
 
 ResponseSender::ResponseSender() = default;
 
-bool ResponseSender::sendEventResponse(SipContext *context, const std::string &response) const {
+bool ResponseSender::send_event_response(SipContext *context, const std::string &response) const {
     if (response.empty()) {
         Logger::tag(LOG_TAG).e("消息体为空");
         return false;
     }
 
-    if (!context->isValid()) {
+    if (!context->is_valid()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文为空");
         return false;
     }
@@ -26,12 +26,12 @@ bool ResponseSender::sendEventResponse(SipContext *context, const std::string &r
     context->lock();
 
     osip_message_t *msg = nullptr;
-    eXosip_message_build_request(context->getContextPtr(),
+    eXosip_message_build_request(context->get_context_ptr(),
                                  &msg,
                                  "MESSAGE",
-                                 context->getToUri().c_str(),
-                                 context->getFromUri().c_str(),
-                                 context->getProxyUri().c_str());
+                                 context->get_to_uri().c_str(),
+                                 context->get_from_uri().c_str(),
+                                 context->get_proxy_uri().c_str());
     /**
      * GB28181 规定：
      * Content-Type 必须为 "Application/MANSCDP+xml"
@@ -39,15 +39,15 @@ bool ResponseSender::sendEventResponse(SipContext *context, const std::string &r
      */
     osip_message_set_content_type(msg, "Application/MANSCDP+xml");
     osip_message_set_body(msg, response.c_str(), response.length());
-    eXosip_message_send_request(context->getContextPtr(), msg);
+    eXosip_message_send_request(context->get_context_ptr(), msg);
     context->unlock();
     Logger::tag(LOG_TAG).i("MESSAGE 已发送");
     return true;
 }
 
-void ResponseSender::sendEventErrorResponse(SipContext *context, const int tid, const int code,
-                                            const std::string &reason) {
-    if (!context->isValid()) {
+void ResponseSender::send_event_error_response(SipContext *context, const int tid, const int code,
+                                               const std::string &reason) {
+    if (!context->is_valid()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文为空");
         return;
     }
@@ -63,7 +63,7 @@ void ResponseSender::sendEventErrorResponse(SipContext *context, const int tid, 
 
     // 构建错误响应
     osip_message_t *error_response = nullptr;
-    eXosip_message_build_answer(context->getContextPtr(),
+    eXosip_message_build_answer(context->get_context_ptr(),
                                 tid,
                                 code,
                                 &error_response);
@@ -75,13 +75,13 @@ void ResponseSender::sendEventErrorResponse(SipContext *context, const int tid, 
     }
 
     // 发送响应
-    eXosip_message_send_answer(context->getContextPtr(), tid, code, error_response);
+    eXosip_message_send_answer(context->get_context_ptr(), tid, code, error_response);
     context->unlock();
     Logger::tag(LOG_TAG).d_fmt("事件错误响应已发送: %d %s", code, reason.c_str());
 }
 
-bool ResponseSender::sendHeartbeatResponse(SipContext *context, const int rid, const int sn) {
-    if (!context->isValid()) {
+bool ResponseSender::send_heartbeat_response(SipContext *context, const int rid, const int sn) {
+    if (!context->is_valid()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文为空，无法发送心跳");
         return false;
     }
@@ -94,34 +94,34 @@ bool ResponseSender::sendHeartbeatResponse(SipContext *context, const int rid, c
     context->lock();
 
     osip_message_t *msg = nullptr;
-    eXosip_message_build_request(context->getContextPtr(),
+    eXosip_message_build_request(context->get_context_ptr(),
                                  &msg,
                                  "MESSAGE",
-                                 context->getToUri().c_str(),
-                                 context->getFromUri().c_str(),
-                                 context->getProxyUri().c_str());
+                                 context->get_to_uri().c_str(),
+                                 context->get_from_uri().c_str(),
+                                 context->get_proxy_uri().c_str());
     osip_message_set_content_type(msg, "Application/MANSCDP+xml");
 
-    const std::string heartbeat_xml = XmlBuilder::get()->buildHeartbeat(std::to_string(sn),
-                                                                        context->getSipParameter().deviceCode);
+    const std::string heartbeat_xml = XmlBuilder::get()->build_heartbeat(std::to_string(sn),
+                                                                         context->get_sip_parameter().deviceCode);
     osip_message_set_body(msg, heartbeat_xml.c_str(), heartbeat_xml.length());
 
     // 发送心跳
-    eXosip_message_send_request(context->getContextPtr(), msg);
+    eXosip_message_send_request(context->get_context_ptr(), msg);
     context->unlock();
     Logger::tag(LOG_TAG).d_box()
             .add("心跳已发送")
             .add_fmt("register id: %d", rid)
-            .add_fmt("From: %s", context->getFromUri().c_str())
-            .add_fmt("To: %s", context->getToUri().c_str())
+            .add_fmt("From: %s", context->get_from_uri().c_str())
+            .add_fmt("To: %s", context->get_to_uri().c_str())
             .print();
     return true;
 }
 
-int ResponseSender::sendAudioInvite(SipContext *context, const std::string &sid,
-                                    const std::string &tid, const uint16_t port,
-                                    const AudioInviteCallback &callback) {
-    if (!context->isValid()) {
+int ResponseSender::send_audio_invite(SipContext *context, const std::string &sid,
+                                      const std::string &tid, const uint16_t port,
+                                      const AudioInviteCallback &callback) {
+    if (!context->is_valid()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文为空");
         return -1;
     }
@@ -137,10 +137,10 @@ int ResponseSender::sendAudioInvite(SipContext *context, const std::string &sid,
         Logger::tag(LOG_TAG).e("SourceID 或 TargetID 为空");
         return -1;
     }
-    const std::string audio_sdp = SdpParser::get()->buildDownstreamSdp(tid,
-                                                                       context->getSipParameter().localHost,
-                                                                       port,
-                                                                       false);
+    const std::string audio_sdp = SdpParser::get()->build_downstream_sdp(tid,
+                                                                         context->get_sip_parameter().localHost,
+                                                                         port,
+                                                                         false);
     if (audio_sdp.empty()) {
         Logger::tag(LOG_TAG).e("构建音频 SDP 失败");
         return -1;
@@ -150,11 +150,11 @@ int ResponseSender::sendAudioInvite(SipContext *context, const std::string &sid,
 
     // 构建INVITE请求
     osip_message_t *invite = nullptr;
-    const int ret = eXosip_call_build_initial_invite(context->getContextPtr(),
+    const int ret = eXosip_call_build_initial_invite(context->get_context_ptr(),
                                                      &invite,
-                                                     context->getToUri().c_str(),
-                                                     context->getFromUri().c_str(),
-                                                     context->getProxyUri().c_str(),
+                                                     context->get_to_uri().c_str(),
+                                                     context->get_from_uri().c_str(),
+                                                     context->get_proxy_uri().c_str(),
                                                      nullptr);
     if (ret < 0 || !invite) {
         Logger::tag(LOG_TAG).e_fmt("构建音频 INVITE 失败: %d", ret);
@@ -178,12 +178,12 @@ int ResponseSender::sendAudioInvite(SipContext *context, const std::string &sid,
     osip_message_set_content_type(invite, "application/sdp");
 
     // 发送INVITE
-    const int call_id = eXosip_call_send_initial_invite(context->getContextPtr(), invite);
+    const int call_id = eXosip_call_send_initial_invite(context->get_context_ptr(), invite);
     context->unlock();
     if (call_id < 0) {
         Logger::tag(LOG_TAG).e_fmt("发送音频 INVITE 失败: %d", call_id);
         if (callback) {
-            callback(2202, StateCode::toString(2202));
+            callback(2202, StateCode::to_string(2202));
         }
         return -1;
     }
@@ -196,9 +196,9 @@ int ResponseSender::sendAudioInvite(SipContext *context, const std::string &sid,
     return call_id;
 }
 
-bool ResponseSender::sendCallErrorResponse(SipContext *context, const int tid, const int code,
-                                           const std::string &reason) {
-    if (!context->isValid()) {
+bool ResponseSender::send_call_error_response(SipContext *context, const int tid, const int code,
+                                              const std::string &reason) {
+    if (!context->is_valid()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文为空");
         return false;
     }
@@ -214,7 +214,7 @@ bool ResponseSender::sendCallErrorResponse(SipContext *context, const int tid, c
 
     // 构建错误响应
     osip_message_t *error_response = nullptr;
-    eXosip_call_build_answer(context->getContextPtr(), tid, code, &error_response);
+    eXosip_call_build_answer(context->get_context_ptr(), tid, code, &error_response);
 
     // 设置自定义的原因短语
     if (!reason.empty()) {
@@ -225,7 +225,7 @@ bool ResponseSender::sendCallErrorResponse(SipContext *context, const int tid, c
     }
 
     // 发送响应
-    const int result = eXosip_call_send_answer(context->getContextPtr(),
+    const int result = eXosip_call_send_answer(context->get_context_ptr(),
                                                tid,
                                                code,
                                                error_response);

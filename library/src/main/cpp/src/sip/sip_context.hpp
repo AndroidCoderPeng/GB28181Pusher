@@ -18,18 +18,18 @@ public:
 
     void destroy();
 
-    eXosip_t *getContextPtr() const { return _ex_context_ptr; }
+    eXosip_t *get_context_ptr() const { return _ex_context_ptr; }
 
-    bool isValid() const { return _ex_context_ptr != nullptr; }
+    bool is_valid() const { return _ex_context_ptr != nullptr; }
 
     // URI 获取
-    const std::string &getFromUri() const { return _from_uri; }
+    const std::string &get_from_uri() const { return _from_uri; }
 
-    const std::string &getToUri() const { return _to_uri; }
+    const std::string &get_to_uri() const { return _to_uri; }
 
-    const std::string &getProxyUri() const { return _proxy_uri; }
+    const std::string &get_proxy_uri() const { return _proxy_uri; }
 
-    const SipParameter &getSipParameter() const { return _parameter; }
+    const SipParameter &get_sip_parameter() const { return _parameter; }
 
     // 线程安全锁
     void lock() const;

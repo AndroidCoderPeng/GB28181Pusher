@@ -31,7 +31,7 @@ public:
      * @param device_code 设备编码
      * @param ssrc 流标识
      */
-    std::string buildUpstreamSdp(const std::string &device_code,
+    std::string build_upstream_sdp(const std::string &device_code,
                                  const std::string &local_ip,
                                  const std::string &ssrc);
 
@@ -39,7 +39,7 @@ public:
      * 构建下行音频 SDP Answer
      * @param device_code 设备编码
      */
-    std::string buildDownstreamSdp(const std::string &device_code,
+    std::string build_downstream_sdp(const std::string &device_code,
                                    const std::string &local_ip,
                                    uint16_t local_port,
                                    bool alaw);

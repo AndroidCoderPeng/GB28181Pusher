@@ -22,7 +22,7 @@
 
 RtpSender::RtpSender() = default;
 
-bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
+bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     auto cleanup_socket = [&]() {
         if (_rtp_socket >= 0) {
             close(_rtp_socket);
@@ -109,7 +109,7 @@ bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
     return true;
 }
 
-bool RtpSender::initUdpSocket(const SdpStruct &sdp) {
+bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     auto cleanup_socket = [&]() {
         if (_rtp_socket >= 0) {
             close(_rtp_socket);
@@ -162,7 +162,7 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
     if (!ssrc.empty()) {
         ssrc_str = ssrc;
     } else {
-        ssrc_str = Utils::get()->randomSsrc();
+        ssrc_str = Utils::get()->random_ssrc();
     }
 
     // 在 GB28181 里通常是十进制 32 位 SSRC，所以应按十进制解析
@@ -172,13 +172,13 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
         // 验证整个字符串都被成功解析
         if (pos != ssrc_str.length()) {
             Logger::tag(LOG_TAG).e_fmt("SSRC 格式无效: %s", ssrc_str.c_str());
-            _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->randomSsrc(), nullptr, 10));
+            _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->random_ssrc(), nullptr, 10));
         } else {
             _ssrc = static_cast<uint32_t>(ssrc_val);
         }
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("SSRC 解析失败: %s, 使用随机值", e.what());
-        _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->randomSsrc(), nullptr, 10));
+        _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->random_ssrc(), nullptr, 10));
     }
 
     // 初始化 seq 为随机值
@@ -201,7 +201,7 @@ RtpSender::~RtpSender() {
     }
 }
 
-void RtpSender::sendDataPacket(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts) {
+void RtpSender::send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts) {
     if (pkt == nullptr || pkt_len == 0 || pkt_len > MAX_RTP_PAYLOAD) {
         Logger::tag(LOG_TAG).e_fmt("Invalid packet data: pkt=%p, len=%zu", pkt, pkt_len);
         return;

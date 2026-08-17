@@ -19,14 +19,14 @@ public:
 
     void release(JNIEnv *env);
 
-    JavaVM *getJvm() const { return _jvm_ptr; }
+    JavaVM *get_jvm() const { return _jvm_ptr; }
 
     // 各种回调方法
-    void onSipEventToJava(int code, const std::string &msg);
+    void on_sip_event_to_java(int code, const std::string &msg);
 
-    void onPcmDataToJava(int16_t *pcm, size_t samples);
+    void on_pcm_data_to_java(int16_t *pcm, size_t samples);
 
-    void onG711DataToJava(uint8_t *g711, size_t len, int type);
+    void on_g711_data_to_java(uint8_t *g711, size_t len, int type);
 
 private:
     JavaVM *_jvm_ptr = nullptr;

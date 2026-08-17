@@ -87,7 +87,7 @@ void JniCallback::release(JNIEnv *env) {
     _method_g711 = nullptr;
 }
 
-void JniCallback::onSipEventToJava(int code, const std::string &msg) {
+void JniCallback::on_sip_event_to_java(int code, const std::string &msg) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_event) {
@@ -126,7 +126,7 @@ void JniCallback::onSipEventToJava(int code, const std::string &msg) {
     }
 }
 
-void JniCallback::onPcmDataToJava(int16_t *pcm, size_t samples) {
+void JniCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_pcm || !pcm || samples == 0) {
@@ -170,7 +170,7 @@ void JniCallback::onPcmDataToJava(int16_t *pcm, size_t samples) {
     }
 }
 
-void JniCallback::onG711DataToJava(uint8_t *g711, size_t len, int type) {
+void JniCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_g711 || !g711 || len == 0) {
