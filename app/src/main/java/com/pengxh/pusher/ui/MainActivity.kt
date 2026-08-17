@@ -586,13 +586,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         receivedRawChannel.clear()
                     }
 
-//                    else -> {
-//                        binding.registerButton.isEnabled = true
+                    else -> {
+                        binding.registerButton.isEnabled = true
 //                        if (autoReconnectEnabled && !isRegistered) {
 //                            reconnectPending = true  // 自动重连失败，标记等待下次重试
 //                        }
 //                        Log.w(kTag, "未处理的响应码: $code, $content")
-//                    }
+                    }
                 }
             }
         }
