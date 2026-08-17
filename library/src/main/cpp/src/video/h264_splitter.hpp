@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "src/logger.hpp"
 #include "src/global_definition.hpp"
 
 class H264Splitter {
@@ -32,9 +31,6 @@ public:
      * @return 分割出的 NALU 数量
      */
     size_t splitH264Frame(const uint8_t *frame, size_t frame_size, std::vector<NALU> &nalu_vector);
-
-private:
-    Logger _logger;
 };
 
 #endif //GB28181PUSHER_H264_SPLITTER_HPP

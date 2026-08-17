@@ -12,7 +12,6 @@
 #include "event_dispatcher.hpp"
 #include "heartbeat_manager.hpp"
 #include "jni_callback.hpp"
-#include "src/logger.hpp"
 #include "register_manager.hpp"
 #include "sdp_parser.hpp"
 #include "sip_context.hpp"
@@ -66,8 +65,6 @@ public:
     void onStreamStateChanged(int code, const std::string &message) override;
 
 private:
-    Logger _logger;
-
     std::unique_ptr<SipContext> _sip_context_ptr = nullptr;
     std::unique_ptr<RegisterManager> _register_mgr_ptr = nullptr;
     std::unique_ptr<HeartbeatManager> _heartbeat_manager_ptr = nullptr;

@@ -8,7 +8,6 @@
 #include <functional>
 #include <mutex>
 
-#include "src/logger.hpp"
 #include "sip_context.hpp"
 #include "src/global_definition.hpp"
 
@@ -44,7 +43,6 @@ public:
     int getRegisterId() const { return _register_id; }
 
 private:
-    Logger _logger;
     SipContext *_sip_context_ptr;
 
     std::atomic<int> _register_id{-1};
@@ -56,8 +54,7 @@ private:
 
     void send_register_request(uint16_t expires);
 
-    void exchange_state(RegisterState new_state, const int error_code = 0);
+    void exchange_state(RegisterState new_state, int error_code = 0);
 };
-
 
 #endif //GB28181PUSHER_REGISTER_MANAGER_HPP

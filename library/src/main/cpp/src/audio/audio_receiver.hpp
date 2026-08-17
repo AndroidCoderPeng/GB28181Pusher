@@ -10,7 +10,6 @@
 #include <string>
 #include <thread>
 
-#include "src/logger.hpp"
 #include "ring_buffer.hpp"
 
 class AudioReceiver {
@@ -30,7 +29,6 @@ public:
     void stop();
 
 private:
-    Logger _logger;
     int _receive_socket_fd = -1;
     std::atomic<bool> _is_thread_running{false};
     std::unique_ptr<std::thread> _receive_thread_ptr = nullptr;

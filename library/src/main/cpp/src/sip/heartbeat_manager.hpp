@@ -10,8 +10,6 @@
 #include <mutex>
 #include <thread>
 
-#include "src/logger.hpp"
-
 class HeartbeatManager {
 public:
     /**
@@ -52,7 +50,6 @@ public:
     bool isRunning() const;
 
 private:
-    Logger _logger;
     const int _interval_seconds;
 
     // 线程控制

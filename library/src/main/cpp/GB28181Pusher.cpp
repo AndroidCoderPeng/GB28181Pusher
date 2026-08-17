@@ -18,6 +18,8 @@
 #include "src/sip/sip_manager.hpp"
 #include "src/stream/ps_muxer.hpp"
 
+#define TAG "JNI-GB28181Pusher"
+
 // 预分配旋转缓冲区（线程局部存储，最大支持 2K 分辨率）
 static constexpr int MAX_WIDTH = 2560;
 static constexpr int MAX_HEIGHT = 1440;
@@ -27,8 +29,6 @@ static constexpr int MAX_YUV_SIZE = MAX_WIDTH * MAX_HEIGHT * 3 / 2;
 thread_local static std::vector<uint8_t> i420_src;
 thread_local static std::vector<uint8_t> i420_dst;
 thread_local static bool buffers_initialized = false;
-
-static std::unique_ptr<Logger> logger_ptr;
 
 static void ensure_buffers_initialized() {
     if (!buffers_initialized) {
@@ -45,8 +45,6 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject parameter,
                                              jobject callback) {
-    logger_ptr = std::make_unique<Logger>("JNI-MediaPusher");
-
     SipParameter param;
     if (!Utils::get()->readSipParameter(env, parameter, param)) {
         // 错误日志已在函数内部打印
@@ -82,7 +80,7 @@ Java_com_pengxh_media_GB28181Pusher_rotateYuv(JNIEnv *env, jobject thiz, jobject
     auto start_time = std::chrono::high_resolution_clock::now();
 
     if (!input || !output || width <= 0 || height <= 0) {
-        logger_ptr->e("Invalid input parameters");
+        Logger::tag(TAG).e("Invalid input parameters");
         return;
     }
 
@@ -91,13 +89,13 @@ Java_com_pengxh_media_GB28181Pusher_rotateYuv(JNIEnv *env, jobject thiz, jobject
     auto *output_ptr = static_cast<uint8_t *>(env->GetDirectBufferAddress(output));
 
     if (!input_ptr || !output_ptr) {
-        logger_ptr->e("Failed to get direct buffer address");
+        Logger::tag(TAG).e("Failed to get direct buffer address");
         return;
     }
 
     // 验证旋转角度
     if (rotate != 0 && rotate != 90 && rotate != 180 && rotate != 270) {
-        logger_ptr->eFmt("Invalid rotation angle: %d, only 0/90/180/270 supported", rotate);
+        Logger::tag(TAG).e_fmt("Invalid rotation angle: %d, only 0/90/180/270 supported", rotate);
         return;
     }
 
@@ -136,7 +134,7 @@ Java_com_pengxh_media_GB28181Pusher_rotateYuv(JNIEnv *env, jobject thiz, jobject
                                  src_v, width / 2,
                                  width, height);
     if (ret != 0) {
-        logger_ptr->e("NV21ToI420 failed");
+        Logger::tag(TAG).e("NV21ToI420 failed");
         return;
     }
 
@@ -149,7 +147,7 @@ Java_com_pengxh_media_GB28181Pusher_rotateYuv(JNIEnv *env, jobject thiz, jobject
                              dst_v, dst_width / 2,
                              width, height, static_cast<libyuv::RotationMode>(rotate));
     if (ret != 0) {
-        logger_ptr->e("I420Rotate failed");
+        Logger::tag(TAG).e("I420Rotate failed");
         return;
     }
 
@@ -161,7 +159,7 @@ Java_com_pengxh_media_GB28181Pusher_rotateYuv(JNIEnv *env, jobject thiz, jobject
                              output_ptr + dst_width * dst_height, dst_width,
                              dst_width, dst_height);
     if (ret != 0) {
-        logger_ptr->e("I420ToNV21 failed");
+        Logger::tag(TAG).e("I420ToNV21 failed");
     }
 }
 
@@ -224,12 +222,12 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrame(JNIEnv *env, jobject thiz, jbyteArray h264,
                                                    jlong pts_us) {
     if (!h264) {
-        logger_ptr->e("h264 buffer is null");
+        Logger::tag(TAG).e("h264 buffer is null");
         return;
     }
     auto len = static_cast<jsize>(env->GetArrayLength(h264));
     if (len <= 0) {
-        logger_ptr->e("h264 buffer is empty");
+        Logger::tag(TAG).e("h264 buffer is empty");
         return;
     }
 
@@ -238,7 +236,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrame(JNIEnv *env, jobject thiz, jb
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        logger_ptr->e("Failed to copy H264 data from Java array");
+        Logger::tag(TAG).e("Failed to copy H264 data from Java array");
         return;
     }
 
@@ -254,12 +252,12 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushAudioFrame(JNIEnv *env, jobject thiz, jshortArray pcm,
                                                    jlong pts_us) {
     if (!pcm) {
-        logger_ptr->e("pcm buffer is null");
+        Logger::tag(TAG).e("pcm buffer is null");
         return;
     }
     auto samples = static_cast<jsize>(env->GetArrayLength(pcm));
     if (samples <= 0) {
-        logger_ptr->e("pcm buffer is empty");
+        Logger::tag(TAG).e("pcm buffer is empty");
         return;
     }
 
@@ -268,7 +266,7 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioFrame(JNIEnv *env, jobject thiz, js
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        logger_ptr->e("Failed to copy H264 data from Java array");
+        Logger::tag(TAG).e("Failed to copy H264 data from Java array");
         return;
     }
 

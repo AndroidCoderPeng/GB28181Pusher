@@ -6,7 +6,6 @@
 #define GB28181PUSHER_EVENT_DISPATCHER_HPP
 
 #include "eXosip2/eX_setup.h"
-#include "src/logger.hpp"
 #include "src/pugixml.hpp"
 #include "event_observer.hpp"
 #include "media_observer.hpp"
@@ -33,7 +32,6 @@ public:
     void dispatchEvent(eXosip_event_t *event);
 
 private:
-    Logger _logger;
     SipContext *_sip_context_ptr;
     RegisterManager *_register_mgr_ptr;
     EventObserver *_event_observer_ptr;

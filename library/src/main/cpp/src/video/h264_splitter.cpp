@@ -6,7 +6,11 @@
 
 #include <string>
 
-H264Splitter::H264Splitter() : _logger("JNI-H264Splitter") {}
+#include "src/logger.hpp"
+
+#define LOG_TAG "JNI-H264Splitter"
+
+H264Splitter::H264Splitter() = default;
 
 size_t H264Splitter::splitH264Frame(const uint8_t *frame, size_t frame_size,
                                     std::vector<NALU> &nalu_vector) {
@@ -34,10 +38,10 @@ size_t H264Splitter::splitH264Frame(const uint8_t *frame, size_t frame_size,
     while (i < frame_size) {
         // 检查 4 字节起始码
         if (i + 3 < frame_size &&
-            frame[i] == 0x00 &&
-            frame[i + 1] == 0x00 &&
-            frame[i + 2] == 0x00 &&
-            frame[i + 3] == 0x01) {
+                frame[i] == 0x00 &&
+                frame[i + 1] == 0x00 &&
+                frame[i + 2] == 0x00 &&
+                frame[i + 3] == 0x01) {
             start_positions.push_back(i);
             start_code_lengths.push_back(4);
             i += 4;
@@ -45,9 +49,9 @@ size_t H264Splitter::splitH264Frame(const uint8_t *frame, size_t frame_size,
         }
         // 检查 3 字节起始码
         if (i + 2 < frame_size &&
-            frame[i] == 0x00 &&
-            frame[i + 1] == 0x00 &&
-            frame[i + 2] == 0x01) {
+                frame[i] == 0x00 &&
+                frame[i + 1] == 0x00 &&
+                frame[i + 2] == 0x01) {
             start_positions.push_back(i);
             start_code_lengths.push_back(3);
             i += 3;
@@ -58,7 +62,7 @@ size_t H264Splitter::splitH264Frame(const uint8_t *frame, size_t frame_size,
 
     // 如果没找到起始码
     if (start_positions.empty()) {
-        _logger.e("未找到任何起始码");
+        Logger::tag(LOG_TAG).e("未找到任何起始码");
         return 0;
     }
 
@@ -78,7 +82,7 @@ size_t H264Splitter::splitH264Frame(const uint8_t *frame, size_t frame_size,
         size_t nalu_size = nalu_end - nalu_start;
 
         if (nalu_size > 0 && nalu_start < frame_size) {
-            NALU nalu{};
+            NALU nalu{ };
             nalu.data = const_cast<uint8_t *>(frame + nalu_start);
             nalu.size = nalu_size;
             nalu.type = nalu.data[0] & 0x1F;

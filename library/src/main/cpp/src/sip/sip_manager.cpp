@@ -8,21 +8,22 @@
 
 #include "state_code.hpp"
 #include "response_sender.hpp"
+#include "src/logger.hpp"
 #include "src/stream/rtp_sender.hpp"
 #include "eXosip2/eX_register.h"
 
+#define LOG_TAG "JNI-SipManager"
 #define HEARTBEAT_INTERVAL 30 // 心跳间隔
 
 using namespace std::chrono;
 
-SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parameter)
-        : _logger("JNI-SipManager") {
+SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parameter) {
     _sip_context_ptr = std::make_unique<SipContext>(parameter);
     _sip_context_ptr->initialize();
 
     _jni_callback_ptr = std::make_unique<JniCallback>();
     if (!_jni_callback_ptr->initialize(env, callback)) {
-        _logger.e("JNI 回调初始化失败");
+        Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
         _jni_callback_ptr->onSipEventToJava(3000, "JNI 回调初始化失败");
         return;
     }
@@ -49,7 +50,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback, const SipParameter &parame
         _sip_context_ptr->destroy();
         throw;
     }
-    _logger.i("SipManager initialized successfully");
+    Logger::tag(LOG_TAG).i("SipManager initialized successfully");
 }
 
 /**
@@ -132,16 +133,16 @@ bool SipManager::isRegistered() const {
 }
 
 SipManager::~SipManager() {
-    _logger.i("SipManager 正在析构中...");
+    Logger::tag(LOG_TAG).i("SipManager 正在析构中...");
     shutdown();
-    _logger.i("SipManager 已析构完成");
+    Logger::tag(LOG_TAG).i("SipManager 已析构完成");
 }
 
 void SipManager::onLoginSuccess() {
     _register_mgr_ptr->setState(RegisterState::SUCCESS);
     // ============ 启动心跳线程 ============
     if (_heartbeat_manager_ptr && _heartbeat_manager_ptr->isRunning()) {
-        _logger.i("停止旧的心跳线程");
+        Logger::tag(LOG_TAG).i("停止旧的心跳线程");
         _heartbeat_manager_ptr->stop();
     }
 
@@ -176,11 +177,11 @@ void SipManager::onLogoutSuccess() {
         eXosip_register_remove(_sip_context_ptr->getContextPtr(),
                                _register_mgr_ptr->getRegisterId());
         _sip_context_ptr->unlock();
-        _logger.i("已移除eXosip注册记录");
+        Logger::tag(LOG_TAG).i("已移除eXosip注册记录");
     }
 
     _jni_callback_ptr->onSipEventToJava(201, StateCode::toString(201));
-    _logger.iBox().add("注销成功").add("保留eXosip资源，可再次注册").print();
+    Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
 }
 
 void SipManager::onEventError(const int code, const std::string &message) {
@@ -217,9 +218,9 @@ void SipManager::onStreamStateChanged(const int code, const std::string &message
 
 // ----------------------------- 私有函数 ----------------------------- //
 void SipManager::sip_event_loop() {
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("SIP 事件循环线程已启动")
-            .addFmt("线程ID: %zu", std::hash<std::thread::id>{}(std::this_thread::get_id()))
+            .add_fmt("线程ID: %zu", std::hash<std::thread::id>{ }(std::this_thread::get_id()))
             .print();
 
     // 用于统计空闲循环次数
@@ -248,10 +249,11 @@ void SipManager::sip_event_loop() {
 
             if (elapsed.count() >= 30) {
                 const auto state = _register_mgr_ptr->getState();
-                _logger.dBox()
+                Logger::tag(LOG_TAG).d_box()
                         .add("SIP 事件循环心跳")
-                        .addFmt("空闲循环次数: %d (过去30秒)", idle_cycle_count)
-                        .addFmt("当前注册状态: %s", _register_mgr_ptr->toStateString(state).c_str())
+                        .add_fmt("空闲循环次数: %d (过去30秒)", idle_cycle_count)
+                        .add_fmt("当前注册状态: %s",
+                                 _register_mgr_ptr->toStateString(state).c_str())
                         .print();
                 last_heartbeat_log_time = now;
             }
@@ -274,9 +276,9 @@ void SipManager::sip_event_loop() {
          */
         eXosip_event_free(event);
     }
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("SIP 事件循环线程正常退出")
-            .addFmt("总空闲循环次数: %d", idle_cycle_count)
+            .add_fmt("总空闲循环次数: %d", idle_cycle_count)
             .print();
 }
 
@@ -287,7 +289,7 @@ void SipManager::stop_sip_event_loop() {
         return;
     }
 
-    _logger.i("正在停止 SIP 事件循环...");
+    Logger::tag(LOG_TAG).i("正在停止 SIP 事件循环...");
 
     _is_sip_loop_running = false;
 
@@ -296,5 +298,5 @@ void SipManager::stop_sip_event_loop() {
     }
     _sip_event_thread_ptr.reset();
 
-    _logger.i("SIP 事件循环已停止");
+    Logger::tag(LOG_TAG).i("SIP 事件循环已停止");
 }

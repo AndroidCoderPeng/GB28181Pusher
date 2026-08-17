@@ -6,10 +6,12 @@
 
 #include "state_code.hpp"
 #include "src/global_definition.hpp"
+#include "src/logger.hpp"
 
-RegisterManager::RegisterManager(SipContext *context) : _logger("JNI-RegisterManager"),
-                                                        _sip_context_ptr(context) {
-    _logger.d("RegisterManager created");
+#define LOG_TAG "JNI-RegisterManager"
+
+RegisterManager::RegisterManager(SipContext *context) : _sip_context_ptr(context) {
+    Logger::tag(LOG_TAG).i("RegisterManager created");
 }
 
 void RegisterManager::setStateCallback(StateCallback callback) {
@@ -18,7 +20,7 @@ void RegisterManager::setStateCallback(StateCallback callback) {
 
 void RegisterManager::startRegistration() {
     if (_is_registering.load()) {
-        _logger.w("注册正在进行中");
+        Logger::tag(LOG_TAG).w("注册正在进行中");
         return;
     }
 
@@ -29,7 +31,7 @@ void RegisterManager::startRegistration() {
 
 void RegisterManager::stopRegistration() {
     if (_register_id <= 0) {
-        _logger.w("未注册，无需注销");
+        Logger::tag(LOG_TAG).w("未注册，无需注销");
         return;
     }
 
@@ -40,14 +42,14 @@ void RegisterManager::stopRegistration() {
 
 void RegisterManager::send_register_request(uint16_t expires) {
     if (!_sip_context_ptr->isValid()) {
-        _logger.e("SIP 上下文无效");
+        Logger::tag(LOG_TAG).e("SIP 上下文无效");
         return;
     }
 
     std::lock_guard<std::mutex> lock(_mutex);
 
     const bool is_register = (expires != 0);
-    _logger.iFmt("%s中...", is_register ? "注册" : "注销");
+    Logger::tag(LOG_TAG).i_fmt("%s中...", is_register ? "注册" : "注销");
 
     _sip_context_ptr->lock();
 
@@ -65,7 +67,8 @@ void RegisterManager::send_register_request(uint16_t expires) {
         }
         _register_id = rid;
     } else {
-        _logger.dFmt("使用默认 reg 执行注销，当前 register id: %d", _register_id.load());
+        Logger::tag(LOG_TAG).d_fmt("使用默认 reg 执行注销，当前 register id: %d",
+                                   _register_id.load());
     }
 
     /**
@@ -80,7 +83,7 @@ void RegisterManager::send_register_request(uint16_t expires) {
     _sip_context_ptr->unlock();
 
     if (result != OSIP_SUCCESS) {
-        _logger.eFmt("发送%s消息失败: %d", is_register ? "注册" : "注销", result);
+        Logger::tag(LOG_TAG).e_fmt("发送%s消息失败: %d", is_register ? "注册" : "注销", result);
         if (is_register) {
             _register_id = -1;
             // 这里不调用 setState，让调用者处理失败状态
@@ -89,11 +92,11 @@ void RegisterManager::send_register_request(uint16_t expires) {
         // 初始注册请求发送成功，设置状态为 SENT_INITIAL
         exchange_state(RegisterState::SENT_INITIAL);
     }
-    _logger.iFmt("%s请求已发送，等待服务器响应...", is_register ? "注册" : "注销");
+    Logger::tag(LOG_TAG).i_fmt("%s请求已发送，等待服务器响应...", is_register ? "注册" : "注销");
 }
 
 void RegisterManager::handleAuthentication() {
-    _logger.i("开始注册认证流程");
+    Logger::tag(LOG_TAG).i("开始注册认证流程");
 
     if (_register_id <= 0) {
         exchange_state(RegisterState::FAILED, 2007);
@@ -110,7 +113,7 @@ void RegisterManager::handleAuthentication() {
                                    parameter.password.c_str(),
                                    "MD5",
                                    nullptr);
-    _logger.i("认证信息已添加");
+    Logger::tag(LOG_TAG).i("认证信息已添加");
 
     // 构建认证请求
     osip_message_t *auth_reg = nullptr;
@@ -118,7 +121,7 @@ void RegisterManager::handleAuthentication() {
                                    _register_id.load(),
                                    REGISTER_EXPIRED_TIME,
                                    &auth_reg);
-    _logger.i("认证注册消息已构建");
+    Logger::tag(LOG_TAG).i("认证注册消息已构建");
 
     const int result = eXosip_register_send_register(_sip_context_ptr->getContextPtr(),
                                                      _register_id.load(),
@@ -126,12 +129,12 @@ void RegisterManager::handleAuthentication() {
     _sip_context_ptr->unlock();
 
     if (result != OSIP_SUCCESS) {
-        _logger.eFmt("发送认证注册消息失败: %d", result);
+        Logger::tag(LOG_TAG).e_fmt("发送认证注册消息失败: %d", result);
         exchange_state(RegisterState::FAILED, 2003);  // 设置失败状态
         return;
     }
     exchange_state(RegisterState::SENT_AUTH);
-    _logger.i("注册认证请求已发送");
+    Logger::tag(LOG_TAG).i("注册认证请求已发送");
 }
 
 void RegisterManager::setState(RegisterState new_state) {
@@ -157,7 +160,9 @@ std::string RegisterManager::toStateString(RegisterState state) { // NOLINT
 
 void RegisterManager::exchange_state(RegisterState new_state, const int error_code) {
     RegisterState old_state = _state.exchange(new_state);
-    _logger.iFmt("状态变更: %d -> %d", static_cast<int>(old_state), static_cast<int>(new_state));
+    Logger::tag(LOG_TAG).i_fmt("状态变更: %d -> %d",
+                               static_cast<int>(old_state),
+                               static_cast<int>(new_state));
 
     // 调用外部回调
     if (_state_callback && error_code != 0) {

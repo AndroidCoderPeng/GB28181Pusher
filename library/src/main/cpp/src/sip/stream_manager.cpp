@@ -8,34 +8,35 @@
 #include "src/stream/rtp_sender.hpp"
 #include "state_code.hpp"
 #include "src/audio/audio_processor.hpp"
+#include "src/logger.hpp"
+
+#define LOG_TAG "JNI-SdpParser"
 
 StreamManager::StreamManager(SipContext *context, StreamObserver *observer)
-        : _logger("JNI-StreamManager"),
-          _sip_context_ptr(context),
-          _stream_observer_ptr(observer) {
-    _logger.d("StreamManager created");
+        : _sip_context_ptr(context), _stream_observer_ptr(observer) {
+    Logger::tag(LOG_TAG).i("StreamManager created");
 }
 
 void StreamManager::handleVideoInvite(eXosip_event_t *event) {
     if (!event) {
-        _logger.e("事件对象为空");
+        Logger::tag(LOG_TAG).e("事件对象为空");
         return;
     }
 
     if (!event->request) {
-        _logger.e("INVITE 请求为空");
+        Logger::tag(LOG_TAG).e("INVITE 请求为空");
         return;
     }
 
-    auto box = _logger.dBox().add("收到 INVITE 请求（点播推流）");
+    auto box = Logger::tag(LOG_TAG).d_box().add("收到 INVITE 请求（点播推流）");
     osip_header_t *subject = nullptr;
     osip_message_get_subject(event->request, 0, &subject);
     if (subject && subject->hvalue) {
-        box.addFmt("Subject: %s", subject->hvalue);
+        box.add_fmt("Subject: %s", subject->hvalue);
     }
-    box.addFmt("Call ID: %d", event->cid)
-            .addFmt("Dialog ID: %d", event->did)
-            .addFmt("Transaction ID: %d", event->tid)
+    box.add_fmt("Call ID: %d", event->cid)
+            .add_fmt("Dialog ID: %d", event->did)
+            .add_fmt("Transaction ID: %d", event->tid)
             .print();
 
     osip_body_t *body = nullptr;
@@ -43,26 +44,26 @@ void StreamManager::handleVideoInvite(eXosip_event_t *event) {
         body = static_cast<osip_body_t *>(osip_list_get(&event->request->bodies, 0));
     }
     if (!body || !body->body || body->length == 0) {
-        _logger.e("INVITE 消息体为空");
+        Logger::tag(LOG_TAG).e("INVITE 消息体为空");
         send_sip_call_error_response(event->tid, 488, "INVITE 消息体为空");
         return;
     }
     std::string sdp_offer(body->body, body->length);
-    _logger.d("平台 SDP Offer");
-    _logger.dBox().addBlock(sdp_offer).print();
+    Logger::tag(LOG_TAG).i("平台 SDP Offer");
+    Logger::tag(LOG_TAG).d_box().add_block(sdp_offer).print();
 
     auto sdp_struct = SdpParser::get()->parse(sdp_offer);
     if (sdp_struct.remote_host.empty() || sdp_struct.remote_port == 0) {
-        _logger.eBox()
+        Logger::tag(LOG_TAG).e_box()
                 .add("SDP 解析失败：IP 或端口无效")
-                .addFmt("Remote Host: %s", sdp_struct.remote_host.c_str())
-                .addFmt("Remote Port: %d", sdp_struct.remote_port)
+                .add_fmt("Remote Host: %s", sdp_struct.remote_host.c_str())
+                .add_fmt("Remote Port: %d", sdp_struct.remote_port)
                 .print();
         send_sip_call_error_response(event->tid, 488, "SDP 解析失败：IP 或端口无效");
         return;
     }
 
-    _logger.i("初始化 RTP 发送器...");
+    Logger::tag(LOG_TAG).i("初始化 RTP 发送器...");
     bool init_socket_success = false;
     if (sdp_struct.transport == "udp") {
         init_socket_success = RtpSender::get()->initUdpSocket(sdp_struct);
@@ -75,7 +76,7 @@ void StreamManager::handleVideoInvite(eXosip_event_t *event) {
         return;
     }
 
-    _logger.i("RTP 发送器初始化成功，构建 SDP Answer...");
+    Logger::tag(LOG_TAG).i("RTP 发送器初始化成功，构建 SDP Answer...");
     const auto parameter = _sip_context_ptr->getSipParameter();
     std::string sdp_answer = SdpParser::get()->buildUpstreamSdp(parameter.deviceCode,
                                                                 parameter.localHost,
@@ -98,11 +99,11 @@ void StreamManager::handleVideoInvite(eXosip_event_t *event) {
     _video_call_id = event->cid;
     _video_dialog_id = event->did;
 
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("200 OK 已发送")
             .add("开始推送 H.264+G.711μ 流...")
-            .addFmt("目标地址: %s", sdp_struct.remote_host.c_str())
-            .addFmt("目标端口: %d", sdp_struct.remote_port)
+            .add_fmt("目标地址: %s", sdp_struct.remote_host.c_str())
+            .add_fmt("目标端口: %d", sdp_struct.remote_port)
             .print();
     _stream_observer_ptr->onStreamStateChanged(2100, StateCode::toString(2100));
 }
@@ -112,7 +113,7 @@ bool StreamManager::stopPushStream() {
         return false;
     }
 
-    _logger.i("停止推流....");
+    Logger::tag(LOG_TAG).i("停止推流....");
 
     // 停止 RTP 发送器
     RtpSender::get()->stop();
@@ -125,7 +126,7 @@ bool StreamManager::stopPushStream() {
         eXosip_call_build_request(_sip_context_ptr->getContextPtr(), _video_dialog_id, "BYE", &bye);
         if (bye) {
             eXosip_call_send_request(_sip_context_ptr->getContextPtr(), _video_dialog_id, bye);
-            _logger.i("BYE 请求已发送");
+            Logger::tag(LOG_TAG).i("BYE 请求已发送");
         }
 
         _sip_context_ptr->unlock();
@@ -135,7 +136,7 @@ bool StreamManager::stopPushStream() {
     _video_call_id = -1;
     _video_dialog_id = -1;
 
-    _logger.i("推流已停止");
+    Logger::tag(LOG_TAG).i("推流已停止");
     _stream_observer_ptr->onStreamStateChanged(2101, StateCode::toString(2101));
     return true;
 }
@@ -144,20 +145,20 @@ void StreamManager::initAudioReceiver(const std::string &source_id, const std::s
     std::lock_guard<std::mutex> lock(_audio_mutex);
 
     if (_audio_receiver_ptr) {
-        _logger.i("停止旧的音频接收器");
+        Logger::tag(LOG_TAG).i("停止旧的音频接收器");
         _audio_receiver_ptr->stop();
         _audio_receiver_ptr.reset();
     }
 
     _audio_receiver_ptr = std::make_unique<AudioReceiver>();
     if (!_audio_receiver_ptr) {
-        _logger.e("创建音频接收器失败");
+        Logger::tag(LOG_TAG).e("创建音频接收器失败");
         return;
     }
 
     const auto local_port = _audio_receiver_ptr->initialize();
     if (local_port < 0) {
-        _logger.e("初始化音频接收器失败");
+        Logger::tag(LOG_TAG).e("初始化音频接收器失败");
         _audio_receiver_ptr.reset();
         return;
     }
@@ -169,40 +170,40 @@ void StreamManager::initAudioReceiver(const std::string &source_id, const std::s
                 _stream_observer_ptr->onStreamStateChanged(code, message);
             });
     if (_audio_call_id < 0) {
-        _logger.e("发送语音广播 INVITE 失败");
+        Logger::tag(LOG_TAG).e("发送语音广播 INVITE 失败");
         _audio_receiver_ptr->stop();
         _audio_receiver_ptr.reset();
     } else {
-        _logger.i("语音广播 INVITE 已发送");
+        Logger::tag(LOG_TAG).i("语音广播 INVITE 已发送");
     }
 }
 
 void StreamManager::handleAudioAnswer(const eXosip_event_t *event) {
     if (!event) {
-        _logger.e("事件对象为空");
+        Logger::tag(LOG_TAG).e("事件对象为空");
         return;
     }
 
     if (!event->response) {
-        _logger.e("音频 INVITE 响应为空");
+        Logger::tag(LOG_TAG).e("音频 INVITE 响应为空");
         return;
     }
 
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("音频呼叫已应答")
-            .addFmt("Call ID: %d", event->cid)
-            .addFmt("Dialog ID: %d", event->did)
-            .addFmt("Status Code: %d", event->response->status_code)
+            .add_fmt("Call ID: %d", event->cid)
+            .add_fmt("Dialog ID: %d", event->did)
+            .add_fmt("Status Code: %d", event->response->status_code)
             .print();
 
     /**
      * 检查响应是否对应我们发送的音频 INVITE
      */
     if (event->cid != _audio_call_id.load()) {
-        _logger.eBox()
+        Logger::tag(LOG_TAG).e_box()
                 .add("Call ID 不匹配:")
-                .addFmt("期望: %d", _audio_call_id.load())
-                .addFmt("实际: %d", event->cid)
+                .add_fmt("期望: %d", _audio_call_id.load())
+                .add_fmt("实际: %d", event->cid)
                 .print();
         return;
     }
@@ -214,14 +215,14 @@ void StreamManager::handleAudioAnswer(const eXosip_event_t *event) {
         body = static_cast<osip_body_t *>(osip_list_get(&event->response->bodies, 0));
     }
     if (!body || !body->body || body->length == 0) {
-        _logger.e("音频响应消息体为空");
+        Logger::tag(LOG_TAG).e("音频响应消息体为空");
         return;
     }
 
     // 转换为字符串
     const std::string sdp_answer(body->body, body->length);
-    _logger.d("平台 SDP Answer");
-    _logger.dBox().addBlock(sdp_answer).print();
+    Logger::tag(LOG_TAG).i("平台 SDP Answer");
+    Logger::tag(LOG_TAG).d_box().add_block(sdp_answer).print();
 
     const auto audio_sdp_struct = SdpParser::get()->parse(sdp_answer);
     if (!_audio_receiver_ptr->connectPlatform(audio_sdp_struct.remote_host,
@@ -245,23 +246,23 @@ void StreamManager::handleAudioAnswer(const eXosip_event_t *event) {
         decode_type = 0;
         audio_codec = "PCMU (G.711 μ-law)";
     } else {
-        _logger.w("未识别的音频编码");
+        Logger::tag(LOG_TAG).w("未识别的音频编码");
         if (!audio_sdp_struct.rtp_map.empty()) {
             decode_type = audio_sdp_struct.rtp_map.begin()->first;
             audio_codec = audio_sdp_struct.rtp_map.begin()->second;
         }
     }
 
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("音频会话信息：")
-            .addFmt("平台 IP: %s", audio_sdp_struct.remote_host.c_str())
-            .addFmt("平台端口: %d", audio_sdp_struct.remote_port)
-            .addFmt("解码类型: %d", decode_type)
-            .addFmt("音频编码: %s", audio_codec.c_str())
+            .add_fmt("平台 IP: %s", audio_sdp_struct.remote_host.c_str())
+            .add_fmt("平台端口: %d", audio_sdp_struct.remote_port)
+            .add_fmt("解码类型: %d", decode_type)
+            .add_fmt("音频编码: %s", audio_codec.c_str())
             .print();
 
     if (!_sip_context_ptr->isValid()) {
-        _logger.e("eXosip 上下文为空");
+        Logger::tag(LOG_TAG).e("eXosip 上下文为空");
         return;
     }
     _sip_context_ptr->lock();
@@ -270,11 +271,11 @@ void StreamManager::handleAudioAnswer(const eXosip_event_t *event) {
     eXosip_call_build_ack(_sip_context_ptr->getContextPtr(), event->did, &ack);
     if (ack) {
         eXosip_call_send_ack(_sip_context_ptr->getContextPtr(), event->did, ack);
-        _logger.i("ACK 已发送");
+        Logger::tag(LOG_TAG).i("ACK 已发送");
     }
     _sip_context_ptr->unlock();
 
-    _logger.i("等待平台发送音频流...");
+    Logger::tag(LOG_TAG).i("等待平台发送音频流...");
     thread_local std::vector<int16_t> pcm_buffer;
     _audio_receiver_ptr->start([this, decode_type](uint8_t *buffer, size_t len) -> void {
         _stream_observer_ptr->onG711DataReceived(buffer, len, decode_type);
@@ -296,7 +297,7 @@ void StreamManager::handleAudioAnswer(const eXosip_event_t *event) {
 }
 
 bool StreamManager::stopReceiveAudio() {
-    _logger.i("停止音频接收....");
+    Logger::tag(LOG_TAG).i("停止音频接收....");
 
     std::lock_guard<std::mutex> lock(_audio_mutex);
 
@@ -304,14 +305,14 @@ bool StreamManager::stopReceiveAudio() {
     if (_audio_receiver_ptr) {
         _audio_receiver_ptr->stop();
         _audio_receiver_ptr.reset();
-        _logger.i("音频接收器已停止");
+        Logger::tag(LOG_TAG).i("音频接收器已停止");
     } else {
         return false;
     }
 
     // 发送 BYE 请求
     if (_sip_context_ptr->isValid() && _audio_dialog_id.load() > 0) {
-        _logger.i("发送 BYE 请求...");
+        Logger::tag(LOG_TAG).i("发送 BYE 请求...");
 
         _sip_context_ptr->lock();
 
@@ -325,9 +326,9 @@ bool StreamManager::stopReceiveAudio() {
                                                      _audio_dialog_id.load(),
                                                      bye);
             if (ret == OSIP_SUCCESS) {
-                _logger.i("BYE 请求已发送");
+                Logger::tag(LOG_TAG).i("BYE 请求已发送");
             } else {
-                _logger.eFmt("发送 BYE 失败: %d", ret);
+                Logger::tag(LOG_TAG).e_fmt("发送 BYE 失败: %d", ret);
             }
         }
         _sip_context_ptr->unlock();
@@ -337,17 +338,17 @@ bool StreamManager::stopReceiveAudio() {
     _audio_call_id = -1;
     _audio_dialog_id = -1;
 
-    _logger.i("音频接收已停止");
+    Logger::tag(LOG_TAG).i("音频接收已停止");
     _stream_observer_ptr->onStreamStateChanged(2201, StateCode::toString(2201));
     return true;
 }
 
 void StreamManager::callClosed(int cid) {
     if (cid == _audio_call_id.load()) {
-        _logger.i("音频对讲结束");
+        Logger::tag(LOG_TAG).i("音频对讲结束");
         stopReceiveAudio();
     } else if (cid == _video_call_id.load()) {
-        _logger.i("视频推流结束");
+        Logger::tag(LOG_TAG).i("视频推流结束");
         stopPushStream();
     }
 }

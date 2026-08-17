@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "logger.hpp"
 #include "src/global_definition.hpp"
 
 class Utils {
@@ -36,7 +35,6 @@ public:
     std::string bytesToHex(const std::vector<uint8_t> &data, size_t length);
 
 private:
-    Logger _logger;
     std::random_device _rd;
     std::mt19937 _gen{_rd()};
     std::uniform_int_distribution<int> _dis{100000, 999999};

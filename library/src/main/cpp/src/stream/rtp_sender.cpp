@@ -15,11 +15,12 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include "src/logger.hpp"
 #include "src/utils.hpp"
 
-RtpSender::RtpSender() : _logger("JNI-RtpSender") {
-    _logger.i("RtpSender created");
-}
+#define LOG_TAG "JNI-RtpSender"
+
+RtpSender::RtpSender() = default;
 
 bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
     auto cleanup_socket = [&]() {
@@ -37,24 +38,24 @@ bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
     // 创建 TCP socket
     _rtp_socket = socket(AF_INET, SOCK_STREAM, 0);
     if (_rtp_socket < 0) {
-        _logger.e("创建 TCP socket 失败");
+        Logger::tag(LOG_TAG).e("创建 TCP socket 失败");
         return false;
     }
 
     // 设置为非阻塞
     int flags = fcntl(_rtp_socket, F_GETFL, 0);
     if (flags == -1 || fcntl(_rtp_socket, F_SETFL, flags | O_NONBLOCK) == -1) {
-        _logger.e("设置 socket 为非阻塞模式失败");
+        Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
         cleanup_socket();
         return false;
     }
 
     // 填充远程地址（平台 IP + TCP 端口）
-    sockaddr_in remote_addr{};
+    sockaddr_in remote_addr{ };
     remote_addr.sin_family = AF_INET;
     remote_addr.sin_port = htons(sdp.remote_port);
     if (inet_pton(AF_INET, sdp.remote_host.c_str(), &remote_addr.sin_addr) <= 0) {
-        _logger.eFmt("无效的目标主机地址: %s", sdp.remote_host.c_str());
+        Logger::tag(LOG_TAG).e_fmt("无效的目标主机地址: %s", sdp.remote_host.c_str());
         cleanup_socket();
         return false;
     }
@@ -63,9 +64,9 @@ bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
     int ret = connect(_rtp_socket, (struct sockaddr *) &remote_addr, sizeof(remote_addr));
     if (ret < 0) {
         if (errno != EINPROGRESS) {
-            _logger.eBox()
-                    .addFmt("连接到 %s:%d 失败", sdp.remote_host.c_str(), sdp.remote_port)
-                    .addFmt("错误代码: %d", errno)
+            Logger::tag(LOG_TAG).e_box()
+                    .add_fmt("连接到 %s:%d 失败", sdp.remote_host.c_str(), sdp.remote_port)
+                    .add_fmt("错误代码: %d", errno)
                     .print();
             cleanup_socket();
             return false;
@@ -76,13 +77,15 @@ bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
         FD_ZERO(&write_fds);
         FD_SET(_rtp_socket, &write_fds);
 
-        timeval timeout{};
+        timeval timeout{ };
         timeout.tv_sec = 5;  // 5秒超时
         timeout.tv_usec = 0;
 
         ret = select(_rtp_socket + 1, nullptr, &write_fds, nullptr, &timeout);
         if (ret <= 0) {
-            _logger.eFmt("连接到 %s:%d 超时", sdp.remote_host.c_str(), sdp.remote_port);
+            Logger::tag(LOG_TAG).e_fmt("连接到 %s:%d 超时",
+                                       sdp.remote_host.c_str(),
+                                       sdp.remote_port);
             cleanup_socket();
             return false;
         }
@@ -91,7 +94,7 @@ bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
         int error = 0;
         socklen_t len = sizeof(error);
         if (getsockopt(_rtp_socket, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
-            _logger.eFmt("连接失败: %d", error);
+            Logger::tag(LOG_TAG).e_fmt("连接失败: %d", error);
             cleanup_socket();
             return false;
         }
@@ -99,9 +102,9 @@ bool RtpSender::initTcpSocket(const SdpStruct &sdp) {
 
     init_ssrc_seq(sdp.ssrc);
     _is_tcp = true;
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("成功连接")
-            .addFmt("目标地址: %s:%d", sdp.remote_host.c_str(), sdp.remote_port)
+            .add_fmt("目标地址: %s:%d", sdp.remote_host.c_str(), sdp.remote_port)
             .print();
     return true;
 }
@@ -122,14 +125,14 @@ bool RtpSender::initUdpSocket(const SdpStruct &sdp) {
     // 创建 UDP socket
     _rtp_socket = socket(AF_INET, SOCK_DGRAM, 0);
     if (_rtp_socket < 0) {
-        _logger.e("创建 UDP socket 失败");
+        Logger::tag(LOG_TAG).e("创建 UDP socket 失败");
         return false;
     }
 
     // 设置为非阻塞
     int flags = fcntl(_rtp_socket, F_GETFL, 0);
     if (flags == -1 || fcntl(_rtp_socket, F_SETFL, flags | O_NONBLOCK) == -1) {
-        _logger.e("设置 socket 为非阻塞模式失败");
+        Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
         cleanup_socket();
         return false;
     }
@@ -143,14 +146,14 @@ bool RtpSender::initUdpSocket(const SdpStruct &sdp) {
     _remote_addr.sin_family = AF_INET;
     _remote_addr.sin_port = htons(sdp.remote_port);
     if (inet_pton(AF_INET, sdp.remote_host.c_str(), &_remote_addr.sin_addr) <= 0) {
-        _logger.eFmt("无效的目标地址: %s", sdp.remote_host.c_str());
+        Logger::tag(LOG_TAG).e_fmt("无效的目标地址: %s", sdp.remote_host.c_str());
         cleanup_socket();
         return false;
     }
 
     init_ssrc_seq(sdp.ssrc);
     _is_tcp = false;
-    _logger.i("UDP socket 初始化成功");
+    Logger::tag(LOG_TAG).i("UDP socket 初始化成功");
     return true;
 }
 
@@ -168,13 +171,13 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
         unsigned long ssrc_val = std::stoul(ssrc_str, &pos, 10);
         // 验证整个字符串都被成功解析
         if (pos != ssrc_str.length()) {
-            _logger.eFmt("SSRC 格式无效: %s", ssrc_str.c_str());
+            Logger::tag(LOG_TAG).e_fmt("SSRC 格式无效: %s", ssrc_str.c_str());
             _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->randomSsrc(), nullptr, 10));
         } else {
             _ssrc = static_cast<uint32_t>(ssrc_val);
         }
     } catch (const std::exception &e) {
-        _logger.eFmt("SSRC 解析失败: %s, 使用随机值", e.what());
+        Logger::tag(LOG_TAG).e_fmt("SSRC 解析失败: %s, 使用随机值", e.what());
         _ssrc = static_cast<uint32_t>(std::stoul(Utils::get()->randomSsrc(), nullptr, 10));
     }
 
@@ -184,10 +187,10 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
     std::uniform_int_distribution<uint16_t> dis16(0, 0xFFFF);
     _seq = dis16(gen);
 
-    _logger.dBox()
-            .addFmt("str: %s", ssrc_str.c_str())
-            .addFmt("ssrc: 0x%08X", _ssrc)
-            .addFmt("seq: %u", _seq)
+    Logger::tag(LOG_TAG).d_box()
+            .add_fmt("str: %s", ssrc_str.c_str())
+            .add_fmt("ssrc: 0x%08X", _ssrc)
+            .add_fmt("seq: %u", _seq)
             .print();
 }
 
@@ -200,7 +203,7 @@ RtpSender::~RtpSender() {
 
 void RtpSender::sendDataPacket(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts) {
     if (pkt == nullptr || pkt_len == 0 || pkt_len > MAX_RTP_PAYLOAD) {
-        _logger.eFmt("Invalid packet data: pkt=%p, len=%zu", pkt, pkt_len);
+        Logger::tag(LOG_TAG).e_fmt("Invalid packet data: pkt=%p, len=%zu", pkt, pkt_len);
         return;
     }
 
@@ -244,7 +247,7 @@ void RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     continue; // 非阻塞模式下的正常情况，继续尝试
                 }
-                _logger.eFmt("TCP 发送 RTP 头部失败: %d", errno);
+                Logger::tag(LOG_TAG).e_fmt("TCP 发送 RTP 头部失败: %d", errno);
                 return;
             }
             total_sent += sent;
@@ -261,16 +264,19 @@ void RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     continue; // 非阻塞模式下的正常情况，继续尝试
                 }
-                _logger.eFmt("TCP 发送 RTP 数据失败，已发送 %zu/%zu 字节，错误: %d", total_sent,
-                             rtp_len,
-                             errno);
+                Logger::tag(LOG_TAG).e_fmt("TCP 发送 RTP 数据失败，已发送 %zu/%zu 字节，错误: %d",
+                                           total_sent,
+                                           rtp_len,
+                                           errno);
                 return;
             }
             total_sent += sent;
         }
 
         if (total_sent != rtp_len) {
-            _logger.eFmt("TCP 数据发送不完整，期望 %zu 字节，实际发送 %zu 字节", rtp_len, total_sent);
+            Logger::tag(LOG_TAG).e_fmt("TCP 数据发送不完整，期望 %zu 字节，实际发送 %zu 字节",
+                                       rtp_len,
+                                       total_sent);
         }
     } else {
         ssize_t sent = sendto(_rtp_socket,
@@ -280,9 +286,11 @@ void RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
                               (struct sockaddr *) &_remote_addr,
                               sizeof(_remote_addr));
         if (sent < 0) {
-            _logger.eFmt("UDP 发送 RTP 数据失败，错误: %d (%s)", errno, strerror(errno));
+            Logger::tag(LOG_TAG).e_fmt("UDP 发送 RTP 数据失败，错误: %d (%s)",
+                                       errno,
+                                       strerror(errno));
         } else if (static_cast<size_t>(sent) != rtp_len) {
-            _logger.eFmt("UDP 发送字节数不匹配，期望 %zu，实际 %zd", rtp_len, sent);
+            Logger::tag(LOG_TAG).e_fmt("UDP 发送字节数不匹配，期望 %zu，实际 %zd", rtp_len, sent);
         }
     }
 }

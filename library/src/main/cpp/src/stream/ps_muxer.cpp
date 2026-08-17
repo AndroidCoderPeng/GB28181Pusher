@@ -10,7 +10,10 @@
 #include "src/video/h264_splitter.hpp"
 #include "header_builder.hpp"
 #include "rtp_sender.hpp"
+#include "src/logger.hpp"
 #include "src/utils.hpp"
+
+#define LOG_TAG "JNI-PsMuxer"
 
 #define VIDEO_STREAM_TYPE 0x1B // 视频Stream Type
 #define AUDIO_STREAM_TYPE 0x91 // 音频Stream Type（PCMU）
@@ -39,7 +42,7 @@ static void buildPsPacket(const uint8_t *payload, size_t len, uint64_t pts_90k,
     auto ps_header = HeaderBuilder::buildPsPackHeader(pts_90k);
 
     // ================================ 添加系统头和PSM ================================//
-    std::vector<uint8_t> config{};
+    std::vector<uint8_t> config{ };
     if (is_key_frame) {
         config = HeaderBuilder::buildSystemHeader(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
         auto psm = HeaderBuilder::buildPsMap(VIDEO_STREAM_TYPE,
@@ -128,7 +131,7 @@ static void buildPesPacket(uint8_t stream_id, const uint8_t *payload, const size
     }
 }
 
-PsMuxer::PsMuxer() : _logger("JNI-PsMuxer") {}
+PsMuxer::PsMuxer() = default;
 
 /**
  * 视频帧：H.264
@@ -136,21 +139,22 @@ PsMuxer::PsMuxer() : _logger("JNI-PsMuxer") {}
 void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
 
-    std::vector<NALU> nalu_vector{};
+    std::vector<NALU> nalu_vector{ };
     const size_t nalu_count = H264Splitter::get()->splitH264Frame(h264, len, nalu_vector);
     if (nalu_count == 0) {
-        _logger.e("H.264 frame is empty");
+        Logger::tag(LOG_TAG).e("H.264 frame is empty");
         return;
     }
 
-    std::vector<NALU> other_frames{};
-    std::vector<NALU> idr_frames{};
+    std::vector<NALU> other_frames{ };
+    std::vector<NALU> idr_frames{ };
     NALU *sps_ptr = nullptr;
     NALU *pps_ptr = nullptr;
 
     // 解析NALUs并识别SPS/PPS/IDR
-    for (auto &nalu: nalu_vector) {
-        if (!nalu.data)continue;
+    for (auto &nalu : nalu_vector) {
+        if (!nalu.data)
+            continue;
         switch (nalu.type) {
             case 1: // 非IDR帧（P帧）
                 other_frames.push_back(nalu);
@@ -163,19 +167,19 @@ void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k)
             case 7: // SPS
                 sps_ptr = &nalu;
                 _sps_cache.assign(nalu.data, nalu.data + nalu.size);
-                _logger.dBox()
-                        .addFmt("保存SPS，大小=%zu", _sps_cache.size())
-                        .addFmt("所有字节: %s",
-                                Utils::get()->bytesToHex(_sps_cache, _sps_cache.size()).c_str())
+                Logger::tag(LOG_TAG).d_box()
+                        .add_fmt("保存SPS，大小=%zu", _sps_cache.size())
+                        .add_fmt("所有字节: %s",
+                                 Utils::get()->bytesToHex(_sps_cache, _sps_cache.size()).c_str())
                         .print();
                 break;
             case 8: // PPS
                 pps_ptr = &nalu;
                 _pps_cache.assign(nalu.data, nalu.data + nalu.size);
-                _logger.dBox()
-                        .addFmt("保存PPS，大小=%zu", _pps_cache.size())
-                        .addFmt("所有字节: %s",
-                                Utils::get()->bytesToHex(_pps_cache, _pps_cache.size()).c_str())
+                Logger::tag(LOG_TAG).d_box()
+                        .add_fmt("保存PPS，大小=%zu", _pps_cache.size())
+                        .add_fmt("所有字节: %s",
+                                 Utils::get()->bytesToHex(_pps_cache, _pps_cache.size()).c_str())
                         .print();
                 break;
             default:
@@ -186,17 +190,17 @@ void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k)
     // 等待接收到第一个IDR帧才开始处理
     if (_is_waiting_for_idr) {
         if (idr_frames.empty()) {
-            _logger.i("Waiting for first IDR frame, dropping current frame");
+            Logger::tag(LOG_TAG).i("Waiting for first IDR frame, dropping current frame");
             return;
         }
         _is_waiting_for_idr = false;
-        _logger.i("First IDR frame received, starting stream");
+        Logger::tag(LOG_TAG).i("First IDR frame received, starting stream");
     }
 
     // 如果是关键帧（包含IDR）
     if (!idr_frames.empty()) {
-        auto box = _logger.dBox();
-        box.addFmt("处理IDR帧，共 %zu 个", idr_frames.size());
+        auto box = Logger::tag(LOG_TAG).d_box();
+        box.add_fmt("处理IDR帧，共 %zu 个", idr_frames.size());
 
         std::vector<uint8_t> pes_payload;
 
@@ -223,7 +227,7 @@ void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k)
         }
 
         if (!sps_data || !pps_data) {
-            _logger.e("No SPS/PPS available, dropping IDR frame");
+            Logger::tag(LOG_TAG).e("No SPS/PPS available, dropping IDR frame");
             return;
         }
 
@@ -236,14 +240,14 @@ void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k)
         pes_payload.insert(pes_payload.end(), pps_data, pps_data + pps_size);
 
         // 添加所有IDR帧（带起始码）
-        for (const auto &idr: idr_frames) {
+        for (const auto &idr : idr_frames) {
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), idr.data, idr.data + idr.size);
         }
 
         // 打印最终的PES payload前64字节
         size_t print_len = pes_payload.size() < 64 ? pes_payload.size() : 64;
-        box.addFmt("最终 PES 载荷前%zu字节: ", print_len)
+        box.add_fmt("最终 PES 载荷前%zu字节: ", print_len)
                 .add(Utils::get()->bytesToHex(pes_payload, print_len))
                 .print();
 
@@ -254,7 +258,7 @@ void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k)
         // 处理非IDR帧（P/B帧）
         std::vector<uint8_t> pes_payload;
 
-        for (const auto &nalu: other_frames) {
+        for (const auto &nalu : other_frames) {
             // 添加起始码 + NALU payload
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), nalu.data, nalu.data + nalu.size);
@@ -266,7 +270,7 @@ void PsMuxer::writeVideoFrame(const uint8_t *h264, size_t len, uint64_t pts_90k)
                            false);
         }
     } else {
-        _logger.w("没有IDR帧也没有P帧");
+        Logger::tag(LOG_TAG).w("没有IDR帧也没有P帧");
     }
 }
 
@@ -290,5 +294,5 @@ void PsMuxer::release() {
     _is_waiting_for_idr = true;
     _is_idr_sent = false;
 
-    _logger.i("PsMuxer released");
+    Logger::tag(LOG_TAG).i("PsMuxer released");
 }

@@ -9,8 +9,6 @@
 #include <mutex>
 #include <string>
 
-#include "src/logger.hpp"
-
 class JniCallback {
 public:
     JniCallback();
@@ -31,7 +29,6 @@ public:
     void onG711DataToJava(uint8_t *g711, size_t len, int type);
 
 private:
-    Logger _logger;
     JavaVM *_jvm_ptr = nullptr;
     jobject _callback_obj = nullptr;
     jmethodID _method_event = nullptr;
@@ -39,6 +36,5 @@ private:
     jmethodID _method_g711 = nullptr;
     std::mutex _callback_mutex;
 };
-
 
 #endif //GB28181PUSHER_JNI_CALLBACK_HPP

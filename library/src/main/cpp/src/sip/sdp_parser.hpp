@@ -9,7 +9,6 @@
 #include <regex>
 #include <string>
 
-#include "src/logger.hpp"
 #include "src/global_definition.hpp"
 
 class SdpParser {
@@ -46,7 +45,6 @@ public:
                                    bool alaw);
 
 private:
-    Logger _logger;
     SdpStruct _sdp_struct{};
 };
 

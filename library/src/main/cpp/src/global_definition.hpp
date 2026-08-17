@@ -39,9 +39,6 @@ struct SdpStruct {
     std::string setup;                  // 被动/主动
 };
 
-/**
-     * SipParameter 数据结构
-     */
 struct SipParameter {
     std::string localHost;
     std::string serverHost;

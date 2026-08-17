@@ -38,7 +38,6 @@ public:
     void reset();
 
 private:
-    Logger _logger;
     SipContext *_sip_context_ptr;
     StreamObserver *_stream_observer_ptr;
 

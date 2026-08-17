@@ -8,7 +8,6 @@
 #include <functional>
 #include <string>
 
-#include "src/logger.hpp"
 #include "sip_context.hpp"
 
 class ResponseSender {
@@ -50,9 +49,6 @@ public:
      * @return true=成功, false=失败
      */
     bool sendCallErrorResponse(SipContext *context, int tid, int code, const std::string &reason);
-
-private:
-    Logger _logger;
 };
 
 #endif //GB28181PUSHER_RESPONSE_SENDER_HPP

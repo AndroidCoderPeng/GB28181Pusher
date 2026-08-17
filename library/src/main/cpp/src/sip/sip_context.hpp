@@ -6,7 +6,6 @@
 #define GB28181PUSHER_SIP_CONTEXT_HPP
 
 #include "eXosip2/eX_setup.h"
-#include "src/logger.hpp"
 #include "src/global_definition.hpp"
 
 class SipContext {
@@ -38,7 +37,6 @@ public:
     void unlock() const;
 
 private:
-    Logger _logger;
     SipParameter _parameter;
     eXosip_t *_ex_context_ptr = nullptr;
 

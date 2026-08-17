@@ -7,11 +7,12 @@
 #include <iomanip>
 #include <sstream>
 
+#include "src/logger.hpp"
 #include "src/pugixml.hpp"
 
-XmlBuilder::XmlBuilder() : _logger("JNI-XmlBuilder") {
-    _logger.i("XmlBuilder created");
-}
+#define LOG_TAG "JNI-XmlBuilder"
+
+XmlBuilder::XmlBuilder() = default;
 
 /**
  * 添加通用 XML 声明: <?xml version="1.0" encoding="GB2312"?>
@@ -27,11 +28,11 @@ std::string XmlBuilder::buildDeviceInfo(const std::string &sn,
                                         const std::string &device_code,
                                         const std::string &device_name,
                                         const std::string &serial_number) {
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("构建设备信息 XML")
             .add("CmdType: DeviceInfo")
-            .addFmt("SN: %s", sn.c_str())
-            .addFmt("DeviceID: %s", device_code.c_str())
+            .add_fmt("SN: %s", sn.c_str())
+            .add_fmt("DeviceID: %s", device_code.c_str())
             .print();
 
     pugi::xml_document xml;
@@ -56,7 +57,7 @@ std::string XmlBuilder::buildDeviceInfo(const std::string &sn,
     xml.save(oss, "  ", pugi::format_default, pugi::encoding_utf8);
     std::string result = oss.str();
 
-    _logger.dBox().addBlock(result).print();
+    Logger::tag(LOG_TAG).d_box().add_block(result).print();
     return result;
 }
 
@@ -65,11 +66,11 @@ std::string XmlBuilder::buildCatalog(const std::string &sn,
                                      const std::string &server_domain,
                                      double longitude,
                                      double latitude) {
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("构建设备目录 XML")
             .add("CmdType: Catalog")
-            .addFmt("SN: %s", sn.c_str())
-            .addFmt("DeviceID: %s", device_code.c_str())
+            .add_fmt("SN: %s", sn.c_str())
+            .add_fmt("DeviceID: %s", device_code.c_str())
             .print();
 
     pugi::xml_document xml;
@@ -123,16 +124,16 @@ std::string XmlBuilder::buildCatalog(const std::string &sn,
     xml.save(oss, "  ", pugi::format_default, pugi::encoding_utf8);
     std::string result = oss.str();
 
-    _logger.dBox().addBlock(result).print();
+    Logger::tag(LOG_TAG).d_box().add_block(result).print();
     return result;
 }
 
 std::string XmlBuilder::buildHeartbeat(const std::string &sn, const std::string &device_code) {
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("构建心跳 XML")
             .add("CmdType: Keepalive")
-            .addFmt("SN: %s", sn.c_str())
-            .addFmt("DeviceID: %s", device_code.c_str())
+            .add_fmt("SN: %s", sn.c_str())
+            .add_fmt("DeviceID: %s", device_code.c_str())
             .print();
 
     pugi::xml_document xml;
@@ -152,6 +153,6 @@ std::string XmlBuilder::buildHeartbeat(const std::string &sn, const std::string 
     xml.save(oss, "  ", pugi::format_default, pugi::encoding_utf8);
     std::string result = oss.str();
 
-    _logger.dBox().addBlock(result).print();
+    Logger::tag(LOG_TAG).d_box().add_block(result).print();
     return result;
 }

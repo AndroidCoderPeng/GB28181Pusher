@@ -7,8 +7,6 @@
 
 #include <string>
 
-#include "src/logger.hpp"
-
 class XmlBuilder {
 public:
     explicit XmlBuilder();
@@ -34,10 +32,6 @@ public:
                              double latitude);
 
     std::string buildHeartbeat(const std::string &sn, const std::string &device_code);
-
-private:
-    Logger _logger;
 };
-
 
 #endif //GB28181PUSHER_XML_BUILDER_HPP

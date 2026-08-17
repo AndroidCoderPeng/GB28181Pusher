@@ -4,31 +4,35 @@
 
 #include "jni_callback.hpp"
 
-JniCallback::JniCallback() : _logger("JNI-JniCallback") {}
+#include "src/logger.hpp"
+
+#define TAG "JNI-JniCallback"
+
+JniCallback::JniCallback() = default;
 
 JniCallback::~JniCallback() {
     // 注意：release 应该在 JNIEnv 可用的上下文中显式调用
-    _logger.i("JNI 回调释放");
+    Logger::tag(TAG).i("JNI 回调释放");
 }
 
 bool JniCallback::initialize(JNIEnv *env, jobject callback_obj) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!env || !callback_obj) {
-        _logger.e("无效的 JNI 参数");
+        Logger::tag(TAG).e("无效的 JNI 参数");
         return false;
     }
 
     // 获取 JavaVM
     if (env->GetJavaVM(&_jvm_ptr) != JNI_OK) {
-        _logger.e("获取 JavaVM 失败");
+        Logger::tag(TAG).e("获取 JavaVM 失败");
         return false;
     }
 
     // 创建全局引用
     _callback_obj = env->NewGlobalRef(callback_obj);
     if (!_callback_obj) {
-        _logger.e("创建全局引用失败");
+        Logger::tag(TAG).e("创建全局引用失败");
         _jvm_ptr = nullptr;
         return false;
     }
@@ -36,7 +40,7 @@ bool JniCallback::initialize(JNIEnv *env, jobject callback_obj) {
     // 获取类和方法ID
     jclass cls = env->GetObjectClass(_callback_obj);
     if (!cls) {
-        _logger.e("获取回调类失败");
+        Logger::tag(TAG).e("获取回调类失败");
         env->DeleteGlobalRef(_callback_obj);
         _callback_obj = nullptr;
         _jvm_ptr = nullptr;
@@ -50,14 +54,14 @@ bool JniCallback::initialize(JNIEnv *env, jobject callback_obj) {
     env->DeleteLocalRef(cls);
 
     if (!_method_event || !_method_pcm || !_method_g711) {
-        _logger.e("获取回调方法ID失败");
+        Logger::tag(TAG).e("获取回调方法ID失败");
         env->DeleteGlobalRef(_callback_obj);
         _callback_obj = nullptr;
         _jvm_ptr = nullptr;
         return false;
     }
 
-    _logger.i("JNI 回调初始化成功");
+    Logger::tag(TAG).i("JNI 回调初始化成功");
     return true;
 }
 
@@ -87,7 +91,7 @@ void JniCallback::onSipEventToJava(int code, const std::string &msg) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_event) {
-        _logger.e("Callback not initialized");
+        Logger::tag(TAG).e("Callback not initialized");
         return;
     }
 
@@ -98,12 +102,12 @@ void JniCallback::onSipEventToJava(int code, const std::string &msg) {
     if (status == JNI_EDETACHED) {
         status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
         if (status != JNI_OK) {
-            _logger.eFmt("Failed to attach thread: %d", status);
+            Logger::tag(TAG).e_fmt("Failed to attach thread: %d", status);
             return;
         }
         need_detach = true;
     } else if (status != JNI_OK) {
-        _logger.eFmt("Failed to get JNI env: %d", status);
+        Logger::tag(TAG).e_fmt("Failed to get JNI env: %d", status);
         return;
     }
 
@@ -126,7 +130,7 @@ void JniCallback::onPcmDataToJava(int16_t *pcm, size_t samples) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_pcm || !pcm || samples == 0) {
-        _logger.e("Callback not initialized");
+        Logger::tag(TAG).e("Callback not initialized");
         return;
     }
 
@@ -137,12 +141,12 @@ void JniCallback::onPcmDataToJava(int16_t *pcm, size_t samples) {
     if (status == JNI_EDETACHED) {
         status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
         if (status != JNI_OK) {
-            _logger.eFmt("Failed to attach thread: %d", status);
+            Logger::tag(TAG).e_fmt("Failed to attach thread: %d", status);
             return;
         }
         need_detach = true;
     } else if (status != JNI_OK) {
-        _logger.eFmt("Failed to get JNI env: %d", status);
+        Logger::tag(TAG).e_fmt("Failed to get JNI env: %d", status);
         return;
     }
 
@@ -170,7 +174,7 @@ void JniCallback::onG711DataToJava(uint8_t *g711, size_t len, int type) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_g711 || !g711 || len == 0) {
-        _logger.e("Callback not initialized");
+        Logger::tag(TAG).e("Callback not initialized");
         return;
     }
 
@@ -181,12 +185,12 @@ void JniCallback::onG711DataToJava(uint8_t *g711, size_t len, int type) {
     if (status == JNI_EDETACHED) {
         status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
         if (status != JNI_OK) {
-            _logger.eFmt("Failed to attach thread: %d", status);
+            Logger::tag(TAG).e_fmt("Failed to attach thread: %d", status);
             return;
         }
         need_detach = true;
     } else if (status != JNI_OK) {
-        _logger.eFmt("Failed to get JNI env: %d", status);
+        Logger::tag(TAG).e_fmt("Failed to get JNI env: %d", status);
         return;
     }
 

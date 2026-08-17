@@ -6,9 +6,12 @@
 
 #include <sstream>
 
+#include "src/logger.hpp"
 #include "src/utils.hpp"
 
-SdpParser::SdpParser() : _logger("JNI-SdpParser") {}
+#define LOG_TAG "JNI-SdpParser"
+
+SdpParser::SdpParser() = default;
 
 SdpStruct SdpParser::parse(const std::string &sdp) {
     // 提取 c= 行的 IP【c=IN IP4 111.198.10.15】
@@ -97,8 +100,8 @@ std::string SdpParser::buildUpstreamSdp(const std::string &device_code, const st
 
     std::string result = oss.str();
 
-    _logger.d("Upstream SDP");
-    _logger.dBox().addBlock(result).print();
+    Logger::tag(LOG_TAG).i("Upstream SDP");
+    Logger::tag(LOG_TAG).d_box().add_block(result).print();
     return result;
 }
 
@@ -139,7 +142,7 @@ std::string SdpParser::buildDownstreamSdp(const std::string &device_code,
 
     std::string result = oss.str();
 
-    _logger.d("Downstream SDP");
-    _logger.dBox().addBlock(result).print();
+    Logger::tag(LOG_TAG).i("Downstream SDP");
+    Logger::tag(LOG_TAG).d_box().add_block(result).print();
     return result;
 }

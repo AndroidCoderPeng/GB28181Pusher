@@ -8,8 +8,6 @@
 #include <mutex>
 #include <vector>
 
-#include "src/logger.hpp"
-
 /**
  * PS 的基本单位包括：
  *  - Pack Header（包头）：表明数据块的起始点，包含时间基准（SCR）和多路复用速率。
@@ -36,7 +34,6 @@ public:
     void release();
 
 private:
-    Logger _logger;
     std::vector<uint8_t> _sps_cache{};
     std::vector<uint8_t> _pps_cache{};
     bool _is_waiting_for_idr = true;     // 等待接收IDR帧

@@ -4,14 +4,17 @@
 
 #include "heartbeat_manager.hpp"
 
-HeartbeatManager::HeartbeatManager(const int interval) : _logger("JNI-HeartbeatManager"),
-                                                         _interval_seconds(interval) {
-    _logger.i("HeartbeatManager created");
+#include "src/logger.hpp"
+
+#define LOG_TAG "JNI-HeartbeatManager"
+
+HeartbeatManager::HeartbeatManager(const int interval) : _interval_seconds(interval) {
+    Logger::tag(LOG_TAG).i("HeartbeatManager created");
 }
 
 HeartbeatManager::~HeartbeatManager() {
     stop();
-    _logger.i("HeartbeatManager deconstruction");
+    Logger::tag(LOG_TAG).i("HeartbeatManager deconstruction");
 }
 
 void HeartbeatManager::setCallback(HeartbeatSendCallback callback) {
@@ -24,32 +27,32 @@ bool HeartbeatManager::start() {
 
     // 防止重复启动
     if (_is_running.load()) {
-        _logger.w("心跳线程已在运行");
+        Logger::tag(LOG_TAG).w("心跳线程已在运行");
         return false;
     }
 
     if (_thread_ptr && _thread_ptr->joinable()) {
-        _logger.w("心跳线程对象已存在");
+        Logger::tag(LOG_TAG).w("心跳线程对象已存在");
         return false;
     }
 
     if (!_callback) {
-        _logger.e("心跳发送回调未设置");
+        Logger::tag(LOG_TAG).e("心跳发送回调未设置");
         return false;
     }
 
-    _logger.i("启动心跳线程");
+    Logger::tag(LOG_TAG).i("启动心跳线程");
 
     try {
         _is_running = true;
         _thread_ptr = std::make_unique<std::thread>(&HeartbeatManager::heartbeat_loop, this);
-        _logger.dBox()
+        Logger::tag(LOG_TAG).d_box()
                 .add("心跳线程已启动")
-                .addFmt("心跳间隔: %d 秒", _interval_seconds)
+                .add_fmt("心跳间隔: %d 秒", _interval_seconds)
                 .print();
         return true;
     } catch (const std::exception &e) {
-        _logger.eFmt("启动心跳线程失败: %s", e.what());
+        Logger::tag(LOG_TAG).e_fmt("启动心跳线程失败: %s", e.what());
         _is_running = false;
         return false;
     }
@@ -62,7 +65,7 @@ void HeartbeatManager::stop() {
         return;
     }
 
-    _logger.i("正在停止心跳线程...");
+    Logger::tag(LOG_TAG).i("正在停止心跳线程...");
 
     _is_running = false;
 
@@ -71,7 +74,7 @@ void HeartbeatManager::stop() {
     }
     _thread_ptr.reset();
 
-    _logger.i("心跳线程已停止");
+    Logger::tag(LOG_TAG).i("心跳线程已停止");
 }
 
 bool HeartbeatManager::isRunning() const {
@@ -88,19 +91,19 @@ void HeartbeatManager::heartbeat_loop() {
 
         // ============ 睡眠结束后再次检查停止标志 ============
         if (!_is_running.load()) {
-            _logger.i("检测到停止信号，退出心跳循环");
+            Logger::tag(LOG_TAG).i("检测到停止信号，退出心跳循环");
             break;
         }
 
         // ============ 发送心跳 ============
         heartbeat_count++;
-        _logger.dFmt("发送第 %d 次心跳", heartbeat_count);
+        Logger::tag(LOG_TAG).d_fmt("发送第 %d 次心跳", heartbeat_count);
         if (_callback) {
             _callback();
         }
     }
-    _logger.dBox()
+    Logger::tag(LOG_TAG).d_box()
             .add("心跳线程正常退出")
-            .addFmt("共发送心跳: %d 次", heartbeat_count)
+            .add_fmt("共发送心跳: %d 次", heartbeat_count)
             .print();
 }
