@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/8/16.
 //
 
-#ifndef GB28181PUSHER_STREAM_OBSERVER_HPP
-#define GB28181PUSHER_STREAM_OBSERVER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_OBSERVER_STREAM_OBSERVER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_OBSERVER_STREAM_OBSERVER_HPP_
 
 #include <cstdint>
 #include <string>
@@ -19,5 +19,4 @@ public:
     virtual void on_stream_state_changed(int code, const std::string &message) = 0;
 };
 
-
-#endif //GB28181PUSHER_STREAM_OBSERVER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_OBSERVER_STREAM_OBSERVER_HPP_

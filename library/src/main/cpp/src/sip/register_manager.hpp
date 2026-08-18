@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/9.
 //
 
-#ifndef GB28181PUSHER_REGISTER_MANAGER_HPP
-#define GB28181PUSHER_REGISTER_MANAGER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_REGISTER_MANAGER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_REGISTER_MANAGER_HPP_
 
 #include <functional>
 #include <mutex>
@@ -55,4 +55,4 @@ private:
     void exchange_state(RegisterState new_state, int error_code = 0);
 };
 
-#endif //GB28181PUSHER_REGISTER_MANAGER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_REGISTER_MANAGER_HPP_

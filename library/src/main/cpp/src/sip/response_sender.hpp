@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/3/9.
 //
 
-#ifndef GB28181PUSHER_RESPONSE_SENDER_HPP
-#define GB28181PUSHER_RESPONSE_SENDER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_RESPONSE_SENDER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_RESPONSE_SENDER_HPP_
 
 #include <functional>
 #include <string>
@@ -57,4 +57,4 @@ public:
                                   const std::string &reason);
 };
 
-#endif //GB28181PUSHER_RESPONSE_SENDER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_RESPONSE_SENDER_HPP_

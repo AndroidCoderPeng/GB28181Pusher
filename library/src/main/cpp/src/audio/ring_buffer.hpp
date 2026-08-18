@@ -2,8 +2,8 @@
 // Created by pengx on 2026/2/5.
 //
 
-#ifndef GB28181PUSHER_RING_BUFFER_HPP
-#define GB28181PUSHER_RING_BUFFER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_RING_BUFFER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_RING_BUFFER_HPP_
 
 #include <atomic>
 #include <cstring>
@@ -62,19 +62,19 @@ public:
     size_t writable_size() const;
 
     /**
-    * @brief 清空数据
-    */
+     * @brief 清空数据
+     */
     void clear();
 
     /**
-    * @brief 数据是否为空
+     * @brief 数据是否为空
      * */
     bool empty() const {
         return readable_size() == 0;
     }
 
     /**
-    * @brief 数据是否已满
+     * @brief 数据是否已满
      * */
     bool full() const {
         return writable_size() == 0;
@@ -87,5 +87,4 @@ private:
     std::atomic<size_t> _write_pos{0};
 };
 
-
-#endif //GB28181PUSHER_RING_BUFFER_HPP
+#endif // GB28181PUSHER_RING_BUFFER_HPP

@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/3/6.
 //
 
-#ifndef GB28181PUSHER_EVENT_DISPATCHER_HPP
-#define GB28181PUSHER_EVENT_DISPATCHER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
 
 #include "eXosip2/eX_setup.h"
 #include "src/pugixml.hpp"
@@ -92,5 +92,4 @@ private:
     void send_event_error_response(int tid, int code, const std::string &reason) const;
 };
 
-
-#endif //GB28181PUSHER_EVENT_DISPATCHER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_

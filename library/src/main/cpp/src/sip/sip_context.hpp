@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/9.
 //
 
-#ifndef GB28181PUSHER_SIP_CONTEXT_HPP
-#define GB28181PUSHER_SIP_CONTEXT_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
 
 #include "eXosip2/eX_setup.h"
 #include <jni.h>
@@ -48,5 +48,4 @@ private:
     std::string _proxy_uri;
 };
 
-
-#endif //GB28181PUSHER_SIP_CONTEXT_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_

@@ -2,8 +2,8 @@
 // Created by Administrator on 2025/12/18.
 //
 
-#ifndef GB28181PUSHER_HEADER_BUILDER_HPP
-#define GB28181PUSHER_HEADER_BUILDER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_HEADER_BUILDER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_HEADER_BUILDER_HPP_
 
 #include <cstdint>
 #include <vector>
@@ -30,4 +30,4 @@ private:
     static uint32_t calculate_crc32(const std::vector<uint8_t> &data, size_t length);
 };
 
-#endif //GB28181PUSHER_HEADER_BUILDER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_HEADER_BUILDER_HPP_

@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/6.
 //
 
-#ifndef GB28181PUSHER_LOGGER_HPP
-#define GB28181PUSHER_LOGGER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_LOGGER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_LOGGER_HPP_
 
 #include <cstdarg>
 #include <sstream>
@@ -167,4 +167,4 @@ private:
     }
 };
 
-#endif //GB28181PUSHER_LOGGER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_LOGGER_HPP_

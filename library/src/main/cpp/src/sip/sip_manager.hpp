@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/10.
 //
 
-#ifndef GB28181PUSHER_SIP_MANAGER_HPP
-#define GB28181PUSHER_SIP_MANAGER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_
 
 #include <thread>
 #include <mutex>
@@ -91,4 +91,4 @@ private:
     void stop_sip_event_loop();
 };
 
-#endif //GB28181PUSHER_SIP_MANAGER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_

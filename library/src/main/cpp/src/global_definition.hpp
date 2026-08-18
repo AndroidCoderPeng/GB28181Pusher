@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/8/16.
 //
 
-#ifndef GB28181PUSHER_GLOBAL_DEFINITION_HPP
-#define GB28181PUSHER_GLOBAL_DEFINITION_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_GLOBAL_DEFINITION_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_GLOBAL_DEFINITION_HPP_
 
 #include <map>
 #include <string>
@@ -26,7 +26,7 @@ struct SdpStruct {
     std::string remote_host;
     int remote_port = 0;
     std::string media_type = "video";
-    std::map<int, std::string> rtp_map; //a=rtpmap:96 PS/90000
+    std::map<int, std::string> rtp_map; // a=rtpmap:96 PS/90000
     std::string transport = "tcp";      // "udp" or "tcp"
     std::string ssrc;                   // 流标识
     std::string setup;                  // 被动/主动
@@ -59,15 +59,15 @@ enum class RegisterState {
  * G.711参数：每帧160字节 = 20ms @ 8kHz采样，8bit量化
  * */
 #define G711_FRAME_SIZE 160
-#define RING_BUFFER_SIZE (256 * 1024)  // 256KB环形缓冲
+#define RING_BUFFER_SIZE (256 * 1024) // 256KB环形缓冲
 
 #define REGISTER_EXPIRED_TIME 7200 // SIP注册有效期
-#define HEARTBEAT_INTERVAL 30 // SIP心跳间隔
+#define HEARTBEAT_INTERVAL 30      // SIP心跳间隔
 
 #define VIDEO_STREAM_TYPE 0x1B // 视频Stream Type
 #define AUDIO_STREAM_TYPE 0x91 // 音频Stream Type（PCMU）
-#define VIDEO_STREAM_ID 0xE0 // 视频Stream ID
-#define AUDIO_STREAM_ID 0xBD // 音频Stream ID（私有流，常用于非 MPEG 音频，如 AC-3、DTS、G.711）
+#define VIDEO_STREAM_ID 0xE0   // 视频Stream ID
+#define AUDIO_STREAM_ID 0xBD   // 音频Stream ID（私有流，常用于非 MPEG 音频，如 AC-3、DTS、G.711）
 
 /**
  * GB28181 标准：每个 PS 包的最大大小（考虑 MTU 1500，减去 IP/UDP/RTP 头部）
@@ -78,4 +78,4 @@ enum class RegisterState {
 #define MAX_RTP_PAYLOAD 1400 // 单个 PS 包的最大尺寸
 #define MAX_RTP_PACKET 1412  // 完整 RTP 包最大长度（1412）
 
-#endif //GB28181PUSHER_GLOBAL_DEFINITION_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_GLOBAL_DEFINITION_HPP_

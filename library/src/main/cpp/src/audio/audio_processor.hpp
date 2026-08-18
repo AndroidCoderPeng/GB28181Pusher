@@ -2,8 +2,8 @@
 // Created by pengx on 2026/2/4.
 //
 
-#ifndef GB28181PUSHER_AUDIO_PROCESSOR_HPP
-#define GB28181PUSHER_AUDIO_PROCESSOR_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_AUDIO_PROCESSOR_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_AUDIO_PROCESSOR_HPP_
 
 #include <cstdint>
 
@@ -42,5 +42,4 @@ public:
     static void alaw_to_pcm(const uint8_t *input, int16_t *output, size_t samples);
 };
 
-
-#endif //GB28181PUSHER_AUDIO_PROCESSOR_HPP
+#endif // GB28181PUSHER_AUDIO_PROCESSOR_HPP

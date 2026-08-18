@@ -2,8 +2,8 @@
 // Created by pengx on 2025/9/26.
 //
 
-#ifndef GB28181PUSHER_SDP_PARSER_HPP
-#define GB28181PUSHER_SDP_PARSER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
 
 #include <map>
 #include <regex>
@@ -37,25 +37,24 @@ public:
      * @param ssrc 流标识
      */
     std::string build_upstream_sdp(const std::string &device_code,
-                                 const std::string &local_ip,
-                                 const std::string &ssrc);
+                                   const std::string &local_ip,
+                                   const std::string &ssrc);
 
     /**
      * 构建下行音频 SDP Answer
      * @param device_code 设备编码
      */
     std::string build_downstream_sdp(const std::string &device_code,
-                                   const std::string &local_ip,
-                                   uint16_t local_port,
-                                   bool alaw);
+                                     const std::string &local_ip,
+                                     uint16_t local_port,
+                                     bool alaw);
 
 private:
     std::random_device _rd;
     std::mt19937 _gen{_rd()};
     std::uniform_int_distribution<int> _dis{100000, 999999};
 
-    SdpStruct _sdp_struct{};
+    SdpStruct _sdp_struct{ };
 };
 
-
-#endif //GB28181PUSHER_SDP_PARSER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_

@@ -2,8 +2,8 @@
 // Created by pengx on 2025/12/9.
 //
 
-#ifndef GB28181PUSHER_PS_MUXER_HPP
-#define GB28181PUSHER_PS_MUXER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_PS_MUXER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_PS_MUXER_HPP_
 
 #include <mutex>
 #include <vector>
@@ -34,14 +34,13 @@ public:
     void release();
 
 private:
-    std::vector<uint8_t> _sps_cache{};
-    std::vector<uint8_t> _pps_cache{};
-    bool _is_waiting_for_idr = true;     // 等待接收IDR帧
+    std::vector<uint8_t> _sps_cache{ };
+    std::vector<uint8_t> _pps_cache{ };
+    bool _is_waiting_for_idr = true; // 等待接收IDR帧
     bool _is_idr_sent = false;
-    std::mutex _muxer_mutex{};
+    std::mutex _muxer_mutex{ };
 
     std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 };
 
-
-#endif //GB28181PUSHER_PS_MUXER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_PS_MUXER_HPP_

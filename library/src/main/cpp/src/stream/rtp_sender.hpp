@@ -2,8 +2,8 @@
 // Created by pengx on 2025/11/19.
 //
 
-#ifndef GB28181PUSHER_RTP_SENDER_HPP
-#define GB28181PUSHER_RTP_SENDER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_RTP_SENDER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_RTP_SENDER_HPP_
 
 #include <mutex>
 #include <netinet/in.h>
@@ -46,10 +46,10 @@ private:
     bool _is_tcp = false;
 
     // udp 目标地址
-    sockaddr_in _remote_addr{};
+    sockaddr_in _remote_addr{ };
 
-    std::mutex _buffer_mutex{};
-    uint8_t _rtp_buffer[MAX_RTP_PACKET]{};
+    std::mutex _buffer_mutex{ };
+    uint8_t _rtp_buffer[MAX_RTP_PACKET]{ };
     uint32_t _ssrc = 0x12345678;
     uint16_t _seq = 0;
     uint8_t _payload_type = 96; // PS流的 payload type
@@ -68,5 +68,4 @@ private:
     void send_packet(const uint8_t *rtp_packet, size_t rtp_len);
 };
 
-
-#endif //GB28181PUSHER_RTP_SENDER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_RTP_SENDER_HPP_

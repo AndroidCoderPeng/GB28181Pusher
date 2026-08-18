@@ -2,8 +2,8 @@
 // Created by pengx on 2026/2/11.
 //
 
-#ifndef GB28181PUSHER_H264_SPLITTER_HPP
-#define GB28181PUSHER_H264_SPLITTER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_H264_SPLITTER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_H264_SPLITTER_HPP_
 
 #include <cstdint>
 #include <vector>
@@ -34,4 +34,4 @@ public:
                             std::vector<NALU> &nalu_vector);
 };
 
-#endif //GB28181PUSHER_H264_SPLITTER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_H264_SPLITTER_HPP_

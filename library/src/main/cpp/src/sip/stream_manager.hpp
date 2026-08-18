@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/6.
 //
 
-#ifndef GB28181PUSHER_STREAM_MANAGER_HPP
-#define GB28181PUSHER_STREAM_MANAGER_HPP
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_STREAM_MANAGER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_STREAM_MANAGER_HPP_
 
 #include <mutex>
 
@@ -57,4 +57,4 @@ private:
     bool send_sip_call_error_response(int tid, int code, const std::string &reason) const;
 };
 
-#endif //GB28181PUSHER_STREAM_MANAGER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_STREAM_MANAGER_HPP_
