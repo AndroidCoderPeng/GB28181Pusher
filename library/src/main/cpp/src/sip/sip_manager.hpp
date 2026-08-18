@@ -13,7 +13,7 @@
 #include "heartbeat_manager.hpp"
 #include "java_callback.hpp"
 #include "register_manager.hpp"
-#include "sdp_parser.hpp"
+#include "src/sip/utils/sdp_parser.hpp"
 #include "sip_context.hpp"
 #include "stream_manager.hpp"
 #include "src/global_definition.hpp"

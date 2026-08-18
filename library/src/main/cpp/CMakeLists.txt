@@ -61,12 +61,11 @@ set(SIP_SOURCES
         src/sip/heartbeat_manager.cpp
         src/sip/register_manager.cpp
         src/sip/response_sender.cpp
-        src/sip/sdp_parser.cpp
         src/sip/sip_context.cpp
         src/sip/sip_manager.cpp
         src/sip/stream_manager.cpp
-        src/sip/event_dispatcher.cpp
-        src/sip/xml_builder.cpp
+        src/sip/utils/sdp_parser.cpp
+        src/sip/utils/xml_builder.cpp
 )
 
 # 合并所有源文件

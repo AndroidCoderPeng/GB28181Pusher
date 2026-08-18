@@ -8,7 +8,7 @@
 #include <mutex>
 #include <netinet/in.h>
 
-#include "src/sip/sdp_parser.hpp"
+#include "src/sip/utils/sdp_parser.hpp"
 
 class RtpSender {
 public:

@@ -3,9 +3,9 @@
 //
 
 #include "response_sender.hpp"
-#include "sdp_parser.hpp"
-#include "state_code.hpp"
-#include "xml_builder.hpp"
+#include "src/sip/utils/sdp_parser.hpp"
+#include "src/sip/utils/state_code.hpp"
+#include "src/sip/utils/xml_builder.hpp"
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-ResponseSender"

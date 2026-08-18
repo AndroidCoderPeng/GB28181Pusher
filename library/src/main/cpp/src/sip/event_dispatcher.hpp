@@ -7,8 +7,8 @@
 
 #include "eXosip2/eX_setup.h"
 #include "src/pugixml.hpp"
-#include "event_observer.hpp"
-#include "media_observer.hpp"
+#include "src/sip/observer/event_observer.hpp"
+#include "src/sip/observer/media_observer.hpp"
 
 // 前向声明
 class SipContext;
