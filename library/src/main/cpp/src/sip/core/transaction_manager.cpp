@@ -225,3 +225,20 @@ std::string TransactionManager::generate_call_id(const std::string &host) {
              host.c_str());
     return buf;
 }
+
+const char *TransactionManager::tx_method_name(TxMethod m) {
+    switch (m) {
+        case TxMethod::REGISTER:
+            return "REGISTER";
+        case TxMethod::MESSAGE:
+            return "MESSAGE";
+        case TxMethod::INVITE:
+            return "INVITE";
+        case TxMethod::BYE:
+            return "BYE";
+        case TxMethod::ACK:
+            return "ACK";
+        default:
+            return "UNKNOWN";
+    }
+}

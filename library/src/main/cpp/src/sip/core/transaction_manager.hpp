@@ -78,8 +78,9 @@ public:
     bool sendResponse(osip_message_t *msg, int tid);
 
     // ===== 工具 =====
-    static std::string generate_branch();   // 生成唯一 Via branch
-    static std::string generate_call_id(const std::string &host);
+    std::string generate_branch();   // 生成唯一 Via branch
+    std::string generate_call_id(const std::string &host);
+    const char *tx_method_name(TxMethod m);
 
 private:
     Transaction *createTransaction(TxMethod method);

@@ -20,11 +20,13 @@
 #include "src/sip/core/event_scheduler.hpp"
 #include "src/sip/core/transaction_manager.hpp"
 #include "src/sip/core/transport.hpp"
+#include "src/global_definition.hpp"
 
 // ============ 内部事件契约（替代 eXosip_event_t）============
 // 纯数据类型，可安全值拷贝/跨线程传递，避免持有 osip_message_t* 导致悬空。
 enum class SipEventType {
     REGISTER_RESPONSE,   // 收到 REGISTER 的响应（200/其他）
+    REGISTER_REQUEST,    // 入站 REGISTER（极少见，但需正确归类）
     INVITE_REQUEST,      // 入站 INVITE（平台发起点播）
     INVITE_RESPONSE,     // 收到 INVITE 的响应（100/180/200）
     ACK_REQUEST,         // 入站 ACK
@@ -74,49 +76,80 @@ public:
     SipCore();
     ~SipCore();
 
-    // 连接平台：打开 Transport 长连接，启动 EventScheduler，绑定接收回调。
     bool connect(const std::string &server_ip, int server_port);
 
-    // 配置本地凭证（设备国标 ID 作为 username，password 为平台密码）
     void set_credentials(const std::string &username, const std::string &password);
 
-    // 发起注册：内部 newOutgoing(REGISTER) + 构造报文 + sendRequest；
-    // 收到 401 时自动 parse_challenge + build_authorization 重发。
+    void set_profile(const std::string &from_uri,
+                     const std::string &to_uri,
+                     const std::string &proxy_uri,
+                     const std::string &local_ip);
+
     bool register_device();
 
-    // 发送 MESSAGE（平台查询/订阅通知的应答等）
     bool send_message(const std::string &body, const std::string &content_type);
 
-    // 上层订阅事件回调（注册成功/失败、点播请求、心跳响应等）
+    bool send_response(int tid,
+                       int code,
+                       const std::string &reason,
+                       const std::string &body = "",
+                       const std::string &content_type = "");
+
+    int send_invite(const std::string &to_uri, const std::string &subject, const std::string &sdp);
+
+    bool send_ack(int tid);
+
+    bool send_bye(const std::string &call_id);
+
+    bool unregister();
+
     void set_event_callback(EventCallback cb);
 
-    // 断开：Transport close + EventScheduler stop（重连由上层重新 connect）
     void disconnect();
 
     bool is_connected() const;
 
 private:
-    // Transport 接收回调：解析 → 匹配事务 → 构造 SipEvent → 交给上层
-    void on_raw_message(const std::string &raw);
-
-    // 从 osip_message_t 构造并判定 SipEvent（含事务匹配、type 归类）
-    SipEvent build_event(osip_message_t *msg, const std::string &raw);
-
-    // 构造并发送一条 REGISTER（是否带 Authorization 由 Authenticator 状态决定）
-    bool do_send_register();
-
     Transport _transport;
     TransactionManager _tx_mgr{&_transport};
     EventScheduler _scheduler;
     Authenticator _authenticator;
 
-    EventCallback _event_cb;
-    std::mutex _event_mutex;   // 保护 _event_cb 调用
+    std::string _from_uri, _to_uri, _proxy_uri, _local_ip;
 
-    int REGISTER_TIMEOUT_MS = 5000;
+    EventCallback _event_cb;
+    std::mutex _event_mutex;
+
+    static constexpr int REGISTER_TIMEOUT_MS = 5000;
 
     std::atomic<bool> _connected{false};
     std::atomic<int> _register_tid{-1};
+
+    osip_uri_t *make_uri(const std::string &uri_str);
+
+    char *make_via_str(const std::string &branch,
+                       const std::string &host,
+                       const std::string &protocol);
+
+    void on_raw_message(const std::string &raw);
+
+    SipEvent build_event(osip_message_t *msg, const std::string &raw);
+
+    bool do_send_register(int expires = REGISTER_EXPIRED_TIME);
+
+    bool do_send_response(int tid,
+                          int code,
+                          const std::string &reason,
+                          const std::string &body,
+                          const std::string &content_type);
+
+    int do_send_invite(const std::string &to_uri,
+                       const std::string &subject,
+                       const std::string &sdp);
+
+    bool do_send_ack(int tid);
+
+    bool do_send_bye(const std::string &call_id);
 };
 
 #endif //GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_CORE_SIP_CORE_HPP_
