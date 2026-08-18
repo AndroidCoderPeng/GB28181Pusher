@@ -5,9 +5,9 @@
 #include "transaction_manager.hpp"
 
 #include <chrono>
+#include <osipparser2/osip_parser.h>
 #include <random>
 
-#include "osipparser2/osip_parser.h"
 #include "src/logger.hpp"
 #include "transport.hpp"
 #include "message_wrapper.hpp"
