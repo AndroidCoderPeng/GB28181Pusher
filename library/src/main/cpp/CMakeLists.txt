@@ -57,6 +57,9 @@ set(STREAM_SOURCES
 
 # SIP模块源文件
 set(SIP_SOURCES
+        src/sip/core/transport.cpp
+        src/sip/utils/sdp_parser.cpp
+        src/sip/utils/xml_builder.cpp
         src/sip/event_dispatcher.cpp
         src/sip/heartbeat_manager.cpp
         src/sip/register_manager.cpp
@@ -64,8 +67,6 @@ set(SIP_SOURCES
         src/sip/sip_context.cpp
         src/sip/sip_manager.cpp
         src/sip/stream_manager.cpp
-        src/sip/utils/sdp_parser.cpp
-        src/sip/utils/xml_builder.cpp
 )
 
 # 合并所有源文件
