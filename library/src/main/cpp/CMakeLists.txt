@@ -60,7 +60,7 @@ set(SIP_SOURCES
         src/sip/core/transport.cpp
         src/sip/core/transaction_manager.cpp
         src/sip/core/message_wrapper.cpp
-        src/sip/core/event_loop.cpp
+        src/sip/core/event_scheduler.cpp
         src/sip/utils/sdp_parser.cpp
         src/sip/utils/xml_builder.cpp
         src/sip/event_dispatcher.cpp
