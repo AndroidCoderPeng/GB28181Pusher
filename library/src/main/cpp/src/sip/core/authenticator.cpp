@@ -26,6 +26,7 @@ void Authenticator::reset() {
     _nonce.clear();
     _algorithm.clear();
     _qop.clear();
+    _nc = 0;
     _has_challenge = false;
 }
 
@@ -65,6 +66,7 @@ bool Authenticator::parse_challenge(const osip_message_t *response) {
     _nonce.clear();
     _algorithm.clear();
     _qop.clear();
+    _nc = 0;
     _has_challenge = false;
 
     auto extract = [&](const char *key, std::string &out) {
@@ -92,6 +94,12 @@ bool Authenticator::parse_challenge(const osip_message_t *response) {
     extract("qop", _qop);
     if (_algorithm.empty()) {
         _algorithm = "MD5";
+    }
+
+    if (_qop.find("auth") != std::string::npos) {
+        _qop = "auth";
+    } else {
+        _qop.clear();
     }
 
     if (_realm.empty() || _nonce.empty()) {

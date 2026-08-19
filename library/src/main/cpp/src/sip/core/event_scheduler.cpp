@@ -73,14 +73,18 @@ void EventScheduler::cancel(EventScheduler::EventId id) {
         return;
     }
 
-    std::lock_guard<std::mutex> lock(_mutex);
-    for (auto it = _heap.begin(); it != _heap.end();) {
-        if (it->second.id == id) {
-            it = _heap.erase(it);
-        } else {
-            ++it;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        for (auto it = _heap.begin(); it != _heap.end();) {
+            if (it->second.id == id) {
+                it = _heap.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
+
+    _cv.notify_one();
 }
 
 bool EventScheduler::is_running() const {
@@ -115,9 +119,7 @@ void EventScheduler::scheduler_loop() {
             }
 
             wait_until = _heap.begin()->first;
-            _cv.wait_until(lock, wait_until, [this]() {
-                return !_running.load() || !_heap.empty();
-            });
+            _cv.wait_until(lock, wait_until);
             if (!_running.load()) {
                 break;
             }
@@ -127,7 +129,13 @@ void EventScheduler::scheduler_loop() {
         // 持锁外执行任务，避免死锁/长任务阻塞调度器
         for (auto &e : due) {
             if (e.task) {
-                e.task();
+                try {
+                    e.task();
+                } catch (const std::exception &exception) {
+                    Logger::tag(LOG_TAG).e_fmt("调度任务异常: %s", exception.what());
+                } catch (...) {
+                    Logger::tag(LOG_TAG).e("调度任务抛出未知异常");
+                }
             }
 
             // 周期事件：重新入堆

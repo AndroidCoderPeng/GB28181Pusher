@@ -93,12 +93,22 @@ void Transport::set_recv_callback(Transport::RecvCallback cb) {
     _recv_cb = std::move(cb);
 }
 
+Transport::RecvCallback Transport::get_recv_callback() const {
+    std::lock_guard<std::mutex> lock(_callback_mutex);
+    return _recv_cb;
+}
+
 bool Transport::is_connected() const {
     return _connected.load() && _fd >= 0;
 }
 
 void Transport::set_disconnect_callback(std::function<void()> cb) {
     _disconnect_cb = std::move(cb);
+}
+
+std::function<void()> Transport::get_disconnect_callback() const {
+    std::lock_guard<std::mutex> lock(_callback_mutex);
+    return _disconnect_cb;
 }
 
 void Transport::close() {
@@ -113,21 +123,23 @@ void Transport::close() {
 
     if (_recv_thread.joinable()) {
         if (std::this_thread::get_id() == _recv_thread.get_id()) {
-            _recv_thread.detach();
-        } else {
-            _recv_thread.join();
+            Logger::tag(LOG_TAG).e("禁止在 recv 线程内部销毁 Transport");
+            return;
         }
+
+        _recv_thread.join();
     }
 
     {
-        std::lock_guard<std::mutex> lock(_send_mutex);
+        std::lock_guard<std::mutex> lock(_state_mutex);
         if (_fd >= 0) {
             ::close(_fd);
             _fd = -1;
         }
+
+        _connected.store(false);
     }
 
-    _connected.store(false);
     _recv_buffer.clear();
     Logger::tag(LOG_TAG).i("Transport 已关闭");
 }
@@ -137,18 +149,34 @@ void Transport::start_recv() {
         Logger::tag(LOG_TAG).w("recv 线程已在运行");
         return;
     }
-    if (_fd < 0) {
-        Logger::tag(LOG_TAG).e("未打开任何 socket，无法启动 recv");
-        return;
+
+    {
+        std::lock_guard<std::mutex> lock(_state_mutex);
+        if (_fd < 0 || !_connected.load()) {
+            Logger::tag(LOG_TAG).e("未打开任何 socket，无法启动 recv");
+            return;
+        }
     }
+
     _running = true;
     _recv_thread = std::thread(&Transport::recv_loop, this);
     Logger::tag(LOG_TAG).i("recv 线程已启动");
 }
 
 bool Transport::send(const std::string &data) {
-    std::lock_guard<std::mutex> lock(_send_mutex);
-    return do_send_locked(data);
+    bool failed = false;
+
+    {
+        std::lock_guard<std::mutex> lock(_send_mutex);
+        failed = !do_send_locked(data);
+    }
+
+    if (failed) {
+        notify_disconnect();
+        return false;
+    }
+
+    return true;
 }
 
 bool Transport::do_send_locked(const std::string &data) {
@@ -156,9 +184,9 @@ bool Transport::do_send_locked(const std::string &data) {
         Logger::tag(LOG_TAG).w("socket 未就绪，丢弃发送");
         return false;
     }
+
     size_t total = 0;
     while (total < data.size()) {
-        // MSG_NOSIGNAL：避免对方关闭连接时本进程收到 SIGPIPE 崩溃
         ssize_t n = ::send(_fd, data.data() + total, data.size() - total, MSG_NOSIGNAL);
         if (n < 0) {
             if (errno == EINTR) {
@@ -166,12 +194,15 @@ bool Transport::do_send_locked(const std::string &data) {
                 continue;
             }
             Logger::tag(LOG_TAG).e_fmt("send 失败: %s", strerror(errno));
-            _connected = false;
-            if (_disconnect_cb) {
-                _disconnect_cb();
-            }
+            _connected.store(false);
             return false;
         }
+
+        if (n == 0) {
+            _connected.store(false);
+            return false;
+        }
+
         total += static_cast<size_t>(n);
     }
     return true;
@@ -182,46 +213,54 @@ void Transport::recv_loop() {
     char buf[4096];
 
     while (_running.load()) {
-        int fd = _fd;
+        int fd;
+        {
+            std::lock_guard<std::mutex> lock(_state_mutex);
+            fd = _fd;
+        }
+
         if (fd < 0) {
-            Logger::tag(LOG_TAG).w("无可用 fd，recv_loop 退出");
             break;
         }
 
-        ssize_t n = ::recv(fd, buf, sizeof(buf) - 1, 0);
+        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
         if (n > 0) {
             _recv_buffer.append(buf, static_cast<size_t>(n));
+            if (_recv_buffer.size() > MAX_SIP_MESSAGE_SIZE) {
+                Logger::tag(LOG_TAG).e("SIP 报文超过最大允许长度");
+                _running.store(false);
+                _connected.store(false);
+                notify_disconnect();
+                break;
+            }
             // 循环切分出所有完整消息，直到缓冲里不再有完整的一条
             split_and_dispatch();
-        } else if (n == 0) {
-            // 对端正常关闭
-            Logger::tag(LOG_TAG).w("对端关闭连接 (recv=0)");
-            _connected = false;
-            if (_disconnect_cb) {
-                auto callback = _disconnect_cb;
-                _disconnect_cb = nullptr;
-                callback();
-            }
-            break;
-        } else {
-            if (errno == EINTR) {
-                // 被信号打断，重试
-                continue;
-            }
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                // 非阻塞才会到这；当前阻塞模式一般不会，保险处理
-                continue;
-            }
-            Logger::tag(LOG_TAG).e_fmt("recv 错误: %s", strerror(errno));
-            _connected = false;
-            if (_disconnect_cb) {
-                auto callback = _disconnect_cb;
-                _disconnect_cb = nullptr;
-                callback();
-            }
-            break;
+            continue;
         }
+
+        if (n < 0 && errno == EINTR) {
+            // 被信号打断，重试
+            continue;
+        }
+
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+
+        if (n == 0) {
+            Logger::tag(LOG_TAG).w("对端关闭连接");
+        } else {
+            Logger::tag(LOG_TAG).e_fmt("recv 错误: %s", strerror(errno));
+        }
+
+        _connected.store(false);
+        _running.store(false);
+        notify_disconnect();
+        break;
     }
+
+    _running.store(false);
+    _connected.store(false);
     Logger::tag(LOG_TAG).i("recv_loop 退出");
 }
 
@@ -232,11 +271,18 @@ void Transport::split_and_dispatch() {
         std::string header_block = _recv_buffer.substr(0, pos);
         long body_len = parse_content_length(header_block);
 
-        if (body_len <= 0) {
-            // 无 body：整条消息 = header 段 + 空行
+        if (body_len < 0) {
+            Logger::tag(LOG_TAG).e("Content-Length 格式错误");
+            _recv_buffer.clear();
+            return;
+        }
+
+        if (body_len == 0) {
             _recv_buffer.erase(0, pos + 4);
-            if (_recv_cb) {
-                _recv_cb(header_block + "\r\n\r\n");
+
+            RecvCallback callback = get_recv_callback();
+            if (callback) {
+                callback(header_block + "\r\n\r\n");
             }
             continue;
         }
@@ -252,8 +298,23 @@ void Transport::split_and_dispatch() {
                 + _recv_buffer.substr(pos + 4, static_cast<size_t>(body_len));
         _recv_buffer.erase(0, pos + 4 + static_cast<size_t>(body_len));
 
-        if (_recv_cb) {
-            _recv_cb(full_sip_msg);
+        RecvCallback callback = get_recv_callback();
+        if (callback) {
+            callback(full_sip_msg);
         }
+    }
+}
+
+void Transport::notify_disconnect() {
+    std::function<void()> callback;
+
+    {
+        std::lock_guard<std::mutex> lock(_callback_mutex);
+        callback = _disconnect_cb;
+        _disconnect_cb = nullptr;
+    }
+
+    if (callback) {
+        callback();
     }
 }

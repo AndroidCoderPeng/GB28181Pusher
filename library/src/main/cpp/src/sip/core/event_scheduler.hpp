@@ -62,7 +62,7 @@ private:
 
     std::mutex _mutex;
     std::condition_variable _cv;
-    std::map<std::chrono::steady_clock::time_point, Entry> _heap;  // 按到期时间有序
+    std::multimap<std::chrono::steady_clock::time_point, Entry> _heap;  // 按到期时间有序
     std::atomic<EventId> _id_seed{1};
 };
 

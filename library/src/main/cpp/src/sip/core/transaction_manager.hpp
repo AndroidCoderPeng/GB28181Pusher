@@ -66,8 +66,8 @@ public:
     bool findByDialog(int did, Transaction &out);
 
     // 入站匹配：根据 Via branch(对响应) 或 Call-ID+CSeq(对请求) 找到对应事务
-    // 返回 nullptr 表示新事务（如入站 INVITE / MESSAGE）
-    Transaction *matchIncoming(osip_message_t *msg);
+    // 返回 false 表示新事务（如入站 INVITE / MESSAGE）
+    bool matchIncoming(osip_message_t *msg, Transaction &out);
 
     // ===== 终止 =====
     void terminate(int tid);
@@ -84,7 +84,10 @@ public:
     const char *tx_method_name(TxMethod m);
 
 private:
-    Transaction *createTransaction(TxMethod method);
+    int createTransaction(TxMethod method,
+                          const std::string &call_id,
+                          int cseq,
+                          bool allocate_dialog);
 
     Transport *_transport = nullptr;
     std::mutex _mutex;

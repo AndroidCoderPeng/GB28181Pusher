@@ -20,11 +20,6 @@ SipCore::~SipCore() {
 }
 
 bool SipCore::connect(const std::string &server_ip, int server_port) {
-    if (!_transport.connect_to_server(server_ip, server_port)) {
-        Logger::tag(LOG_TAG).e_fmt("连接平台失败 %s:%d", server_ip.c_str(), server_port);
-        return false;
-    }
-    _scheduler.start();
     _transport.set_recv_callback([this](const std::string &raw) {
         on_raw_message(raw);
     });
@@ -40,11 +35,18 @@ bool SipCore::connect(const std::string &server_ip, int server_port) {
             std::lock_guard<std::mutex> lock(_event_mutex);
             callback = _event_cb;
         }
-
         if (callback) {
             callback(event);
         }
     });
+
+    if (!_transport.connect_to_server(server_ip, server_port)) {
+        _transport.set_recv_callback(nullptr);
+        _transport.set_disconnect_callback(nullptr);
+        Logger::tag(LOG_TAG).e_fmt("连接平台失败 %s:%d", server_ip.c_str(), server_port);
+        return false;
+    }
+    _scheduler.start();
     _transport.start_recv();
     _connected.store(true);
     Logger::tag(LOG_TAG).i("SipCore 已连接平台");
@@ -131,7 +133,7 @@ void SipCore::on_raw_message(const std::string &raw) {
 
     SipEvent ev = build_event(msg, raw);
 
-    if (ev.type == SipEventType::RESPONSE_CHALLENGE) {
+    if (ev.type == SipEventType::RESPONSE_CHALLENGE && ev.method == "REGISTER") {
         if (_authenticator.parse_challenge(msg)) {
             Logger::tag(LOG_TAG).i("已解析，自动重发带鉴权的 REGISTER");
             do_send_register();
@@ -140,11 +142,13 @@ void SipCore::on_raw_message(const std::string &raw) {
 
     osip_message_free(msg);
 
+    EventCallback callback;
     {
         std::lock_guard<std::mutex> lock(_event_mutex);
-        if (_event_cb) {
-            _event_cb(ev);
-        }
+        callback = _event_cb;
+    }
+    if (callback) {
+        callback(ev);
     }
 }
 
@@ -158,9 +162,9 @@ SipEvent SipCore::build_event(osip_message_t *msg, const std::string &raw) {
     ev.method = osip_msg_get_cseq_method(msg);
 
     // 事务匹配（值拷贝，避免悬空指针）
-    Transaction *tx = _tx_mgr.matchIncoming(msg);
-    if (tx) {
-        ev.fill_from_transaction(tx->tid, tx->branch, tx->call_id, tx->cseq);
+    Transaction tx;
+    if (_tx_mgr.matchIncoming(msg, tx)) {
+        ev.fill_from_transaction(tx.tid, tx.branch, tx.call_id, tx.cseq);
     }
 
     // 事件类型归类
@@ -260,9 +264,14 @@ bool SipCore::do_send_register(int expires) {
             SipEvent to;
             to.type = SipEventType::TRANSACTION_TIMEOUT;
             to.tid = tid;
-            std::lock_guard<std::mutex> lock(_event_mutex);
-            if (_event_cb) {
-                _event_cb(to);
+
+            EventCallback callback;
+            {
+                std::lock_guard<std::mutex> lock(_event_mutex);
+                callback = _event_cb;
+            }
+            if (callback) {
+                callback(to);
             }
         });
     }
@@ -417,8 +426,7 @@ int SipCore::do_send_invite(const std::string &to_uri,
     osip_message_set_contact(inv, contact.c_str());
 
     if (!subject.empty()) {
-        std::string sub = "Subject: " + subject + "\r\n";
-        osip_message_set_body(inv, sub.c_str(), sub.size());
+        osip_message_set_subject(inv, subject.c_str());
     }
     if (!sdp.empty()) {
         osip_message_set_body(inv, sdp.c_str(), sdp.size());
@@ -479,7 +487,60 @@ bool SipCore::do_send_ack(int tid) {
 bool SipCore::do_send_subscribe(const std::string &to_uri,
                                 const std::string &event_type,
                                 int expires) {
+    if (!is_connected() || to_uri.empty() || event_type.empty()) {
+        return false;
+    }
 
+    osip_message_t *subscribe = nullptr;
+
+    if (osip_message_init(&subscribe) != 0 || !subscribe) {
+        return false;
+    }
+
+    osip_message_set_method(subscribe, const_cast<char *>("SUBSCRIBE"));
+    osip_uri_t *uri = make_uri(to_uri);
+    if (!uri) {
+        osip_message_free(subscribe);
+        return false;
+    }
+    osip_message_set_uri(subscribe, uri);
+    osip_message_set_from(subscribe, _from_uri.c_str());
+    osip_message_set_to(subscribe, to_uri.c_str());
+
+    int tid = _tx_mgr.newOutgoing(TxMethod::SUBSCRIBE);
+
+    Transaction tx;
+    if (!_tx_mgr.find(tid, tx)) {
+        osip_message_free(subscribe);
+        _tx_mgr.terminate(tid);
+        return false;
+    }
+
+    osip_message_set_call_id(subscribe, tx.call_id.c_str());
+    osip_message_set_cseq(subscribe, (std::to_string(tx.cseq) + " SUBSCRIBE").c_str());
+    char *via_str = make_via_str(tx.branch, _local_ip, "TCP");
+    if (!via_str) {
+        osip_message_free(subscribe);
+        _tx_mgr.terminate(tid);
+        return false;
+    }
+
+    osip_message_set_via(subscribe, via_str);
+    osip_free(via_str)
+
+    osip_message_set_contact(subscribe, ("<" + _from_uri + ">").c_str());
+    osip_message_set_header(subscribe, "Event", event_type.c_str());
+    osip_message_set_expires(subscribe, std::to_string(expires).c_str());
+
+    const bool result = _tx_mgr.sendRequest(subscribe, tid);
+
+    osip_message_free(subscribe);
+
+    if (!result) {
+        _tx_mgr.terminate(tid);
+    }
+
+    return result;
 }
 
 bool SipCore::send_bye(const std::string &call_id) {
@@ -487,15 +548,28 @@ bool SipCore::send_bye(const std::string &call_id) {
 }
 
 bool SipCore::do_send_bye(const std::string &call_id) {
-    if (!is_connected()) {
+    if (!is_connected() || call_id.empty()) {
         return false;
     }
-    Transaction tx;
-    if (!_tx_mgr.findByCallId(call_id, tx)) {
+
+    // 先读取现有 INVITE 对话，用它取得 Call-ID 和下一个 CSeq
+    Transaction dialog_tx;
+    if (!_tx_mgr.findByCallId(call_id, dialog_tx)) {
+        Logger::tag(LOG_TAG).e_fmt("send_bye: 未找到 Call-ID=%s", call_id.c_str());
         return false;
     }
+
+    // 先创建 BYE 事务。
+    // 这一步会生成 BYE 专属的 tid、branch 和 CSeq。
+    const int bye_tid = _tx_mgr.newOutgoing(TxMethod::BYE, dialog_tx.call_id, dialog_tx.cseq + 1);
+    Transaction bye_tx;
+    if (!_tx_mgr.find(bye_tid, bye_tx)) {
+        return false;
+    }
+
     osip_message_t *bye = nullptr;
     if (osip_message_init(&bye) != 0 || !bye) {
+        _tx_mgr.terminate(bye_tid);
         return false;
     }
 
@@ -503,22 +577,28 @@ bool SipCore::do_send_bye(const std::string &call_id) {
     osip_uri_t *uri = make_uri(_proxy_uri);
     if (!uri) {
         osip_message_free(bye);
+        _tx_mgr.terminate(bye_tid);
         return false;
     }
     osip_message_set_uri(bye, uri);
     osip_message_set_from(bye, _from_uri.c_str());
     osip_message_set_to(bye, _to_uri.c_str());
-    osip_message_set_call_id(bye, tx.call_id.c_str());
-    osip_message_set_cseq(bye, (std::to_string(tx.cseq + 1) + " BYE").c_str());
+    osip_message_set_call_id(bye, bye_tx.call_id.c_str());
+    osip_message_set_cseq(bye, (std::to_string(bye_tx.cseq) + " BYE").c_str());
 
-    char *via_str = make_via_str(tx.branch, _local_ip, "TCP");
+    char *via_str = make_via_str(bye_tx.branch, _local_ip, "TCP");
     if (via_str) {
         osip_message_set_via(bye, via_str);
-        osip_free(via_str)
+        _tx_mgr.terminate(bye_tid);
     }
 
-    int tid = _tx_mgr.newOutgoing(TxMethod::BYE, call_id, tx.cseq + 1);
-    bool ok = _tx_mgr.sendRequest(bye, tid);
+    osip_message_set_via(bye, via_str);
+    osip_free(via_str)
+
+    const bool ok = _tx_mgr.sendRequest(bye, bye_tid);
     osip_message_free(bye);
+    if (!ok) {
+        _tx_mgr.terminate(bye_tid);
+    }
     return ok;
 }
