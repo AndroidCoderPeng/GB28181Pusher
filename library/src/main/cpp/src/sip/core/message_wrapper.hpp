@@ -1,13 +1,6 @@
 //
 // Created by pengx on 2026/08/18.
 //
-// message_wrapper.hpp
-// 对 osip2 / osipparser2 做一层 C++ 安全封装。
-// 主要解决：osip 是 C 库，部分查询接口第二参数是 char*（非 const），
-//          在 C++11 下 string literal / std::string::c_str() 无法直接传入，会报
-//          "ISO C++11 does not allow conversion from string literal to 'char *'"。
-// 本文件统一把这些接口包成 const char* / std::string 友好版本，业务代码不再踩坑。
-//
 
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_CORE_MESSAGE_WRAPPER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_CORE_MESSAGE_WRAPPER_HPP_
