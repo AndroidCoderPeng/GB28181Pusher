@@ -15,6 +15,7 @@
 #include <osip2/osip.h>
 #include <osipparser2/osip_parser.h>
 #include <string>
+#include <vector>
 
 class Transport;  // 前向声明，避免头文件耦合
 
@@ -50,6 +51,13 @@ struct Transaction {
     std::string via;
     std::string from;
     std::string to;
+    std::string from_tag;
+    std::string to_tag;
+    std::string remote_target;
+    std::vector<std::string> route_set;
+    int local_cseq = 1;
+    int remote_cseq = 0;
+    bool established = false;
 };
 
 class TransactionManager {
@@ -77,6 +85,7 @@ public:
     // ===== 终止 =====
     void terminate(int tid);
     void terminateByDialog(int did);
+    void terminateAll();
 
     // ===== 发送（替代 eXosip_*_send_*）=====
     // 把已构建好的 osip_message_t 序列化并经 Transport 发出，返回是否成功

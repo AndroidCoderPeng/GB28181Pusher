@@ -240,6 +240,13 @@ void TransactionManager::terminateByDialog(int did) {
     Logger::tag(LOG_TAG).d_fmt("对话已终止 did=%d", did);
 }
 
+void TransactionManager::terminateAll() {
+    std::lock_guard<std::mutex> lock(_mutex);
+    _txs.clear();
+    _dialog_to_tid.clear();
+    Logger::tag(LOG_TAG).d("所有事务已终止");
+}
+
 // ===================== 发送 =====================
 
 bool TransactionManager::sendRequest(osip_message_t *msg, int tid) {

@@ -28,6 +28,7 @@ bool osip_via_get_branch(const osip_via_t *via, std::string &out_branch);
 std::string osip_msg_get_via(const osip_message_t *msg);
 std::string osip_msg_get_from(const osip_message_t *msg);
 std::string osip_msg_get_to(const osip_message_t *msg);
+bool osip_msg_get_to_tag(const osip_message_t *msg, std::string &out_tag);
 std::string osip_msg_get_call_id(const osip_message_t *msg);
 std::string osip_msg_get_cseq_method(const osip_message_t *msg);
 int osip_msg_get_cseq_number(const osip_message_t *msg);

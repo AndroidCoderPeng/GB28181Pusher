@@ -20,9 +20,7 @@ SipCore::~SipCore() {
 }
 
 bool SipCore::connect(const std::string &server_ip, int server_port) {
-    _transport.set_recv_callback([this](const std::string &raw) {
-        on_raw_message(raw);
-    });
+    _transport.set_recv_callback([this](const std::string &raw) { on_raw_message(raw); });
     _transport.set_disconnect_callback([this]() {
         _connected.store(false);
 
@@ -69,14 +67,21 @@ void SipCore::set_profile(const std::string &from_uri,
 
 void SipCore::disconnect() {
     _connected.store(false);
+
     _transport.set_recv_callback(nullptr);
+    _transport.set_disconnect_callback(nullptr);
     _transport.close();
+
     _scheduler.stop();
+
+    _tx_mgr.terminateAll();
+    _authenticator.reset();
+
     _register_tid.store(-1);
     Logger::tag(LOG_TAG).i("SipCore 已断开");
 }
 
-bool SipCore::is_connected() const {
+bool SipCore::is_connected() {
     return _connected.load() && _transport.is_connected();
 }
 
@@ -149,6 +154,11 @@ void SipCore::on_raw_message(const std::string &raw) {
     }
     if (callback) {
         callback(ev);
+    }
+
+    // ACK 是一次性请求，ACK 事务处理完后可以删除。
+    if (ev.type == SipEventType::ACK_REQUEST && ev.tid > 0) {
+        _tx_mgr.terminate(ev.tid);
     }
 }
 
@@ -369,8 +379,9 @@ bool SipCore::do_send_response(int tid,
     }
     osip_message_set_call_id(resp, tx.call_id.c_str());
     // CSeq 方法回填原请求的 method
-    osip_message_set_cseq(resp, (std::to_string(tx.cseq) + " "
-            + _tx_mgr.tx_method_name(tx.method)).c_str());
+    osip_message_set_cseq(resp,
+                          (std::to_string(tx.cseq) + " "
+                                  + _tx_mgr.tx_method_name(tx.method)).c_str());
 
     if (!tx.via.empty()) {
         osip_message_set_via(resp, tx.via.c_str());
@@ -389,7 +400,7 @@ bool SipCore::do_send_response(int tid,
 
     bool ok = _tx_mgr.sendResponse(resp, tid);
     osip_message_free(resp);
-    if (ok && code >= 200) {
+    if (ok && code >= 200 && tx.method != TxMethod::INVITE) {
         _tx_mgr.terminate(tid);
     }
     return ok;
@@ -430,7 +441,7 @@ int SipCore::do_send_invite(const std::string &to_uri,
     osip_message_set_from(inv, _from_uri.c_str());
     osip_message_set_to(inv, to_uri.c_str());
 
-    int tid = _tx_mgr.newCall();   // 分配 did + call_id
+    int tid = _tx_mgr.newCall(); // 分配 did + call_id
     Transaction tx;
     if (!_tx_mgr.find(tid, tx)) {
         osip_message_free(inv);

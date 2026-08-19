@@ -16,9 +16,19 @@ EventScheduler::~EventScheduler() {
 
 void EventScheduler::start() {
     std::lock_guard<std::mutex> lock(_mutex);
+
     if (_running.load()) {
         return;
     }
+
+    if (_thread.joinable()) {
+        if (std::this_thread::get_id() == _thread.get_id()) {
+            Logger::tag(LOG_TAG).e("不能从调度线程自身重新启动");
+            return;
+        }
+        _thread.join();
+    }
+
     _running = true;
     _thread = std::thread(&EventScheduler::scheduler_loop, this);
     Logger::tag(LOG_TAG).i("EventScheduler started");
@@ -27,15 +37,14 @@ void EventScheduler::start() {
 void EventScheduler::stop() {
     {
         std::lock_guard<std::mutex> lock(_mutex);
-        if (!_running.load()) {
-            return;
-        }
-        _running = false;
-        _cv.notify_all();   // 唤醒线程以退出
+        _running.store(false);
+        _cv.notify_all();
     }
+
     if (_thread.joinable() && std::this_thread::get_id() != _thread.get_id()) {
         _thread.join();
     }
+
     Logger::tag(LOG_TAG).i("EventScheduler stopped");
 }
 

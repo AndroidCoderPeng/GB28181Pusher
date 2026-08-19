@@ -116,7 +116,7 @@ public:
 
     void disconnect();
 
-    bool is_connected() const;
+    bool is_connected();
 
 private:
     Transport _transport;

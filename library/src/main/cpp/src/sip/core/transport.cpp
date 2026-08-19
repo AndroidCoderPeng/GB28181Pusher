@@ -94,13 +94,13 @@ void Transport::set_recv_callback(Transport::RecvCallback cb) {
     _recv_cb = std::move(cb);
 }
 
-Transport::RecvCallback Transport::get_recv_callback() const {
+Transport::RecvCallback Transport::get_recv_callback() {
     std::lock_guard<std::mutex> lock(_callback_mutex);
     return _recv_cb;
 }
 
-bool Transport::is_connected() const {
-    std::lock_guard<std::mutex> lock(_state_mutex);
+bool Transport::is_connected() {
+    std::lock_guard<std::mutex> lock(_socket_mutex);
     return _connected.load() && _fd >= 0;
 }
 
@@ -109,37 +109,31 @@ void Transport::set_disconnect_callback(std::function<void()> cb) {
     _disconnect_cb = std::move(cb);
 }
 
-std::function<void()> Transport::get_disconnect_callback() const {
+std::function<void()> Transport::get_disconnect_callback() {
     std::lock_guard<std::mutex> lock(_callback_mutex);
     return _disconnect_cb;
 }
 
 void Transport::close() {
-    _running = false;   // 先让 recv_loop 退出
+    _running.store(false);
 
     {
-        std::lock_guard<std::mutex> lock(_send_mutex);
+        std::lock_guard<std::mutex> lock(_socket_mutex);
         if (_fd >= 0) {
             ::shutdown(_fd, SHUT_RDWR);
         }
     }
 
-    if (_recv_thread.joinable()) {
-        if (std::this_thread::get_id() == _recv_thread.get_id()) {
-            Logger::tag(LOG_TAG).e("禁止在 recv 线程内部销毁 Transport");
-            return;
-        }
-
+    if (_recv_thread.joinable() && std::this_thread::get_id() != _recv_thread.get_id()) {
         _recv_thread.join();
     }
 
     {
-        std::lock_guard<std::mutex> lock(_state_mutex);
+        std::lock_guard<std::mutex> lock(_socket_mutex);
         if (_fd >= 0) {
             ::close(_fd);
             _fd = -1;
         }
-
         _connected.store(false);
     }
 
@@ -153,12 +147,21 @@ void Transport::start_recv() {
         return;
     }
 
-    {
-        std::lock_guard<std::mutex> lock(_state_mutex);
-        if (_fd < 0 || !_connected.load()) {
-            Logger::tag(LOG_TAG).e("未打开任何 socket，无法启动 recv");
+    if (_recv_thread.joinable()) {
+        if (std::this_thread::get_id() == _recv_thread.get_id()) {
+            Logger::tag(LOG_TAG).e("不能从接收线程自身重启");
             return;
         }
+        _recv_thread.join();
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(_socket_mutex);
+        if (_fd < 0 || !_connected.load()) {
+            Logger::tag(LOG_TAG).e("socket 未连接");
+            return;
+        }
+        _running.store(true);
     }
 
     _running = true;
@@ -170,8 +173,34 @@ bool Transport::send(const std::string &data) {
     bool failed = false;
 
     {
-        std::lock_guard<std::mutex> lock(_send_mutex);
-        failed = !do_send_locked(data);
+        std::lock_guard<std::mutex> lock(_socket_mutex);
+        if (_fd < 0 || !_connected.load()) {
+            return false;
+        }
+
+        size_t offset = 0;
+        while (offset < data.size()) {
+            ssize_t written = ::send(_fd, data.data() + offset, data.size() - offset, MSG_NOSIGNAL);
+            if (written < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+
+                failed = true;
+                break;
+            }
+
+            if (written == 0) {
+                failed = true;
+                break;
+            }
+
+            offset += static_cast<size_t>(written);
+        }
+
+        if (failed) {
+            _connected.store(false);
+        }
     }
 
     if (failed) {
@@ -179,35 +208,6 @@ bool Transport::send(const std::string &data) {
         return false;
     }
 
-    return true;
-}
-
-bool Transport::do_send_locked(const std::string &data) {
-    if (_fd < 0 || !_connected.load()) {
-        Logger::tag(LOG_TAG).w("socket 未就绪，丢弃发送");
-        return false;
-    }
-
-    size_t total = 0;
-    while (total < data.size()) {
-        ssize_t n = ::send(_fd, data.data() + total, data.size() - total, MSG_NOSIGNAL);
-        if (n < 0) {
-            if (errno == EINTR) {
-                // 被信号中断，重试
-                continue;
-            }
-            Logger::tag(LOG_TAG).e_fmt("send 失败: %s", strerror(errno));
-            _connected.store(false);
-            return false;
-        }
-
-        if (n == 0) {
-            _connected.store(false);
-            return false;
-        }
-
-        total += static_cast<size_t>(n);
-    }
     return true;
 }
 

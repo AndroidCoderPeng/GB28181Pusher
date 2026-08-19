@@ -78,6 +78,14 @@ std::string osip_msg_get_to(const osip_message_t *msg) {
     return s;
 }
 
+bool osip_msg_get_to_tag(const osip_message_t *msg, std::string &out_tag) {
+    if (!msg || !msg->to) {
+        return false;
+    }
+
+    return osip_param_get_value(&msg->to->gen_params, "tag", out_tag);
+}
+
 std::string osip_msg_get_call_id(const osip_message_t *msg) {
     if (!msg || !msg->call_id || !msg->call_id->number) {
         return { };

@@ -58,7 +58,7 @@ public:
     /**
      * 当前是否处于已连接且收发线程运行中。
      */
-    bool is_connected() const;
+    bool is_connected();
 
     /**
      * 注册断连通知回调（供上层触发重连/注销逻辑）。
@@ -74,9 +74,8 @@ private:
     int _fd = -1; // 到服务器的 TCP 连接 fd（唯一）
 
     std::thread _recv_thread;
-    mutable std::mutex _send_mutex; // 保护 _fd 的发送临界区
-    mutable std::mutex _state_mutex;
-    mutable std::mutex _callback_mutex;
+    std::mutex _socket_mutex;
+    std::mutex _callback_mutex;
 
     RecvCallback _recv_cb;
     std::function<void()> _disconnect_cb;
@@ -84,17 +83,15 @@ private:
     // 接收缓冲：SIP 用 \r\n\r\n 切分消息，需累积缓冲再切分
     std::string _recv_buffer;
 
-    bool do_send_locked(const std::string &data);
-
     void recv_loop();
 
     void split_and_dispatch();
 
     void notify_disconnect();
 
-    RecvCallback get_recv_callback() const;
+    RecvCallback get_recv_callback();
 
-    std::function<void()> get_disconnect_callback() const;
+    std::function<void()> get_disconnect_callback();
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_CORE_TRANSPORT_HPP_
