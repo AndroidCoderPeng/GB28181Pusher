@@ -90,6 +90,7 @@ bool Transport::connect_to_server(const std::string &serverIp, int serverPort) {
 }
 
 void Transport::set_recv_callback(Transport::RecvCallback cb) {
+    std::lock_guard<std::mutex> lock(_callback_mutex);
     _recv_cb = std::move(cb);
 }
 
@@ -99,10 +100,12 @@ Transport::RecvCallback Transport::get_recv_callback() const {
 }
 
 bool Transport::is_connected() const {
+    std::lock_guard<std::mutex> lock(_state_mutex);
     return _connected.load() && _fd >= 0;
 }
 
 void Transport::set_disconnect_callback(std::function<void()> cb) {
+    std::lock_guard<std::mutex> lock(_callback_mutex);
     _disconnect_cb = std::move(cb);
 }
 

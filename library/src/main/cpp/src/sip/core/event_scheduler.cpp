@@ -33,7 +33,7 @@ void EventScheduler::stop() {
         _running = false;
         _cv.notify_all();   // 唤醒线程以退出
     }
-    if (_thread.joinable()) {
+    if (_thread.joinable() && std::this_thread::get_id() != _thread.get_id()) {
         _thread.join();
     }
     Logger::tag(LOG_TAG).i("EventScheduler stopped");
@@ -75,6 +75,7 @@ void EventScheduler::cancel(EventScheduler::EventId id) {
 
     {
         std::lock_guard<std::mutex> lock(_mutex);
+        _cancelled_ids.insert(id);
         for (auto it = _heap.begin(); it != _heap.end();) {
             if (it->second.id == id) {
                 it = _heap.erase(it);
@@ -140,10 +141,12 @@ void EventScheduler::scheduler_loop() {
 
             // 周期事件：重新入堆
             if (e.interval_ms > 0 && _running.load()) {
-                auto next =
-                        std::chrono::steady_clock::now() + std::chrono::milliseconds(e.interval_ms);
+                auto next = std::chrono::steady_clock::now()
+                        + std::chrono::milliseconds(e.interval_ms);
                 std::lock_guard<std::mutex> lock(_mutex);
-                _heap.emplace(next, Entry{e.id, next, e.interval_ms, std::move(e.task)});
+                if (_cancelled_ids.find(e.id) == _cancelled_ids.end()) {
+                    _heap.emplace(next, Entry{e.id, next, e.interval_ms, std::move(e.task)});
+                }
             }
         }
     }

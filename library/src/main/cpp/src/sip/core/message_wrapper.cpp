@@ -32,6 +32,26 @@ bool osip_via_get_branch(const osip_via_t *via, std::string &out_branch) {
 }
 
 // ---------- 常用 header 取值 ----------
+std::string osip_msg_get_via(const osip_message_t *msg) {
+    if (!msg) {
+        return { };
+    }
+
+    osip_via_t *via = nullptr;
+    if (osip_message_get_via(const_cast<osip_message_t *>(msg), 0, &via) != 0 || !via) {
+        return { };
+    }
+
+    char *buffer = nullptr;
+    if (osip_via_to_str(via, &buffer) != 0 || !buffer) {
+        return { };
+    }
+
+    std::string result(buffer);
+    osip_free(buffer)
+    return result;
+}
+
 std::string osip_msg_get_from(const osip_message_t *msg) {
     if (!msg || !msg->from) {
         return { };

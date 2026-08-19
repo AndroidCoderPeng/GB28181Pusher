@@ -25,6 +25,7 @@ bool osip_param_get_value(const osip_list_t *param_list, const char *name, std::
 bool osip_via_get_branch(const osip_via_t *via, std::string &out_branch);
 
 // 常用 header 取值（返回 std::string，空串表示无）
+std::string osip_msg_get_via(const osip_message_t *msg);
 std::string osip_msg_get_from(const osip_message_t *msg);
 std::string osip_msg_get_to(const osip_message_t *msg);
 std::string osip_msg_get_call_id(const osip_message_t *msg);

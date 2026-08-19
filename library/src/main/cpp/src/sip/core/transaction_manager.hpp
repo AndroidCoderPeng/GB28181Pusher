@@ -38,15 +38,18 @@ enum class TxMethod {
 };
 
 struct Transaction {
-    int tid = -1;          // 事务 ID（自增，对应 eXosip 的 tid）
-    int cid = -1;          // Call-ID 编号（自增，对应 eXosip 的 cid）
-    int did = -1;          // Dialog ID（INVITE 类才有，对应 eXosip 的 did）
+    int tid = -1;          // 事务 ID
+    int cid = -1;          // Call-ID 编号
+    int did = -1;          // Dialog ID
     TxMethod method = TxMethod::OTHER;
     TxState state = TxState::INIT;
     std::string branch;    // 本地生成的 Via branch
     std::string call_id;   // Call-ID 字符串
     int cseq = 1;          // CSeq 序号
     int expires = 0;       // REGISTER 用
+    std::string via;
+    std::string from;
+    std::string to;
 };
 
 class TransactionManager {
@@ -64,6 +67,8 @@ public:
     bool find(int tid, Transaction &out);
     bool findByCallId(const std::string &callId, Transaction &out);
     bool findByDialog(int did, Transaction &out);
+
+    int createIncoming(osip_message_t *msg);
 
     // 入站匹配：根据 Via branch(对响应) 或 Call-ID+CSeq(对请求) 找到对应事务
     // 返回 false 表示新事务（如入站 INVITE / MESSAGE）

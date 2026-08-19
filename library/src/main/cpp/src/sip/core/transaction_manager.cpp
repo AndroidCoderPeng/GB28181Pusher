@@ -93,6 +93,83 @@ bool TransactionManager::findByDialog(int did, Transaction &out) {
     return true;
 }
 
+int TransactionManager::createIncoming(osip_message_t *msg) {
+    if (!msg) {
+        return -1;
+    }
+
+    const std::string call_id = osip_msg_get_call_id(msg);
+    const std::string method = osip_msg_get_cseq_method(msg);
+    const int cseq = osip_msg_get_cseq_number(msg);
+    const std::string via = osip_msg_get_via(msg);
+    const std::string from = osip_msg_get_from(msg);
+    const std::string to = osip_msg_get_to(msg);
+
+    if (call_id.empty() || method.empty() || cseq <= 0) {
+        return -1;
+    }
+
+    TxMethod tx_method = TxMethod::OTHER;
+    if (method == "REGISTER") {
+        tx_method = TxMethod::REGISTER;
+    } else if (method == "MESSAGE") {
+        tx_method = TxMethod::MESSAGE;
+    } else if (method == "INVITE") {
+        tx_method = TxMethod::INVITE;
+    } else if (method == "ACK") {
+        tx_method = TxMethod::ACK;
+    } else if (method == "BYE") {
+        tx_method = TxMethod::BYE;
+    } else if (method == "SUBSCRIBE") {
+        tx_method = TxMethod::SUBSCRIBE;
+    }
+
+    std::string branch;
+    osip_via_t *via_header = nullptr;
+    osip_message_get_via(msg, 0, &via_header);
+    if (via_header) {
+        osip_via_get_branch(via_header, branch);
+    }
+
+    std::lock_guard<std::mutex> lock(_mutex);
+
+    // 防止同一个入站请求重复创建事务
+    for (const auto &item : _txs) {
+        const Transaction &existing = item.second;
+        if (existing.call_id == call_id && existing.cseq == cseq && existing.method == tx_method) {
+            return existing.tid;
+        }
+    }
+
+    const int tid = _tid_seed.fetch_add(1);
+
+    Transaction transaction;
+    transaction.tid = tid;
+    transaction.cid = _cid_seed.fetch_add(1);
+    transaction.method = tx_method;
+    transaction.state = TxState::PROCEEDING;
+    transaction.branch = branch;
+    transaction.call_id = call_id;
+    transaction.cseq = cseq;
+    transaction.via = via;
+    transaction.from = from;
+    transaction.to = to;
+
+    if (tx_method == TxMethod::INVITE) {
+        transaction.did = _did_seed.fetch_add(1);
+        _dialog_to_tid[transaction.did] = tid;
+    }
+
+    _txs.emplace(tid, std::move(transaction));
+
+    Logger::tag(LOG_TAG).d_fmt(
+            "创建入站事务 tid=%d method=%s call_id=%s",
+            tid,
+            method.c_str(),
+            call_id.c_str());
+    return tid;
+}
+
 bool TransactionManager::matchIncoming(osip_message_t *msg, Transaction &out) {
     if (!msg) {
         return false;

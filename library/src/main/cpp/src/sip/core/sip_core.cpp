@@ -161,9 +161,17 @@ SipEvent SipCore::build_event(osip_message_t *msg, const std::string &raw) {
     ev.status_code = status;
     ev.method = osip_msg_get_cseq_method(msg);
 
-    // 事务匹配（值拷贝，避免悬空指针）
+    // 事务匹配
     Transaction tx;
-    if (_tx_mgr.matchIncoming(msg, tx)) {
+    const bool matched = _tx_mgr.matchIncoming(msg, tx);
+    if (!matched && ev.direction == SipEventDirection::REQUEST) {
+        const int incoming_tid = _tx_mgr.createIncoming(msg);
+        if (incoming_tid > 0) {
+            _tx_mgr.find(incoming_tid, tx);
+        }
+    }
+
+    if (tx.tid > 0) {
         ev.fill_from_transaction(tx.tid, tx.branch, tx.call_id, tx.cseq);
     }
 
@@ -349,17 +357,29 @@ bool SipCore::do_send_response(int tid,
 
     osip_message_set_status_code(resp, code);
     osip_message_set_reason_phrase(resp, const_cast<char *>(reason.c_str()));
-    osip_message_set_from(resp, _from_uri.c_str());
-    osip_message_set_to(resp, _to_uri.c_str());
+    if (!tx.from.empty()) {
+        osip_message_set_from(resp, tx.from.c_str());
+    } else {
+        osip_message_set_from(resp, _from_uri.c_str());
+    }
+    if (!tx.to.empty()) {
+        osip_message_set_to(resp, tx.to.c_str());
+    } else {
+        osip_message_set_to(resp, _to_uri.c_str());
+    }
     osip_message_set_call_id(resp, tx.call_id.c_str());
     // CSeq 方法回填原请求的 method
     osip_message_set_cseq(resp, (std::to_string(tx.cseq) + " "
             + _tx_mgr.tx_method_name(tx.method)).c_str());
 
-    char *via_str = make_via_str(tx.branch, _local_ip, "TCP");
-    if (via_str) {
-        osip_message_set_via(resp, via_str);
-        osip_free(via_str)
+    if (!tx.via.empty()) {
+        osip_message_set_via(resp, tx.via.c_str());
+    } else {
+        char *via_str = make_via_str(tx.branch, _local_ip, "TCP");
+        if (via_str) {
+            osip_message_set_via(resp, via_str);
+            osip_free(via_str)
+        }
     }
 
     if (!body.empty()) {
@@ -369,6 +389,9 @@ bool SipCore::do_send_response(int tid,
 
     bool ok = _tx_mgr.sendResponse(resp, tid);
     osip_message_free(resp);
+    if (ok && code >= 200) {
+        _tx_mgr.terminate(tid);
+    }
     return ok;
 }
 
@@ -559,8 +582,7 @@ bool SipCore::do_send_bye(const std::string &call_id) {
         return false;
     }
 
-    // 先创建 BYE 事务。
-    // 这一步会生成 BYE 专属的 tid、branch 和 CSeq。
+    // 创建 BYE 事务，生成新的 branch 和 tid
     const int bye_tid = _tx_mgr.newOutgoing(TxMethod::BYE, dialog_tx.call_id, dialog_tx.cseq + 1);
     Transaction bye_tx;
     if (!_tx_mgr.find(bye_tid, bye_tx)) {
@@ -587,9 +609,10 @@ bool SipCore::do_send_bye(const std::string &call_id) {
     osip_message_set_cseq(bye, (std::to_string(bye_tx.cseq) + " BYE").c_str());
 
     char *via_str = make_via_str(bye_tx.branch, _local_ip, "TCP");
-    if (via_str) {
-        osip_message_set_via(bye, via_str);
+    if (!via_str) {
+        osip_message_free(bye);
         _tx_mgr.terminate(bye_tid);
+        return false;
     }
 
     osip_message_set_via(bye, via_str);

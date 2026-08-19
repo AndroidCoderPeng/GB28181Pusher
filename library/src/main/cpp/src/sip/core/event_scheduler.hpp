@@ -16,6 +16,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -62,7 +63,8 @@ private:
 
     std::mutex _mutex;
     std::condition_variable _cv;
-    std::multimap<std::chrono::steady_clock::time_point, Entry> _heap;  // 按到期时间有序
+    std::multimap<std::chrono::steady_clock::time_point, Entry> _heap;
+    std::set<EventId> _cancelled_ids;
     std::atomic<EventId> _id_seed{1};
 };
 
