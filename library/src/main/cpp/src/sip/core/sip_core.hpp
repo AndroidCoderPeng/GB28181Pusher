@@ -33,6 +33,9 @@ enum class SipEventType {
     BYE_REQUEST,         // 入站 BYE
     MESSAGE_REQUEST,     // 入站 MESSAGE（平台查询/订阅通知）
     MESSAGE_RESPONSE,    // 收到 MESSAGE 的响应
+    SUBSCRIBE_REQUEST,   // 入站 SUBSCRIBE（平台订阅）
+    SUBSCRIBE_RESPONSE,  // 收到 SUBSCRIBE 的响应
+    NOTIFY_REQUEST,      //
     RESPONSE_CHALLENGE,  // 收到 401/407，需要认证
     TRANSACTION_TIMEOUT, // 事务超时（由 EventScheduler 产生，非来自网络）
     UNKNOWN
@@ -71,7 +74,7 @@ struct SipEvent {
 
 class SipCore {
 public:
-    using EventCallback = std::function<void(const SipEvent &)>;
+    using EventCallback = std::function<void(SipEvent &)>;
 
     SipCore();
     ~SipCore();
@@ -97,7 +100,11 @@ public:
 
     int send_invite(const std::string &to_uri, const std::string &subject, const std::string &sdp);
 
+    std::string get_call_id(int tid);
+
     bool send_ack(int tid);
+
+    bool send_subscribe(const std::string &to_uri, const std::string &event_type, int expires);
 
     bool send_bye(const std::string &call_id);
 
@@ -148,6 +155,10 @@ private:
                        const std::string &sdp);
 
     bool do_send_ack(int tid);
+
+    bool do_send_subscribe(const std::string &to_uri,
+                           const std::string &event_type,
+                           int expires);
 
     bool do_send_bye(const std::string &call_id);
 };

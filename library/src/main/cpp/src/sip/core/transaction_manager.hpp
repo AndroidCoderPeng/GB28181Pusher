@@ -33,6 +33,7 @@ enum class TxMethod {
     INVITE,
     BYE,
     ACK,
+    SUBSCRIBE,
     OTHER
 };
 

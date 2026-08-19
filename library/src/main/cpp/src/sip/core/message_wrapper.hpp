@@ -38,4 +38,12 @@ osip_via_t *osip_build_via(const std::string &branch,
                            const std::string &host,
                            const std::string &protocol = "TCP");
 
+// Subject header 取值（返回 std::string，空串表示无）
+std::string osip_msg_get_subject(const osip_message_t *msg);
+std::string osip_msg_get_subject(const std::string &raw);
+
+// 消息体取值（返回 body 字符串，空串表示无）
+std::string osip_msg_get_body(const osip_message_t *msg);
+std::string osip_msg_get_body(const std::string &raw);
+
 #endif //GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_CORE_MESSAGE_WRAPPER_HPP_

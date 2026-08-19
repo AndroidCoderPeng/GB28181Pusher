@@ -112,3 +112,68 @@ osip_via_t *osip_build_via(const std::string &branch,
     osip_via_set_branch(via, const_cast<char *>(branch.c_str()));  // 宏内部会复制，传 const_cast 安全
     return via;
 }
+
+std::string osip_msg_get_subject(const osip_message_t *msg) {
+    if (!msg) {
+        return { };
+    }
+    osip_header_t *subject_header = nullptr;
+    int ret = osip_message_get_subject(const_cast<osip_message_t *>(msg), 0, &subject_header);
+    if (ret != 0 || !subject_header) {
+        return { };
+    }
+
+    char *buf = nullptr;
+    if (osip_header_to_str(subject_header, &buf) != 0 || !buf) {
+        return { };
+    }
+    std::string s{buf};
+    osip_free(buf)
+    return s;
+}
+
+std::string osip_msg_get_subject(const std::string &raw) {
+    if (raw.empty()) {
+        return { };
+    }
+    osip_message_t *msg = nullptr;
+    if (osip_message_init(&msg) != 0 || !msg) {
+        return { };
+    }
+    if (osip_message_parse(msg, raw.c_str(), raw.size()) != 0) {
+        osip_message_free(msg);
+        return { };
+    }
+    std::string subject = osip_msg_get_subject(msg);
+    osip_message_free(msg);
+    return subject;
+}
+
+std::string osip_msg_get_body(const osip_message_t *msg) {
+    if (!msg) {
+        return { };
+    }
+    osip_body_t *subject_body = nullptr;
+    int ret = osip_message_get_body(const_cast<osip_message_t *>(msg), 0, &subject_body);
+    if (ret != 0 || !subject_body || !subject_body->body) {
+        return { };
+    }
+    return std::string{subject_body->body, subject_body->length};
+}
+
+std::string osip_msg_get_body(const std::string &raw) {
+    if (raw.empty()) {
+        return { };
+    }
+    osip_message_t *msg = nullptr;
+    if (osip_message_init(&msg) != 0 || !msg) {
+        return { };
+    }
+    if (osip_message_parse(msg, raw.c_str(), raw.size()) != 0) {
+        osip_message_free(msg);
+        return { };
+    }
+    std::string body = osip_msg_get_body(msg);
+    osip_message_free(msg);
+    return body;
+}

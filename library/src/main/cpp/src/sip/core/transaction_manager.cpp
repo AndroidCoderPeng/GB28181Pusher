@@ -238,6 +238,8 @@ const char *TransactionManager::tx_method_name(TxMethod m) {
             return "BYE";
         case TxMethod::ACK:
             return "ACK";
+        case TxMethod::SUBSCRIBE:
+            return "SUBSCRIBE";
         default:
             return "UNKNOWN";
     }

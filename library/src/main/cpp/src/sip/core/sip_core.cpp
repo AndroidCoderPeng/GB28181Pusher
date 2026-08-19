@@ -156,7 +156,9 @@ SipEvent SipCore::build_event(osip_message_t *msg, const std::string &raw) {
             ev.type = SipEventType::INVITE_RESPONSE;
         } else if (ev.method == "MESSAGE") {
             ev.type = SipEventType::MESSAGE_RESPONSE;
-        } else {
+        } else if (ev.method == "SUBSCRIBE")
+            ev.type = SipEventType::SUBSCRIBE_RESPONSE;
+        else {
             ev.type = SipEventType::UNKNOWN;
         }
     } else {
@@ -170,7 +172,11 @@ SipEvent SipCore::build_event(osip_message_t *msg, const std::string &raw) {
             ev.type = SipEventType::MESSAGE_REQUEST;
         } else if (ev.method == "REGISTER") {
             ev.type = SipEventType::REGISTER_REQUEST;
-        } else {
+        } else if (ev.method == "SUBSCRIBE")
+            ev.type = SipEventType::SUBSCRIBE_REQUEST;
+        else if (ev.method == "NOTIFY")
+            ev.type = SipEventType::NOTIFY_REQUEST;
+        else {
             ev.type = SipEventType::UNKNOWN;
         }
     }
@@ -348,6 +354,11 @@ int SipCore::send_invite(const std::string &to_uri,
     return do_send_invite(to_uri, subject, sdp);
 }
 
+std::string SipCore::get_call_id(int tid) {
+    Transaction *tx = _tx_mgr.find(tid);
+    return tx ? tx->call_id : std::string();
+}
+
 int SipCore::do_send_invite(const std::string &to_uri,
                             const std::string &subject,
                             const std::string &sdp) {
@@ -405,6 +416,12 @@ bool SipCore::send_ack(int tid) {
     return do_send_ack(tid);
 }
 
+bool SipCore::send_subscribe(const std::string &to_uri,
+                             const std::string &event_type,
+                             int expires) {
+    return do_send_subscribe(to_uri, event_type, expires);
+}
+
 bool SipCore::do_send_ack(int tid) {
     if (!is_connected()) {
         return false;
@@ -439,6 +456,12 @@ bool SipCore::do_send_ack(int tid) {
     bool ok = _tx_mgr.sendRequest(ack, tid);
     osip_message_free(ack);
     return ok;
+}
+
+bool SipCore::do_send_subscribe(const std::string &to_uri,
+                                const std::string &event_type,
+                                int expires) {
+
 }
 
 bool SipCore::send_bye(const std::string &call_id) {
