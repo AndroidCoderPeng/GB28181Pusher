@@ -4,8 +4,10 @@
 
 #include "transport.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
+#include <cctype>
 #include <cstring>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -15,33 +17,57 @@
 
 #define LOG_TAG "JNI-Transport"
 
-// 解析 SIP 头段里的 Content-Length 值，返回 body 字节数；无此头则返回 0
 static long parse_content_length(const std::string &header_block) {
-    size_t p = header_block.find("Content-Length:");
-    if (p == std::string::npos) {
-        p = header_block.find("Content-length:");
-    }
-    if (p == std::string::npos) {
-        return 0;
-    }
+    std::size_t line_begin = 0;
 
-    size_t s = header_block.find(':', p) + 1;
-    size_t e = header_block.find("\r\n", s);
-    if (e == std::string::npos) {
-        return 0;
-    }
+    while (line_begin < header_block.size()) {
+        const std::size_t line_end = header_block.find("\r\n", line_begin);
 
-    std::string v = header_block.substr(s, e - s);
-    v.erase(0, v.find_first_not_of(" \t\r\n"));
-    v.erase(v.find_last_not_of(" \t\r\n") + 1);
-    if (v.empty()) {
-        return 0;
+        const std::size_t actual_end = line_end == std::string::npos
+                                       ? header_block.size() : line_end;
+        const std::string line = header_block.substr(line_begin, actual_end - line_begin);
+        const std::size_t colon = line.find(':');
+
+        if (colon != std::string::npos) {
+            std::string name = line.substr(0, colon);
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char character) {
+                return static_cast<char>(std::tolower(character));
+            });
+
+            if (name == "content-length" || name == "l") {
+                std::string value = line.substr(colon + 1);
+                const std::size_t first = value.find_first_not_of(" \t");
+
+                if (first == std::string::npos) {
+                    return -1;
+                }
+
+                const std::size_t last = value.find_last_not_of(" \t");
+                value = value.substr(first, last - first + 1);
+                if (value.empty()) {
+                    return -1;
+                }
+
+                try {
+                    std::size_t parsed_size = 0;
+                    const long result = std::stol(value, &parsed_size, 10);
+                    if (parsed_size != value.size() || result < 0) {
+                        return -1;
+                    }
+                    return result;
+                } catch (...) {
+                    return -1;
+                }
+            }
+        }
+
+        if (line_end == std::string::npos) {
+            break;
+        }
+
+        line_begin = line_end + 2;
     }
-    try {
-        return std::stol(v);
-    } catch (...) {
-        return -1;
-    }
+    return 0;
 }
 
 Transport::~Transport() {
@@ -49,10 +75,13 @@ Transport::~Transport() {
 }
 
 bool Transport::connect_to_server(const std::string &serverIp, int serverPort) {
-    if (_connected.load()) {
-        Logger::tag(LOG_TAG).w("已经处于连接状态，先 close 再重连");
-        return true;
+    if (serverIp.empty() || serverPort <= 0 || serverPort > 65535) {
+        return false;
     }
+
+    close();
+
+    std::lock_guard<std::mutex> lock(_socket_mutex);
 
     _fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (_fd < 0) {
@@ -84,7 +113,7 @@ bool Transport::connect_to_server(const std::string &serverIp, int serverPort) {
         return false;
     }
 
-    _connected = true;
+    _connected.store(true);
     Logger::tag(LOG_TAG).d_fmt("已连接到平台 %s:%d (fd=%d)", serverIp.c_str(), serverPort, _fd);
     return true;
 }
@@ -104,12 +133,12 @@ bool Transport::is_connected() {
     return _connected.load() && _fd >= 0;
 }
 
-void Transport::set_disconnect_callback(std::function<void()> cb) {
+void Transport::set_disconnect_callback(DisconnectCallback cb) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
     _disconnect_cb = std::move(cb);
 }
 
-std::function<void()> Transport::get_disconnect_callback() {
+Transport::DisconnectCallback Transport::get_disconnect_callback() {
     std::lock_guard<std::mutex> lock(_callback_mutex);
     return _disconnect_cb;
 }
@@ -117,14 +146,24 @@ std::function<void()> Transport::get_disconnect_callback() {
 void Transport::close() {
     _running.store(false);
 
+    int fd;
     {
         std::lock_guard<std::mutex> lock(_socket_mutex);
-        if (_fd >= 0) {
-            ::shutdown(_fd, SHUT_RDWR);
-        }
+        fd = _fd;
+    }
+    if (fd >= 0) {
+        // 不能持有 _socket_mutex 调用 shutdown，
+        // 否则 recv_loop 可能无法完成当前 recv。
+        ::shutdown(fd, SHUT_RDWR);
     }
 
-    if (_recv_thread.joinable() && std::this_thread::get_id() != _recv_thread.get_id()) {
+    if (_recv_thread.joinable()) {
+        if (std::this_thread::get_id() == _recv_thread.get_id()) {
+            // 不能在线程自身执行 join。
+            // recv_loop 会在当前 recv 返回后自行退出。
+            Logger::tag(LOG_TAG).w("close 从 recv 线程调用，跳过 join");
+            return;
+        }
         _recv_thread.join();
     }
 
@@ -164,51 +203,27 @@ void Transport::start_recv() {
         _running.store(true);
     }
 
-    _running = true;
     _recv_thread = std::thread(&Transport::recv_loop, this);
     Logger::tag(LOG_TAG).i("recv 线程已启动");
 }
 
 bool Transport::send(const std::string &data) {
-    bool failed = false;
-
-    {
-        std::lock_guard<std::mutex> lock(_socket_mutex);
-        if (_fd < 0 || !_connected.load()) {
-            return false;
-        }
-
-        size_t offset = 0;
-        while (offset < data.size()) {
-            ssize_t written = ::send(_fd, data.data() + offset, data.size() - offset, MSG_NOSIGNAL);
-            if (written < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-
-                failed = true;
-                break;
-            }
-
-            if (written == 0) {
-                failed = true;
-                break;
-            }
-
-            offset += static_cast<size_t>(written);
-        }
-
-        if (failed) {
-            _connected.store(false);
-        }
-    }
-
-    if (failed) {
-        notify_disconnect();
+    if (data.empty()) {
         return false;
     }
 
-    return true;
+    bool result = false;
+
+    {
+        std::lock_guard<std::mutex> lock(_socket_mutex);
+        result = send_locked(data);
+    }
+
+    if (!result) {
+        notify_disconnect();
+    }
+
+    return result;
 }
 
 void Transport::recv_loop() {
@@ -218,7 +233,7 @@ void Transport::recv_loop() {
     while (_running.load()) {
         int fd;
         {
-            std::lock_guard<std::mutex> lock(_state_mutex);
+            std::lock_guard<std::mutex> lock(_socket_mutex);
             fd = _fd;
         }
 
@@ -226,9 +241,9 @@ void Transport::recv_loop() {
             break;
         }
 
-        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
-        if (n > 0) {
-            _recv_buffer.append(buf, static_cast<size_t>(n));
+        ssize_t received = ::recv(fd, buf, sizeof(buf), 0);
+        if (received > 0) {
+            _recv_buffer.append(buf, static_cast<size_t>(received));
             if (_recv_buffer.size() > MAX_SIP_MESSAGE_SIZE) {
                 Logger::tag(LOG_TAG).e("SIP 报文超过最大允许长度");
                 _running.store(false);
@@ -241,16 +256,16 @@ void Transport::recv_loop() {
             continue;
         }
 
-        if (n < 0 && errno == EINTR) {
+        if (received < 0 && errno == EINTR) {
             // 被信号打断，重试
             continue;
         }
 
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             continue;
         }
 
-        if (n == 0) {
+        if (received == 0) {
             Logger::tag(LOG_TAG).w("对端关闭连接");
         } else {
             Logger::tag(LOG_TAG).e_fmt("recv 错误: %s", strerror(errno));
@@ -268,56 +283,84 @@ void Transport::recv_loop() {
 }
 
 void Transport::split_and_dispatch() {
-    size_t pos;
     // 反复查找 "\r\n\r\n" —— 这是 SIP header 与 body 的分界
-    while ((pos = _recv_buffer.find("\r\n\r\n")) != std::string::npos) {
-        std::string header_block = _recv_buffer.substr(0, pos);
-        long body_len = parse_content_length(header_block);
-
-        if (body_len < 0) {
-            Logger::tag(LOG_TAG).e("Content-Length 格式错误");
-            _recv_buffer.clear();
+    while (true) {
+        const std::size_t separator = _recv_buffer.find("\r\n\r\n");
+        if (separator == std::string::npos) {
             return;
         }
 
-        if (body_len == 0) {
-            _recv_buffer.erase(0, pos + 4);
-
-            RecvCallback callback = get_recv_callback();
-            if (callback) {
-                callback(header_block + "\r\n\r\n");
-            }
-            continue;
+        const std::string header_block = _recv_buffer.substr(0, separator);
+        const long body_length = parse_content_length(header_block);
+        if (body_length < 0) {
+            Logger::tag(LOG_TAG).e("Content-Length 格式错误");
+            _recv_buffer.clear();
+            notify_disconnect();
+            return;
         }
 
-        // 有 body：还需确认缓冲里 body 是否收齐
-        if (_recv_buffer.size() < pos + 4 + static_cast<size_t>(body_len)) {
-            // body 未收全，等下次 recv 再切
-            break;
+        const std::size_t header_size = separator + 4;
+        if (static_cast<std::size_t>(body_length) > MAX_SIP_MESSAGE_SIZE
+                || header_size > MAX_SIP_MESSAGE_SIZE - static_cast<std::size_t>(body_length)) {
+            Logger::tag(LOG_TAG).e("SIP 报文长度超过限制");
+
+            _recv_buffer.clear();
+            _running.store(false);
+            _connected.store(false);
+            notify_disconnect();
+            return;
         }
 
-        // 收齐：拼出完整 SIP 消息（header 段 + 空行 + body）
-        std::string full_sip_msg = header_block + "\r\n\r\n"
-                + _recv_buffer.substr(pos + 4, static_cast<size_t>(body_len));
-        _recv_buffer.erase(0, pos + 4 + static_cast<size_t>(body_len));
+        const std::size_t message_size = header_size + static_cast<std::size_t>(body_length);
+        if (_recv_buffer.size() < message_size) {
+            return;
+        }
+
+        const std::string message = _recv_buffer.substr(0, message_size);
+        _recv_buffer.erase(0, message_size);
 
         RecvCallback callback = get_recv_callback();
         if (callback) {
-            callback(full_sip_msg);
+            callback(message);
         }
     }
 }
 
 void Transport::notify_disconnect() {
-    std::function<void()> callback;
-
-    {
-        std::lock_guard<std::mutex> lock(_callback_mutex);
-        callback = _disconnect_cb;
-        _disconnect_cb = nullptr;
-    }
-
+    DisconnectCallback callback = get_disconnect_callback();
     if (callback) {
         callback();
     }
+}
+
+bool Transport::send_locked(const std::string &data) {
+    if (_fd < 0 || !_connected.load()) {
+        Logger::tag(LOG_TAG).w("socket 未就绪，丢弃发送");
+        return false;
+    }
+
+    std::size_t offset = 0;
+    while (offset < data.size()) {
+        const ssize_t written = ::send(_fd,
+                                       data.data() + offset,
+                                       data.size() - offset,
+                                       MSG_NOSIGNAL);
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            Logger::tag(LOG_TAG).e_fmt("send 失败: %s", strerror(errno));
+            _connected.store(false);
+            return false;
+        }
+
+        if (written == 0) {
+            _connected.store(false);
+            return false;
+        }
+
+        offset += static_cast<std::size_t>(written);
+    }
+    return true;
 }
