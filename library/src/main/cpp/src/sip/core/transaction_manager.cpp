@@ -67,30 +67,41 @@ int TransactionManager::newCall(const std::string &callId) {
 
 // ===================== 查询 / 匹配 =====================
 
-Transaction *TransactionManager::find(int tid) {
+bool TransactionManager::find(int tid, Transaction &out) {
     std::lock_guard<std::mutex> lock(_mutex);
+
     auto it = _txs.find(tid);
-    return it == _txs.end() ? nullptr : &(it->second);
+    if (it == _txs.end()) {
+        return false;
+    }
+
+    out = it->second;
+    return true;
 }
 
-Transaction *TransactionManager::findByCallId(const std::string &callId) {
+bool TransactionManager::findByCallId(const std::string &callId, Transaction &out) {
     std::lock_guard<std::mutex> lock(_mutex);
     for (auto &kv : _txs) {
         if (kv.second.call_id == callId) {
-            return &(kv.second);
+            out = kv.second;
+            return true;
         }
     }
-    return nullptr;
+    return false;
 }
 
-Transaction *TransactionManager::findByDialog(int did) {
+bool TransactionManager::findByDialog(int did, Transaction &out) {
     std::lock_guard<std::mutex> lock(_mutex);
     auto it = _dialog_to_tid.find(did);
     if (it == _dialog_to_tid.end()) {
-        return nullptr;
+        return false;
     }
     auto tx_it = _txs.find(it->second);
-    return tx_it == _txs.end() ? nullptr : &(tx_it->second);
+    if (tx_it == _txs.end()) {
+        return false;
+    }
+    out = tx_it->second;
+    return true;
 }
 
 Transaction *TransactionManager::matchIncoming(osip_message_t *msg) {

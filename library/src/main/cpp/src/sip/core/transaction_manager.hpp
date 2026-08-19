@@ -61,9 +61,9 @@ public:
     int newCall(const std::string &callId = "");
 
     // ===== 事务查询 / 匹配 =====
-    Transaction *find(int tid);
-    Transaction *findByCallId(const std::string &callId);
-    Transaction *findByDialog(int did);
+    bool find(int tid, Transaction &out);
+    bool findByCallId(const std::string &callId, Transaction &out);
+    bool findByDialog(int did, Transaction &out);
 
     // 入站匹配：根据 Via branch(对响应) 或 Call-ID+CSeq(对请求) 找到对应事务
     // 返回 nullptr 表示新事务（如入站 INVITE / MESSAGE）

@@ -104,17 +104,30 @@ void Transport::set_disconnect_callback(std::function<void()> cb) {
 void Transport::close() {
     _running = false;   // 先让 recv_loop 退出
 
+    {
+        std::lock_guard<std::mutex> lock(_send_mutex);
+        if (_fd >= 0) {
+            ::shutdown(_fd, SHUT_RDWR);
+        }
+    }
+
     if (_recv_thread.joinable()) {
-        _recv_thread.join();   // 确保线程已结束，再动 socket
+        if (std::this_thread::get_id() == _recv_thread.get_id()) {
+            _recv_thread.detach();
+        } else {
+            _recv_thread.join();
+        }
     }
 
-    std::lock_guard<std::mutex> lock(_send_mutex);
-    if (_fd >= 0) {
-        ::close(_fd);
-        _fd = -1;
+    {
+        std::lock_guard<std::mutex> lock(_send_mutex);
+        if (_fd >= 0) {
+            ::close(_fd);
+            _fd = -1;
+        }
     }
 
-    _connected = false;
+    _connected.store(false);
     _recv_buffer.clear();
     Logger::tag(LOG_TAG).i("Transport 已关闭");
 }
@@ -185,7 +198,9 @@ void Transport::recv_loop() {
             Logger::tag(LOG_TAG).w("对端关闭连接 (recv=0)");
             _connected = false;
             if (_disconnect_cb) {
-                _disconnect_cb();
+                auto callback = _disconnect_cb;
+                _disconnect_cb = nullptr;
+                callback();
             }
             break;
         } else {
@@ -200,7 +215,9 @@ void Transport::recv_loop() {
             Logger::tag(LOG_TAG).e_fmt("recv 错误: %s", strerror(errno));
             _connected = false;
             if (_disconnect_cb) {
-                _disconnect_cb();
+                auto callback = _disconnect_cb;
+                _disconnect_cb = nullptr;
+                callback();
             }
             break;
         }

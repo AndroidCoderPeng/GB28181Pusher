@@ -22,22 +22,24 @@
 #include "src/sip/core/transport.hpp"
 #include "src/global_definition.hpp"
 
-// ============ 内部事件契约（替代 eXosip_event_t）============
+// ============ 内部事件契约 ============
 // 纯数据类型，可安全值拷贝/跨线程传递，避免持有 osip_message_t* 导致悬空。
 enum class SipEventType {
-    REGISTER_RESPONSE,   // 收到 REGISTER 的响应（200/其他）
-    REGISTER_REQUEST,    // 入站 REGISTER（极少见，但需正确归类）
-    INVITE_REQUEST,      // 入站 INVITE（平台发起点播）
-    INVITE_RESPONSE,     // 收到 INVITE 的响应（100/180/200）
-    ACK_REQUEST,         // 入站 ACK
-    BYE_REQUEST,         // 入站 BYE
-    MESSAGE_REQUEST,     // 入站 MESSAGE（平台查询/订阅通知）
-    MESSAGE_RESPONSE,    // 收到 MESSAGE 的响应
-    SUBSCRIBE_REQUEST,   // 入站 SUBSCRIBE（平台订阅）
-    SUBSCRIBE_RESPONSE,  // 收到 SUBSCRIBE 的响应
-    NOTIFY_REQUEST,      //
-    RESPONSE_CHALLENGE,  // 收到 401/407，需要认证
-    TRANSACTION_TIMEOUT, // 事务超时（由 EventScheduler 产生，非来自网络）
+    REGISTER_RESPONSE,      // 收到 REGISTER 的响应（200/其他）
+    REGISTER_REQUEST,       // 入站 REGISTER（极少见，但需正确归类）
+    INVITE_REQUEST,         // 入站 INVITE（平台发起点播）
+    INVITE_RESPONSE,        // 收到 INVITE 的响应（100/180/200）
+    ACK_REQUEST,            // 入站 ACK
+    BYE_REQUEST,            // 入站 BYE
+    MESSAGE_REQUEST,        // 入站 MESSAGE（平台查询/订阅通知）
+    MESSAGE_RESPONSE,       // 收到 MESSAGE 的响应
+    SUBSCRIBE_REQUEST,      // 入站 SUBSCRIBE（平台订阅）
+    SUBSCRIBE_RESPONSE,     // 收到 SUBSCRIBE 的响应
+    NOTIFY_REQUEST,         //
+    RESPONSE_CHALLENGE,     // 收到 401/407，需要认证
+    TRANSPORT_CONNECTED,    // TCP 连接成功
+    TRANSPORT_DISCONNECTED, // TCP 连接断开
+    TRANSACTION_TIMEOUT,    // 事务超时（由 EventScheduler 产生，非来自网络）
     UNKNOWN
 };
 
