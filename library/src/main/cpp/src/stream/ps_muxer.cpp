@@ -187,8 +187,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
 
     // 如果是关键帧（包含IDR）
     if (!idr_frames.empty()) {
-        auto box = Logger::tag(LOG_TAG).d_box();
-        box.add_fmt("处理IDR帧，共 %zu 个", idr_frames.size());
+        Logger::tag(LOG_TAG).d_fmt("处理IDR帧，共 %zu 个", idr_frames.size());
 
         std::vector<uint8_t> pes_payload;
 
@@ -232,12 +231,6 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), idr.data, idr.data + idr.size);
         }
-
-        // 打印最终的PES payload前64字节
-        size_t print_len = pes_payload.size() < 64 ? pes_payload.size() : 64;
-        box.add_fmt("最终 PES 载荷前%zu字节: ", print_len)
-                .add(bytes_to_hex(pes_payload, print_len))
-                .print();
 
         // 封装IDR帧为PES包（标记为关键帧）
         build_pes_packet(VIDEO_STREAM_ID, pes_payload.data(), pes_payload.size(), pts_90k, true);

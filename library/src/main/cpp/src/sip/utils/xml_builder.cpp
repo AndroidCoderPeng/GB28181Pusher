@@ -46,7 +46,7 @@ std::string XmlBuilder::build_device_info(const std::string &sn,
     root.append_child("SN").text() = sn.c_str();
     root.append_child("DeviceID").text() = device_code.c_str();
     root.append_child("DeviceName").text() = device_name.c_str();
-    root.append_child("Manufacturer").text() = "CasicGBDevice";
+    root.append_child("Manufacturer").text() = "CasicGB";
     root.append_child("Model").text() = "AndroidPhone";
     root.append_child("Firmware").text() = "1.0.0";
     root.append_child("SerialNumber").text() = serial_number.c_str();
@@ -98,7 +98,7 @@ std::string XmlBuilder::build_catalog(const std::string &sn,
     std::string channel_id = device_code.substr(0, 16) + "0001";
     item.append_child("DeviceID").text() = device_code.c_str();
     item.append_child("Name").text() = "Channel01";
-    item.append_child("Manufacturer").text() = "CasicGBDevice";
+    item.append_child("Manufacturer").text() = "CasicGB";
     item.append_child("Model").text() = "AndroidPhone";
     item.append_child("Owner").text() = "Pengxh";
     item.append_child("CivilCode").text() = server_domain.c_str();
