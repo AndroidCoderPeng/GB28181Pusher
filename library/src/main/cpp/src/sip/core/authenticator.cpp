@@ -102,10 +102,19 @@ bool Authenticator::parse_challenge(const osip_message_t *response) {
         return false;
     }
 
-    std::string realm = trim_copy(challenge->realm);
-    std::string nonce = trim_copy(challenge->nonce);
-    std::string algorithm = challenge->algorithm ? trim_copy(challenge->algorithm) : "MD5";
-    std::string qop = challenge->qop_options ? trim_copy(challenge->qop_options) : "";
+    // 去除引号
+    auto unquote = [](std::string value) {
+        value = trim_copy(value);
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+            value = value.substr(1, value.size() - 2);
+        }
+        return value;
+    };
+
+    std::string realm = unquote(challenge->realm);
+    std::string nonce = unquote(challenge->nonce);
+    std::string algorithm = unquote(challenge->algorithm ? challenge->algorithm : "MD5");
+    std::string qop = unquote(challenge->qop_options ? challenge->qop_options : "");
 
     algorithm = lowercase_copy(algorithm);
     if (algorithm.empty()) {

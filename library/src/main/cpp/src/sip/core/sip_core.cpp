@@ -217,6 +217,7 @@ void SipCore::on_raw_message(const std::string &raw) {
     // 这里只删除 ACK 自身事务，不删除 INVITE 对话事务。
     if (event.type == SipEventType::ACK_REQUEST && event.tid > 0) {
         _tx_mgr.terminate(event.tid);
+        cancel_transaction_timeout(event.tid);
     }
 }
 
