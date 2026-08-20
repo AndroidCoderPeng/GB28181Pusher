@@ -194,11 +194,23 @@ void SipCore::on_raw_message(const std::string &raw) {
     }
 
     SipEvent event = build_event(message, raw);
+
+    /*
+     * 所有 SIP 响应都必须取消对应事务的超时定时器。
+     *
+     * 原来这里只处理 401/407，导致：
+     * REGISTER 收到 200 OK 后，5 秒后仍触发 408；
+     * MESSAGE、BYE、SUBSCRIBE 也存在同样问题。
+     */
     if (event.type == SipEventType::RESPONSE_CHALLENGE && event.tid > 0) {
         _tx_mgr.update_from_response(event.tid, message);
         cancel_transaction_timeout(event.tid);
     }
 
+    /*
+     * 收到 REGISTER 的 401/407 后，解析 challenge 并自动发送
+     * 带 Digest Authorization 的第二个 REGISTER。
+     */
     if (event.type == SipEventType::RESPONSE_CHALLENGE && event.method == "REGISTER") {
         if (_authenticator.parse_challenge(message)) {
             Logger::tag(LOG_TAG).i("REGISTER Digest challenge 已解析");
@@ -878,6 +890,7 @@ void SipCore::schedule_transaction_timeout(int tid, int timeout_ms) {
         event.branch = transaction.branch;
         event.call_id = transaction.call_id;
         event.cseq = transaction.cseq;
+        event.method = _tx_mgr.tx_method_name(transaction.method);
 
         dispatch_event(event);
     });

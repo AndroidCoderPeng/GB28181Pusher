@@ -318,7 +318,6 @@ void TransactionManager::terminate(int tid) {
     if (did > 0) {
         _dialog_to_tid.erase(did);
     }
-    Logger::tag(LOG_TAG).d_fmt("事务已终止 tid=%d", tid);
 }
 
 void TransactionManager::terminate_by_dialog(int did) {
@@ -332,7 +331,6 @@ void TransactionManager::terminate_by_dialog(int did) {
     }
     _txs.erase(dialog_iterator->second);
     _dialog_to_tid.erase(dialog_iterator);
-    Logger::tag(LOG_TAG).d_fmt("对话已终止 did=%d", did);
 }
 
 void TransactionManager::terminate_all() {
