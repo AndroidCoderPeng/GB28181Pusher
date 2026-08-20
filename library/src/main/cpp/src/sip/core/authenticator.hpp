@@ -45,19 +45,6 @@ public:
     bool has_challenge();
 
     /**
-     * 当前 challenge 应该使用哪个认证头。
-     */
-    HeaderType header_type();
-
-    /**
-     * 返回认证头名称。
-     *
-     * 401 -> Authorization
-     * 407 -> Proxy-Authorization
-     */
-    std::string header_name();
-
-    /**
      * 构造 Digest 认证头的完整值。
      *
      * 返回示例：

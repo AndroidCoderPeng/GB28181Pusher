@@ -195,11 +195,10 @@ int TransactionManager::create_incoming(osip_message_t *message) {
 
     _txs.emplace(tid, std::move(transaction));
 
-    Logger::tag(LOG_TAG).d_fmt(
-            "创建入站事务 tid=%d method=%s call_id=%s",
-            tid,
-            method.c_str(),
-            call_id.c_str());
+    Logger::tag(LOG_TAG).d_fmt("创建入站事务 tid=%d method=%s call_id=%s",
+                               tid,
+                               method.c_str(),
+                               call_id.c_str());
     return tid;
 }
 
@@ -211,8 +210,7 @@ bool TransactionManager::match_incoming(osip_message_t *message, Transaction &ou
     const int status_code = osip_message_get_status_code(message);
 
     osip_via_t *via = nullptr;
-    int ret = osip_message_get_via(message, 0, &via);
-    if (ret != 0) {
+    if (osip_message_get_via(message, 0, &via) != 0) {
         via = nullptr;
     }
 
@@ -357,6 +355,11 @@ bool TransactionManager::send_request(osip_message_t *message, int tid) {
     }
     std::string raw(buffer, length);
     osip_free(buffer)
+
+    Logger::tag(LOG_TAG).d_box()
+            .add_fmt("发送 SIP 请求 tid=%d", tid)
+            .add_block(raw)
+            .print();
 
     const bool sent = _transport_ptr->send(raw);
     if (!sent) {

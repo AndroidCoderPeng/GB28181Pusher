@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <random>
 
+#include <osipparser2/headers/osip_www_authenticate.h>
 #include <osipparser2/osip_md5.h>
 
 #include "src/logger.hpp"
@@ -69,63 +70,47 @@ bool Authenticator::parse_challenge(const osip_message_t *response) {
         return false;
     }
 
-    osip_header_t *challenge_header = nullptr;
-    const char *header_name = nullptr;
     const int status_code = osip_message_get_status_code(const_cast<osip_message_t *>(response));
-    if (status_code == 407) {
-        header_name = "Proxy-Authenticate";
-        _header_type = HeaderType::GB_PROXY_AUTHORIZATION;
-    } else {
-        header_name = "WWW-Authenticate";
-        _header_type = HeaderType::GB_AUTHORIZATION;
-    }
-    osip_message_header_get_byname(const_cast<osip_message_t *>(response),
-                                   const_cast<char *>(header_name),
-                                   0,
-                                   &challenge_header);
 
-    // 某些平台状态码不规范，保留备用查找。
-    if ((!challenge_header || !challenge_header->hvalue) && status_code != 407) {
-        osip_message_header_get_byname(
-                const_cast<osip_message_t *>(response),
-                const_cast<char *>("Proxy-Authenticate"),
-                0,
-                &challenge_header);
-        if (challenge_header && challenge_header->hvalue) {
-            _header_type = HeaderType::GB_PROXY_AUTHORIZATION;
+    osip_www_authenticate_t *challenge = nullptr;
+    if (status_code == 407) {
+        _header_type = HeaderType::GB_PROXY_AUTHORIZATION;
+        if (osip_list_size(&response->proxy_authenticates) > 0) {
+            const auto authenticate = osip_list_get(&response->proxy_authenticates, 0);
+            challenge = static_cast<osip_www_authenticate_t *>(authenticate);
+        }
+    } else {
+        _header_type = HeaderType::GB_AUTHORIZATION;
+        if (osip_list_size(&response->www_authenticates) > 0) {
+            const auto authenticate = osip_list_get(&response->www_authenticates, 0);
+            challenge = static_cast<osip_www_authenticate_t *>(authenticate);
         }
     }
 
-    if (!challenge_header || !challenge_header->hvalue) {
+    if (!challenge) {
         Logger::tag(LOG_TAG).w("响应中没有 Digest challenge");
         return false;
     }
 
-    const std::string challenge = trim_copy(challenge_header->hvalue);
-    if (!is_digest_challenge(challenge)) {
+    if (!challenge->auth_type || lowercase_copy(trim_copy(challenge->auth_type)) != "digest") {
         Logger::tag(LOG_TAG).w("响应中的认证方案不是 Digest");
         return false;
     }
 
-    std::string realm;
-    std::string nonce;
-    std::string algorithm;
-    std::string qop;
-    if (!extract_parameter(challenge, "realm", realm)
-            || !extract_parameter(challenge, "nonce", nonce)) {
+    if (!challenge->realm || !challenge->nonce) {
         Logger::tag(LOG_TAG).e("Digest challenge 缺少 realm 或 nonce");
         return false;
     }
-    extract_parameter(challenge, "algorithm", algorithm);
-    extract_parameter(challenge, "qop", qop);
 
+    std::string realm = trim_copy(challenge->realm);
+    std::string nonce = trim_copy(challenge->nonce);
+    std::string algorithm = challenge->algorithm ? trim_copy(challenge->algorithm) : "MD5";
+    std::string qop = challenge->qop_options ? trim_copy(challenge->qop_options) : "";
+
+    algorithm = lowercase_copy(algorithm);
     if (algorithm.empty()) {
-        algorithm = "MD5";
+        algorithm = "md5";
     }
-    algorithm = lowercase_copy(trim_copy(algorithm));
-
-    // 当前实现只支持 MD5。
-    // MD5-sess 的 HA1 计算方式不同，不能按普通 MD5 使用。
     if (algorithm != "md5") {
         Logger::tag(LOG_TAG).e_fmt("暂不支持 Digest algorithm=%s", algorithm.c_str());
         return false;
@@ -154,16 +139,6 @@ bool Authenticator::parse_challenge(const osip_message_t *response) {
 bool Authenticator::has_challenge() {
     std::lock_guard<std::mutex> lock(_mutex);
     return _has_challenge;
-}
-
-Authenticator::HeaderType Authenticator::header_type() {
-    std::lock_guard<std::mutex> lock(_mutex);
-    return _header_type;
-}
-
-std::string Authenticator::header_name() {
-    std::lock_guard<std::mutex> lock(_mutex);
-    return _header_type == HeaderType::GB_AUTHORIZATION ? "Authorization" : "Proxy-Authorization";
 }
 
 std::string Authenticator::build_authorization(const std::string &method, const std::string &uri) {

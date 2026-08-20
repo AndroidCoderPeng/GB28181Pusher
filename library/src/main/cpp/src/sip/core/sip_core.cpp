@@ -4,18 +4,34 @@
 
 #include "sip_core.hpp"
 
-#include <osipparser2/osip_parser.h>
 #include <utility>
+
+#include <osipparser2/osip_parser.h>
 
 #include "src/logger.hpp"
 #include "src/sip/core/message_wrapper.hpp"
 
 #define LOG_TAG "JNI-SipCore"
 
-SipCore::SipCore() = default;
+SipCore::SipCore() {
+    const int result = osip_init(&_osip_ptr);
+    if (result != 0 || !_osip_ptr) {
+        Logger::tag(LOG_TAG).e_fmt("osip_init 失败，result=%d", result);
+        _osip_ptr = nullptr;
+        return;
+    }
+
+    Logger::tag(LOG_TAG).i("oSIP 初始化成功");
+}
 
 SipCore::~SipCore() {
     disconnect();
+
+    if (_osip_ptr) {
+        osip_release(_osip_ptr);
+        _osip_ptr = nullptr;
+        Logger::tag(LOG_TAG).i("oSIP 已释放");
+    }
 }
 
 void SipCore::set_credentials(const std::string &username, const std::string &password) {
@@ -38,6 +54,11 @@ void SipCore::set_event_callback(SipCore::EventCallback cb) {
 }
 
 bool SipCore::connect(const std::string &server_ip, int server_port) {
+    if (!_osip_ptr) {
+        Logger::tag(LOG_TAG).e("oSIP 未初始化，无法连接");
+        return false;
+    }
+
     _transport.set_recv_callback([this](const std::string &raw) { on_raw_message(raw); });
     _transport.set_disconnect_callback([this]() {
         _connected.store(false);
@@ -157,7 +178,7 @@ void SipCore::dispatch_transport_event(SipEventType type) {
 }
 
 void SipCore::on_raw_message(const std::string &raw) {
-    if (raw.empty() || !_connected.load()) {
+    if (raw.empty() || !_connected.load() || !_osip_ptr) {
         return;
     }
 
@@ -181,7 +202,10 @@ void SipCore::on_raw_message(const std::string &raw) {
     if (event.type == SipEventType::RESPONSE_CHALLENGE && event.method == "REGISTER") {
         if (_authenticator.parse_challenge(message)) {
             Logger::tag(LOG_TAG).i("REGISTER Digest challenge 已解析");
-            do_send_register();
+            const bool sent = do_send_register();
+            if (!sent) {
+                Logger::tag(LOG_TAG).e("REGISTER Digest 请求发送失败");
+            }
         }
     }
 
@@ -293,7 +317,7 @@ bool SipCore::do_send_register(int expires) {
         return false;
     }
 
-    osip_message_set_method(register_message, const_cast<char *>("REGISTER"));
+    osip_message_set_method(register_message, osip_strdup("REGISTER"));
 
     osip_uri_t *request_uri = make_uri(proxy_uri);
     if (!request_uri) {
@@ -373,7 +397,7 @@ bool SipCore::send_message(const std::string &body, const std::string &content_t
         return false;
     }
 
-    osip_message_set_method(message, const_cast<char *>("MESSAGE"));
+    osip_message_set_method(message, osip_strdup("MESSAGE"));
 
     osip_uri_t *request_uri = make_uri(proxy_uri);
     if (!request_uri) {
@@ -395,7 +419,7 @@ bool SipCore::send_message(const std::string &body, const std::string &content_t
     osip_message_set_call_id(message, transaction.call_id.c_str());
     osip_message_set_cseq(message, (std::to_string(transaction.cseq) + " MESSAGE").c_str());
 
-    char *via_string = make_via_str(transaction.branch, _local_ip, "TCP");
+    char *via_string = make_via_str(transaction.branch, local_ip, "TCP");
     if (!via_string) {
         osip_message_free(message);
         _tx_mgr.terminate(tid);
@@ -450,7 +474,7 @@ bool SipCore::do_send_response(int tid,
     }
 
     osip_message_set_status_code(response, code);
-    osip_message_set_reason_phrase(response, const_cast<char *>(reason.c_str()));
+    osip_message_set_reason_phrase(response, osip_strdup(reason.c_str()));
 
     const std::string from_uri = transaction.from.empty() ? _from_uri : transaction.from;
     osip_message_set_from(response, from_uri.c_str());
@@ -528,7 +552,7 @@ int SipCore::do_send_invite(const std::string &to_uri,
         return -1;
     }
 
-    osip_message_set_method(invite, const_cast<char *>("INVITE"));
+    osip_message_set_method(invite, osip_strdup("INVITE"));
 
     osip_uri_t *request_uri = make_uri(to_uri);
     if (!request_uri) {
@@ -626,7 +650,7 @@ bool SipCore::do_send_ack(int tid) {
         return false;
     }
 
-    osip_message_set_method(ack, const_cast<char *>("ACK"));
+    osip_message_set_method(ack, osip_strdup("ACK"));
 
     osip_uri_t *request_uri = make_uri(dialog.remote_target.empty() ? proxy_uri
                                                                     : dialog.remote_target);
@@ -690,7 +714,7 @@ bool SipCore::do_send_subscribe(const std::string &to_uri,
         return false;
     }
 
-    osip_message_set_method(subscribe, const_cast<char *>("SUBSCRIBE"));
+    osip_message_set_method(subscribe, osip_strdup("SUBSCRIBE"));
 
     osip_uri_t *request_uri = make_uri(to_uri);
     if (!request_uri) {
@@ -777,7 +801,7 @@ bool SipCore::do_send_bye(const std::string &call_id) {
         return false;
     }
 
-    osip_message_set_method(bye, const_cast<char *>("BYE"));
+    osip_message_set_method(bye, osip_strdup("BYE"));
 
     osip_uri_t *request_uri = make_uri(dialog.remote_target.empty() ? proxy_uri
                                                                     : dialog.remote_target);

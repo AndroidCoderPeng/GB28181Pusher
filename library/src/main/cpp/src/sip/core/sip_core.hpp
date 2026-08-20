@@ -11,6 +11,8 @@
 #include <mutex>
 #include <string>
 
+#include <osip2/osip.h>
+
 #include "src/global_definition.hpp"
 #include "src/sip/core/authenticator.hpp"
 #include "src/sip/core/event_scheduler.hpp"
@@ -171,6 +173,8 @@ private:
     static constexpr int INVITE_TIMEOUT_MS = 32000;
     static constexpr int BYE_TIMEOUT_MS = 5000;
     static constexpr int SUBSCRIBE_TIMEOUT_MS = 5000;
+
+    osip_t *_osip_ptr = nullptr;
 
     Transport _transport;
     TransactionManager _tx_mgr{&_transport};
