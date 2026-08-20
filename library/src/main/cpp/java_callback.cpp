@@ -95,7 +95,7 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_event) {
-        Logger::tag(TAG).e("Callback not initialized");
+        Logger::tag(TAG).e_fmt("Java 回调未初始化，code=%d", code);
         return;
     }
 
@@ -106,7 +106,7 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
     if (status == JNI_EDETACHED) {
         status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
         if (status != JNI_OK) {
-            Logger::tag(TAG).e_fmt("Failed to attach thread: %d", status);
+            Logger::tag(TAG).e_fmt("AttachCurrentThread 失败，status=%d code=%d", status, code);
             return;
         }
         need_detach = true;
@@ -116,13 +116,24 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
     }
 
     jstring j_msg = env->NewStringUTF(msg.c_str());
-    if (j_msg) {
-        env->CallVoidMethod(_callback_obj, _method_event, code, j_msg);
-        env->DeleteLocalRef(j_msg);
+    if (!j_msg) {
+        Logger::tag(TAG).e_fmt("NewStringUTF 失败，code=%d", code);
+        if (need_detach) {
+            _jvm_ptr->DetachCurrentThread();
+        }
+        return;
     }
 
+    Logger::tag(TAG).d_fmt("调用 Java onEventReceived，code=%d message=%s", code, msg.c_str());
+    env->CallVoidMethod(_callback_obj, _method_event, code, j_msg);
+    env->DeleteLocalRef(j_msg);
+
     if (env->ExceptionCheck()) {
+        Logger::tag(TAG).e_fmt("Java onEventReceived 抛出异常，code=%d", code);
+        env->ExceptionDescribe();
         env->ExceptionClear();
+    } else {
+        Logger::tag(TAG).d_fmt("Java onEventReceived 执行完成，code=%d", code);
     }
 
     if (need_detach) {

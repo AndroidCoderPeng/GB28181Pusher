@@ -518,6 +518,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
     private val sipEventCallback = object : SipEventCallback {
         override fun onEventReceived(code: Int, content: String?) {
+            Log.d(kTag, "收到 SIP 回调 code=$code content=$content")
+
             lifecycleScope.launch(Dispatchers.Main) {
                 "响应码：$code，$content".show(context)
 
@@ -537,6 +539,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         isRegistered = false
 //                        autoReconnectEnabled = false   // 用户主动注销，关闭自动重连
 //                        reconnectPending = false       // 清除重连标记
+
                         // 停止推流相关资源
                         if (isPushing) {
                             isPushing = false

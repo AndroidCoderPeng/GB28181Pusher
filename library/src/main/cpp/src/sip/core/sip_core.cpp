@@ -202,7 +202,7 @@ void SipCore::on_raw_message(const std::string &raw) {
      * REGISTER 收到 200 OK 后，5 秒后仍触发 408；
      * MESSAGE、BYE、SUBSCRIBE 也存在同样问题。
      */
-    if (event.type == SipEventType::RESPONSE_CHALLENGE && event.tid > 0) {
+    if (event.direction == SipEventDirection::RESPONSE && event.tid > 0) {
         _tx_mgr.update_from_response(event.tid, message);
         cancel_transaction_timeout(event.tid);
     }
@@ -218,6 +218,8 @@ void SipCore::on_raw_message(const std::string &raw) {
             if (!sent) {
                 Logger::tag(LOG_TAG).e("REGISTER Digest 请求发送失败");
             }
+        } else {
+            Logger::tag(LOG_TAG).e("REGISTER Digest challenge 解析失败");
         }
     }
 
