@@ -65,7 +65,7 @@ private:
      * @param rtp_packet RTP 包
      * @param rtp_len RTP 包长度
      */
-    void send_packet(const uint8_t *rtp_packet, size_t rtp_len);
+    bool send_packet(const uint8_t *rtp_packet, size_t rtp_len);
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_STREAM_RTP_SENDER_HPP_

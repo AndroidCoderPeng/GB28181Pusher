@@ -14,6 +14,8 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <cerrno>
+#include <poll.h>
 
 #include "src/logger.hpp"
 
@@ -30,7 +32,7 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     };
 
     // 如果已有socket，先关闭
-    if (_rtp_socket > 0) {
+    if (_rtp_socket >= 0) {
         cleanup_socket();
     }
 
@@ -117,7 +119,7 @@ bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     };
 
     // 如果已有socket，先关闭
-    if (_rtp_socket > 0) {
+    if (_rtp_socket >= 0) {
         cleanup_socket();
     }
 
@@ -194,7 +196,7 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
 }
 
 RtpSender::~RtpSender() {
-    if (_rtp_socket > 0) {
+    if (_rtp_socket >= 0) {
         close(_rtp_socket);
         _rtp_socket = -1;
     }
@@ -225,11 +227,16 @@ void RtpSender::send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end
     // 填充负载
     memcpy(_rtp_buffer + 12, pkt, pkt_len);
 
-    send_packet(_rtp_buffer, 12 + pkt_len);
-    _seq++;
+    if (send_packet(_rtp_buffer, 12 + pkt_len)) {
+        ++_seq;
+    }
 }
 
-void RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
+bool RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
+    if (_rtp_socket < 0) {
+        return false;
+    }
+
     if (_is_tcp) {
         uint8_t header[4] = {
                 0x24,           // '$'
@@ -238,64 +245,88 @@ void RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
                 static_cast<uint8_t>(rtp_len & 0xFF)
         };
 
-        // 发送 header - 确保完整发送
-        size_t total_sent = 0;
-        while (total_sent < 4) {
-            ssize_t sent = send(_rtp_socket, header + total_sent, 4 - total_sent, MSG_NOSIGNAL);
-            if (sent < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    continue; // 非阻塞模式下的正常情况，继续尝试
+        auto send_all = [this](const uint8_t *data, size_t length) -> bool {
+            size_t total_sent = 0;
+            while (total_sent < length) {
+                ssize_t sent = send(_rtp_socket,
+                                    data + total_sent,
+                                    length - total_sent,
+                                    MSG_NOSIGNAL);
+                if (sent > 0) {
+                    total_sent += static_cast<size_t>(sent);
+                    continue;
                 }
-                Logger::tag(LOG_TAG).e_fmt("TCP 发送 RTP 头部失败: %d", errno);
-                return;
+
+                if (sent == 0) {
+                    errno = ECONNRESET;
+                    return false;
+                }
+
+                if (errno == EINTR) {
+                    continue;
+                }
+
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    pollfd poll_fd{ };
+                    poll_fd.fd = _rtp_socket;
+                    poll_fd.events = POLLOUT;
+
+                    int poll_result = poll(&poll_fd, 1, 1000);
+                    if (poll_result > 0
+                            && (poll_fd.revents & POLLOUT)
+                            && !(poll_fd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                        continue;
+                    }
+
+                    errno = (poll_result == 0) ? ETIMEDOUT : EPIPE;
+                    return false;
+                }
+                return false;
             }
-            total_sent += sent;
+            return true;
+        };
+
+        if (!send_all(header, sizeof(header))) {
+            Logger::tag(LOG_TAG).e_fmt("TCP 发送 RTP 头部失败: %d (%s)", errno, strerror(errno));
+
+            close(_rtp_socket);
+            _rtp_socket = -1;
+            _is_tcp = false;
+            return false;
         }
 
-        // 发送 RTP 数据 - 确保完整发送
-        total_sent = 0;
-        while (total_sent < rtp_len) {
-            ssize_t sent = send(_rtp_socket,
-                                rtp_packet + total_sent,
-                                rtp_len - total_sent,
-                                MSG_NOSIGNAL);
-            if (sent < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    continue; // 非阻塞模式下的正常情况，继续尝试
-                }
-                Logger::tag(LOG_TAG).e_fmt("TCP 发送 RTP 数据失败，已发送 %zu/%zu 字节，错误: %d",
-                                           total_sent,
-                                           rtp_len,
-                                           errno);
-                return;
-            }
-            total_sent += sent;
+        if (!send_all(rtp_packet, rtp_len)) {
+            Logger::tag(LOG_TAG).e_fmt("TCP 发送 RTP 数据失败: %d (%s)", errno, strerror(errno));
+
+            close(_rtp_socket);
+            _rtp_socket = -1;
+            _is_tcp = false;
+            return false;
         }
 
-        if (total_sent != rtp_len) {
-            Logger::tag(LOG_TAG).e_fmt("TCP 数据发送不完整，期望 %zu 字节，实际发送 %zu 字节",
-                                       rtp_len,
-                                       total_sent);
-        }
-    } else {
-        ssize_t sent = sendto(_rtp_socket,
-                              rtp_packet,
-                              rtp_len,
-                              MSG_NOSIGNAL,
-                              (struct sockaddr *) &_remote_addr,
-                              sizeof(_remote_addr));
-        if (sent < 0) {
-            Logger::tag(LOG_TAG).e_fmt("UDP 发送 RTP 数据失败，错误: %d (%s)",
-                                       errno,
-                                       strerror(errno));
-        } else if (static_cast<size_t>(sent) != rtp_len) {
-            Logger::tag(LOG_TAG).e_fmt("UDP 发送字节数不匹配，期望 %zu，实际 %zd", rtp_len, sent);
-        }
+        return true;
     }
+    ssize_t sent = sendto(_rtp_socket,
+                          rtp_packet,
+                          rtp_len,
+                          MSG_NOSIGNAL,
+                          reinterpret_cast<struct sockaddr *>(&_remote_addr),
+                          sizeof(_remote_addr));
+    if (sent < 0) {
+        Logger::tag(LOG_TAG).e_fmt("UDP 发送 RTP 数据失败: %d (%s)", errno, strerror(errno));
+        return false;
+    }
+
+    if (static_cast<size_t>(sent) != rtp_len) {
+        Logger::tag(LOG_TAG).e_fmt("UDP 发送字节数不匹配，期望 %zu，实际 %zd", rtp_len, sent);
+        return false;
+    }
+
+    return true;
 }
 
 void RtpSender::stop() {
-    if (_rtp_socket > 0) {
+    if (_rtp_socket >= 0) {
         close(_rtp_socket);
         _rtp_socket = -1;
     }
