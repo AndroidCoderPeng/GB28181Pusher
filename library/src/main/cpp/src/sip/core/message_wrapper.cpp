@@ -191,10 +191,11 @@ osip_via_t *osip_build_via(const std::string &branch,
         return nullptr;
     }
 
-    osip_via_set_version(via, const_cast<char *>("SIP/2.0"));
-    osip_via_set_protocol(via, const_cast<char *>(protocol.c_str()));
-    osip_via_set_host(via, const_cast<char *>(host.c_str()));
-    if (osip_via_set_branch(via, const_cast<char *>(branch.c_str())) != 0) {
+    osip_via_set_version(via, osip_strdup("2.0"));
+    osip_via_set_protocol(via, osip_strdup(protocol.c_str()));
+    osip_via_set_host(via, osip_strdup(host.c_str()));
+    osip_via_param_add(via, osip_strdup("rport"), nullptr);
+    if (osip_via_set_branch(via, osip_strdup(branch.c_str())) != 0) {
         osip_via_free(via);
         return nullptr;
     }

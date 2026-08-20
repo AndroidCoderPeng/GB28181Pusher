@@ -18,7 +18,7 @@ public:
 
     ~AudioReceiver();
 
-    using AudioDataCallback = std::function<void(uint8_t *buffer, size_t len)>;
+    using AudioDataCallback = std::function<void(uint8_t *buffer, size_t length)>;
 
     int initialize();
 
