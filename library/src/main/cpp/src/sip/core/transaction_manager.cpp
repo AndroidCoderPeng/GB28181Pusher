@@ -8,8 +8,8 @@
 #include <cstdio>
 #include <random>
 
-#include "message_wrapper.hpp"
 #include "src/logger.hpp"
+#include "message_wrapper.hpp"
 #include "transport.hpp"
 
 #define LOG_TAG "JNI-TransactionManager"

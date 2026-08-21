@@ -13,11 +13,11 @@
 
 #include <osip2/osip.h>
 
-#include "src/global_definition.hpp"
 #include "src/sip/core/authenticator.hpp"
 #include "src/sip/core/event_scheduler.hpp"
 #include "src/sip/core/transaction_manager.hpp"
 #include "src/sip/core/transport.hpp"
+#include "src/global_definition.hpp"
 
 enum class SipEventType {
     REGISTER_RESPONSE,

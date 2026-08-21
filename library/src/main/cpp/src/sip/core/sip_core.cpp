@@ -8,8 +8,8 @@
 
 #include <osipparser2/osip_parser.h>
 
-#include "src/logger.hpp"
 #include "src/sip/core/message_wrapper.hpp"
+#include "src/logger.hpp"
 
 #define LOG_TAG "JNI-SipCore"
 
