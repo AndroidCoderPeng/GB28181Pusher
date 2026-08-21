@@ -5,18 +5,18 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
 
+#include <cstdint>
 #include <map>
+#include <random>
 #include <regex>
 #include <string>
-#include <cstdint>
-#include <random>
 #include <vector>
 
 #include "src/global_definition.hpp"
 
 class SdpParser {
 public:
-    explicit SdpParser();
+    SdpParser() = default;
 
     static SdpParser *get() {
         static SdpParser instance;

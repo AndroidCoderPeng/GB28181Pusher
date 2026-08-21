@@ -12,7 +12,7 @@
 
 class H264Splitter {
 public:
-    explicit H264Splitter();
+    H264Splitter() = default;
 
     static H264Splitter *get() {
         static H264Splitter instance;

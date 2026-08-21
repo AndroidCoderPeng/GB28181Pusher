@@ -8,8 +8,6 @@
 
 #define TAG "JNI-JavaCallback"
 
-JavaCallback::JavaCallback() = default;
-
 JavaCallback::~JavaCallback() {
     // 注意：release 应该在 JNIEnv 可用的上下文中显式调用
     Logger::tag(TAG).i("JNI 回调释放");

@@ -8,9 +8,9 @@
 #include <string>
 
 #include "src/video/h264_splitter.hpp"
+#include "src/logger.hpp"
 #include "header_builder.hpp"
 #include "rtp_sender.hpp"
-#include "src/logger.hpp"
 
 #define LOG_TAG "JNI-PsMuxer"
 
@@ -118,8 +118,6 @@ static void build_pes_packet(uint8_t stream_id, const uint8_t *payload, const si
         }
     }
 }
-
-PsMuxer::PsMuxer() = default;
 
 /**
  * 视频帧：H.264

@@ -12,10 +12,6 @@
 
 class HeartbeatManager {
 public:
-    /**
-     * @param logger 日志记录器
-     * @param interval 心跳间隔（秒）
-     */
     explicit HeartbeatManager(int interval = 60);
 
     ~HeartbeatManager();

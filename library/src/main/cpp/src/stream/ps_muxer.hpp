@@ -16,7 +16,7 @@
  * */
 class PsMuxer {
 public:
-    explicit PsMuxer();
+    PsMuxer() = default;
 
     static PsMuxer *get() {
         static PsMuxer instance;

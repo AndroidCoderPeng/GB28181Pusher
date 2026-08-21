@@ -14,7 +14,7 @@
 
 class AudioReceiver {
 public:
-    explicit AudioReceiver();
+    AudioReceiver() = default;
 
     ~AudioReceiver();
 

@@ -4,24 +4,22 @@
 
 #include "rtp_sender.hpp"
 
+#include <arpa/inet.h>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <iomanip>
+#include <netinet/in.h>
+#include <poll.h>
 #include <random>
+#include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <cerrno>
-#include <poll.h>
 
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-RtpSender"
-
-RtpSender::RtpSender() = default;
 
 bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     auto cleanup_socket = [&]() {

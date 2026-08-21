@@ -10,8 +10,6 @@
 
 #define LOG_TAG "JNI-SdpParser"
 
-SdpParser::SdpParser() = default;
-
 /**
  * SSRC = 设备类型代码(2位) + 厂商代码(2位) + 设备序列号(6位)
  * */

@@ -12,8 +12,6 @@
 
 #define LOG_TAG "JNI-XmlBuilder"
 
-XmlBuilder::XmlBuilder() = default;
-
 /**
  * 添加通用 XML 声明: <?xml version="1.0" encoding="GB2312"?>
  * @param doc pugi::xml_document

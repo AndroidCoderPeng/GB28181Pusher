@@ -5,11 +5,11 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_LOGGER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_LOGGER_HPP_
 
+#include <android/log.h>
 #include <cstdarg>
 #include <sstream>
 #include <string>
 #include <vector>
-#include <android/log.h>
 
 enum class LogLevel {
     DEBUG = ANDROID_LOG_DEBUG,

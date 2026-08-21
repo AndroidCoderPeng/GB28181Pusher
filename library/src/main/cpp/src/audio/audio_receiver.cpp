@@ -4,25 +4,21 @@
 
 #include "audio_receiver.hpp"
 
+#include <arpa/inet.h>
 #include <chrono>
 #include <cstring>
 #include <fcntl.h>
-#include <thread>
-#include <unistd.h>
-#include <utility>
-#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <thread>
+#include <unistd.h>
+#include <utility>
 
 #include "src/global_definition.hpp"
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-AudioReceiver"
-
-AudioReceiver::AudioReceiver() {
-    Logger::tag(LOG_TAG).i("AudioReceiver created");
-}
 
 AudioReceiver::~AudioReceiver() {
     stop();

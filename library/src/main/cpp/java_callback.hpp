@@ -11,7 +11,7 @@
 
 class JavaCallback {
 public:
-    explicit JavaCallback();
+    JavaCallback() = default;
 
     ~JavaCallback();
 

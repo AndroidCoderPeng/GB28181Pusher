@@ -12,7 +12,7 @@
 
 class RtpSender {
 public:
-    explicit RtpSender();
+    RtpSender() = default;
 
     static RtpSender *get() {
         static RtpSender instance;

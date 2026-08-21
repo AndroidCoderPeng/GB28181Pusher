@@ -12,7 +12,7 @@
 
 class ResponseSender {
 public:
-    explicit ResponseSender();
+    ResponseSender() = default;
 
     static ResponseSender *get() {
         static ResponseSender instance;

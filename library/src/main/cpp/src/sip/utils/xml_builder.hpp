@@ -9,7 +9,7 @@
 
 class XmlBuilder {
 public:
-    explicit XmlBuilder();
+    XmlBuilder() = default;
 
     static XmlBuilder *get() {
         static XmlBuilder instance;
