@@ -124,7 +124,7 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
         return;
     }
 
-    Logger::tag(TAG).d_fmt("调用 Java onEventReceived，code=%d message=%s", code, msg.c_str());
+    Logger::tag(TAG).i("调用 Java onEventReceived");
     env->CallVoidMethod(_callback_obj, _method_event, code, j_msg);
     env->DeleteLocalRef(j_msg);
 
@@ -132,8 +132,6 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
         Logger::tag(TAG).e_fmt("Java onEventReceived 抛出异常，code=%d", code);
         env->ExceptionDescribe();
         env->ExceptionClear();
-    } else {
-        Logger::tag(TAG).d_fmt("Java onEventReceived 执行完成，code=%d", code);
     }
 
     if (need_detach) {

@@ -354,10 +354,8 @@ bool TransactionManager::send_request(osip_message_t *message, int tid) {
     std::string raw(buffer, length);
     osip_free(buffer)
 
-    Logger::tag(LOG_TAG).d_box()
-            .add_fmt("发送 SIP 请求 tid=%d", tid)
-            .add_block(raw)
-            .print();
+    Logger::tag(LOG_TAG).d_fmt("发送 SIP 请求 tid=%d", tid);
+    Logger::tag(LOG_TAG).d_box().add_block(raw).print();
 
     const bool sent = _transport_ptr->send(raw);
     if (!sent) {

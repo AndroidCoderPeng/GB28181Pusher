@@ -25,15 +25,10 @@ static void add_xml_declaration(pugi::xml_document &doc) {
 }
 
 std::string XmlBuilder::build_device_info(const std::string &sn,
-                                        const std::string &device_code,
-                                        const std::string &device_name,
-                                        const std::string &serial_number) {
-    Logger::tag(LOG_TAG).d_box()
-            .add("构建设备信息 XML")
-            .add("CmdType: DeviceInfo")
-            .add_fmt("SN: %s", sn.c_str())
-            .add_fmt("DeviceID: %s", device_code.c_str())
-            .print();
+                                          const std::string &device_code,
+                                          const std::string &device_name,
+                                          const std::string &serial_number) {
+    Logger::tag(LOG_TAG).i("构建设备信息 XML");
 
     pugi::xml_document xml;
 
@@ -62,16 +57,11 @@ std::string XmlBuilder::build_device_info(const std::string &sn,
 }
 
 std::string XmlBuilder::build_catalog(const std::string &sn,
-                                     const std::string &device_code,
-                                     const std::string &server_domain,
-                                     double longitude,
-                                     double latitude) {
-    Logger::tag(LOG_TAG).d_box()
-            .add("构建设备目录 XML")
-            .add("CmdType: Catalog")
-            .add_fmt("SN: %s", sn.c_str())
-            .add_fmt("DeviceID: %s", device_code.c_str())
-            .print();
+                                      const std::string &device_code,
+                                      const std::string &server_domain,
+                                      double longitude,
+                                      double latitude) {
+    Logger::tag(LOG_TAG).i("构建设备目录 XML");
 
     pugi::xml_document xml;
 
@@ -129,12 +119,7 @@ std::string XmlBuilder::build_catalog(const std::string &sn,
 }
 
 std::string XmlBuilder::build_heartbeat(const std::string &sn, const std::string &device_code) {
-    Logger::tag(LOG_TAG).d_box()
-            .add("构建心跳 XML")
-            .add("CmdType: Keepalive")
-            .add_fmt("SN: %s", sn.c_str())
-            .add_fmt("DeviceID: %s", device_code.c_str())
-            .print();
+    Logger::tag(LOG_TAG).i("构建心跳 XML");
 
     pugi::xml_document xml;
 

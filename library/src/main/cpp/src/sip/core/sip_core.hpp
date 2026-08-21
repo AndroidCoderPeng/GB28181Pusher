@@ -118,13 +118,17 @@ public:
 
     /**
      * 发送 REGISTER。
+     *
+     * @return 成功时返回 REGISTER 事务 tid，失败返回 -1。
      */
-    bool register_device();
+    int register_device();
 
     /**
      * 发送注销 REGISTER。
+     *
+     * @return 成功时返回 REGISTER 事务 tid，失败返回 -1。
      */
-    bool unregister();
+    int unregister();
 
     /**
      * 发送 MESSAGE。
@@ -215,7 +219,7 @@ private:
 
     void dispatch_transport_event(SipEventType type);
 
-    bool do_send_register(int expires = REGISTER_EXPIRED_TIME);
+    int do_send_register(int expires = REGISTER_EXPIRED_TIME);
 
     bool do_send_response(int tid,
                           int code,

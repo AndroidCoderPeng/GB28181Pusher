@@ -319,7 +319,8 @@ void Transport::split_and_dispatch() {
         const std::string message = _recv_buffer.substr(0, message_size);
         _recv_buffer.erase(0, message_size);
 
-        Logger::tag(LOG_TAG).d_box().add("收到完整 SIP 报文").add_block(message).print();
+        Logger::tag(LOG_TAG).i("收到完整 SIP 报文");
+        Logger::tag(LOG_TAG).d_box().add_block(message).print();
 
         RecvCallback callback = get_recv_callback();
         if (callback) {

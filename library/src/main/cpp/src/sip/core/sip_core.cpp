@@ -214,8 +214,9 @@ void SipCore::on_raw_message(const std::string &raw) {
     if (event.type == SipEventType::RESPONSE_CHALLENGE && event.method == "REGISTER") {
         if (_authenticator.parse_challenge(message)) {
             Logger::tag(LOG_TAG).i("REGISTER Digest challenge 已解析");
-            const bool sent = do_send_register();
-            if (!sent) {
+
+            const int tid = do_send_register();
+            if (tid < 0) {
                 Logger::tag(LOG_TAG).e("REGISTER Digest 请求发送失败");
             }
         } else {
@@ -300,18 +301,18 @@ SipEvent SipCore::build_event(osip_message_t *message, const std::string &raw) {
     return event;
 }
 
-bool SipCore::register_device() {
+int SipCore::register_device() {
     return do_send_register();
 }
 
-bool SipCore::unregister() {
+int SipCore::unregister() {
     return do_send_register(0);
 }
 
-bool SipCore::do_send_register(int expires) {
+int SipCore::do_send_register(int expires) {
     if (!is_connected()) {
         Logger::tag(LOG_TAG).e("未连接，无法发送 REGISTER");
-        return false;
+        return -1;
     }
 
     std::string from_uri;
@@ -329,7 +330,7 @@ bool SipCore::do_send_register(int expires) {
 
     osip_message_t *register_message = nullptr;
     if (osip_message_init(&register_message) != 0 || !register_message) {
-        return false;
+        return -1;
     }
 
     osip_message_set_method(register_message, osip_strdup("REGISTER"));
@@ -337,7 +338,7 @@ bool SipCore::do_send_register(int expires) {
     osip_uri_t *request_uri = make_uri(proxy_uri);
     if (!request_uri) {
         osip_message_free(register_message);
-        return false;
+        return -1;
     }
     osip_message_set_uri(register_message, request_uri);
 
@@ -349,7 +350,7 @@ bool SipCore::do_send_register(int expires) {
     if (!_tx_mgr.find(tid, transaction)) {
         osip_message_free(register_message);
         _tx_mgr.terminate(tid);
-        return false;
+        return -1;
     }
 
     osip_message_set_call_id(register_message, transaction.call_id.c_str());
@@ -360,7 +361,7 @@ bool SipCore::do_send_register(int expires) {
     if (!via_string) {
         osip_message_free(register_message);
         _tx_mgr.terminate(tid);
-        return false;
+        return -1;
     }
     osip_message_set_via(register_message, via_string);
     osip_free(via_string)
@@ -381,12 +382,12 @@ bool SipCore::do_send_register(int expires) {
     osip_message_free(register_message);
     if (!sent) {
         _tx_mgr.terminate(tid);
-        return false;
+        return -1;
     }
 
     _register_tid.store(tid);
     schedule_transaction_timeout(tid, REGISTER_TIMEOUT_MS);
-    return sent;
+    return tid;
 }
 
 bool SipCore::send_message(const std::string &body, const std::string &content_type) {

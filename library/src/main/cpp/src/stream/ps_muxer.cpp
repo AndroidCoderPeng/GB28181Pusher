@@ -187,8 +187,6 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
 
     // 如果是关键帧（包含IDR）
     if (!idr_frames.empty()) {
-        Logger::tag(LOG_TAG).d_fmt("处理IDR帧，共 %zu 个", idr_frames.size());
-
         std::vector<uint8_t> pes_payload;
 
         // 优先使用当前帧的SPS/PPS，否则使用缓存
