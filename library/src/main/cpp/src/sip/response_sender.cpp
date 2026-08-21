@@ -2,15 +2,13 @@
 // Created by Administrator on 2026/3/9.
 //
 
-#include "response_sender.hpp"
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/xml_builder.hpp"
 #include "src/logger.hpp"
+#include "response_sender.hpp"
 
 #define LOG_TAG "JNI-ResponseSender"
-
-ResponseSender::ResponseSender() = default;
 
 bool ResponseSender::send_event_response(SipContext *context, const std::string &response) const {
     if (response.empty()) {

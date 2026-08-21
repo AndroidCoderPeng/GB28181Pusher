@@ -5,25 +5,26 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_
 
-#include <thread>
 #include <mutex>
+#include <thread>
 
-#include "eXosip2/eX_setup.h"
+#include <eXosip2/eX_setup.h>
+
+#include "src/sip/utils/sdp_parser.hpp"
+#include "src/global_definition.hpp"
 #include "event_dispatcher.hpp"
 #include "heartbeat_manager.hpp"
 #include "java_callback.hpp"
 #include "register_manager.hpp"
-#include "src/sip/utils/sdp_parser.hpp"
 #include "sip_context.hpp"
 #include "stream_manager.hpp"
-#include "src/global_definition.hpp"
 
 class SipManager : public EventObserver, public MediaObserver, public StreamObserver {
 public:
     /**
      * 初始化 eXosip 栈
      */
-    explicit SipManager(JNIEnv *env, jobject callback, jobject parameter);
+    SipManager(JNIEnv *env, jobject callback, jobject parameter);
 
     void login() const;
 

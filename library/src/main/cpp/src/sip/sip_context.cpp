@@ -5,11 +5,10 @@
 #include "sip_context.hpp"
 
 #include <netinet/in.h>
+
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-SipContext"
-
-SipContext::SipContext() = default;
 
 SipContext::~SipContext() {
     destroy();

@@ -7,13 +7,13 @@
 
 #include <mutex>
 
+#include "src/sip/observer/stream_observer.hpp"
 #include "src/audio/audio_receiver.hpp"
 #include "sip_context.hpp"
-#include "src/sip/observer/stream_observer.hpp"
 
 class StreamManager {
 public:
-    explicit StreamManager(SipContext *context, StreamObserver *observer);
+    StreamManager(SipContext *context, StreamObserver *observer);
 
     ~StreamManager();
 

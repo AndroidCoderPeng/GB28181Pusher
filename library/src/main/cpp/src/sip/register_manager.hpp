@@ -8,8 +8,8 @@
 #include <functional>
 #include <mutex>
 
-#include "sip_context.hpp"
 #include "src/global_definition.hpp"
+#include "sip_context.hpp"
 
 class RegisterManager {
 public:

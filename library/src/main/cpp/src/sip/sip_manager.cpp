@@ -7,10 +7,10 @@
 #include <arpa/inet.h>
 
 #include "src/sip/utils/state_code.hpp"
-#include "response_sender.hpp"
-#include "src/logger.hpp"
 #include "src/stream/rtp_sender.hpp"
 #include "eXosip2/eX_register.h"
+#include "src/logger.hpp"
+#include "response_sender.hpp"
 
 #define LOG_TAG "JNI-SipManager"
 
