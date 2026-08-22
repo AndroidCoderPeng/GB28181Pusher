@@ -5,6 +5,8 @@
 #ifndef GB28181PUSHER_JNI_CALLBACK_HPP
 #define GB28181PUSHER_JNI_CALLBACK_HPP
 
+#include <cstddef>
+#include <cstdint>
 #include <jni.h>
 #include <mutex>
 #include <string>
@@ -35,6 +37,9 @@ private:
     jmethodID _method_pcm = nullptr;
     jmethodID _method_g711 = nullptr;
     std::mutex _callback_mutex;
+
+    // 清理 JNI 引用与状态（调用前必须已持有 _callback_mutex；env 必须有效）
+    void clear_locked(JNIEnv *env);
 };
 
 #endif //GB28181PUSHER_JNI_CALLBACK_HPP

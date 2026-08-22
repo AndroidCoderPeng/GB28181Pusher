@@ -4,6 +4,8 @@
 
 #include "java_callback.hpp"
 
+#include <climits>
+
 #include "src/logger.hpp"
 
 #define TAG "JNI-JavaCallback"
@@ -21,9 +23,12 @@ bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
         return false;
     }
 
+    clear_locked(env);
+
     // 获取 JavaVM
     if (env->GetJavaVM(&_jvm_ptr) != JNI_OK) {
         Logger::tag(TAG).e("获取 JavaVM 失败");
+        _jvm_ptr = nullptr;
         return false;
     }
 
@@ -40,8 +45,7 @@ bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
     if (!cls) {
         Logger::tag(TAG).e("获取回调类失败");
         env->DeleteGlobalRef(_callback_obj);
-        _callback_obj = nullptr;
-        _jvm_ptr = nullptr;
+        clear_locked(env);
         return false;
     }
 
@@ -51,11 +55,17 @@ bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
 
     env->DeleteLocalRef(cls);
 
+    // GetMethodID 失败会抛出 NoSuchMethodError，必须清除
+    if (env->ExceptionCheck()) {
+        Logger::tag(TAG).e("获取回调方法ID时 JNI 抛出异常");
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+
     if (!_method_event || !_method_pcm || !_method_g711) {
         Logger::tag(TAG).e("获取回调方法ID失败");
         env->DeleteGlobalRef(_callback_obj);
-        _callback_obj = nullptr;
-        _jvm_ptr = nullptr;
+        clear_locked(env);
         return false;
     }
 
@@ -66,19 +76,51 @@ bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
 void JavaCallback::release(JNIEnv *env) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
-    if (_callback_obj) {
-        if (env) {
-            env->DeleteGlobalRef(_callback_obj);
-        } else if (_jvm_ptr) {
-            JNIEnv *attached_env = nullptr;
-            int status = _jvm_ptr->GetEnv((void **) &attached_env, JNI_VERSION_1_6);
-            if (status == JNI_OK && attached_env) {
-                attached_env->DeleteGlobalRef(_callback_obj);
-            }
+    if (!_callback_obj) {
+        _jvm_ptr = nullptr;
+        _method_event = nullptr;
+        _method_pcm = nullptr;
+        _method_g711 = nullptr;
+        return;
+    }
+
+    if (env) {
+        env->DeleteGlobalRef(_callback_obj);
+        _callback_obj = nullptr;
+    } else if (_jvm_ptr) {
+        // 当前线程未附加到 JVM 时，临时附加后删除，避免全局引用泄漏
+        JNIEnv *attached_env = nullptr;
+        int status = _jvm_ptr->GetEnv((void **) &attached_env, JNI_VERSION_1_6);
+        bool need_detach = false;
+        if (status == JNI_EDETACHED) {
+            status = _jvm_ptr->AttachCurrentThread(&attached_env, nullptr);
+            need_detach = (status == JNI_OK);
         }
+        if (status == JNI_OK && attached_env) {
+            attached_env->DeleteGlobalRef(_callback_obj);
+        } else {
+            Logger::tag(TAG).e_fmt("获取 JNIEnv 失败，全局引用未删除，status=%d", status);
+        }
+        if (need_detach) {
+            _jvm_ptr->DetachCurrentThread();
+        }
+        _callback_obj = nullptr;
+    } else {
+        // 无 JVM 指针，无法删除（正常流程不会走到这里）
         _callback_obj = nullptr;
     }
 
+    _jvm_ptr = nullptr;
+    _method_event = nullptr;
+    _method_pcm = nullptr;
+    _method_g711 = nullptr;
+}
+
+void JavaCallback::clear_locked(JNIEnv *env) {
+    if (_callback_obj && env) {
+        env->DeleteGlobalRef(_callback_obj);
+    }
+    _callback_obj = nullptr;
     _jvm_ptr = nullptr;
     _method_event = nullptr;
     _method_pcm = nullptr;
@@ -115,6 +157,9 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
 
     jstring j_msg = env->NewStringUTF(msg.c_str());
     if (!j_msg) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
         Logger::tag(TAG).e_fmt("NewStringUTF 失败，code=%d", code);
         if (need_detach) {
             _jvm_ptr->DetachCurrentThread();
@@ -124,13 +169,14 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
 
     Logger::tag(TAG).i("调用 Java onEventReceived");
     env->CallVoidMethod(_callback_obj, _method_event, code, j_msg);
-    env->DeleteLocalRef(j_msg);
 
     if (env->ExceptionCheck()) {
         Logger::tag(TAG).e_fmt("Java onEventReceived 抛出异常，code=%d", code);
         env->ExceptionDescribe();
         env->ExceptionClear();
     }
+
+    env->DeleteLocalRef(j_msg);
 
     if (need_detach) {
         _jvm_ptr->DetachCurrentThread();
@@ -141,7 +187,13 @@ void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_pcm || !pcm || samples == 0) {
-        Logger::tag(TAG).e("Callback not initialized");
+        Logger::tag(TAG).e("PCM 回调未初始化或参数无效");
+        return;
+    }
+
+    // jsize 为 32 位有符号，超出会导致数组创建失败
+    if (samples > static_cast<size_t>(INT_MAX)) {
+        Logger::tag(TAG).e_fmt("PCM 采样数溢出: %zu", samples);
         return;
     }
 
@@ -163,18 +215,30 @@ void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
 
     auto length = static_cast<jsize>(samples);
     jshortArray j_audio_buffer = env->NewShortArray(length);
-    if (j_audio_buffer) {
-        env->SetShortArrayRegion(j_audio_buffer,
-                                 0,
-                                 length,
-                                 reinterpret_cast<const jshort *>(pcm));
-        env->CallVoidMethod(_callback_obj, _method_pcm, j_audio_buffer);
-        env->DeleteLocalRef(j_audio_buffer);
+    if (!j_audio_buffer) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        Logger::tag(TAG).e("NewShortArray 失败");
+        if (need_detach) {
+            _jvm_ptr->DetachCurrentThread();
+        }
+        return;
     }
 
+    env->SetShortArrayRegion(j_audio_buffer,
+                             0,
+                             length,
+                             reinterpret_cast<const jshort *>(pcm));
+    env->CallVoidMethod(_callback_obj, _method_pcm, j_audio_buffer);
+
     if (env->ExceptionCheck()) {
+        Logger::tag(TAG).e("Java onAudioReceived 抛出异常");
+        env->ExceptionDescribe();
         env->ExceptionClear();
     }
+
+    env->DeleteLocalRef(j_audio_buffer);
 
     if (need_detach) {
         _jvm_ptr->DetachCurrentThread();
@@ -186,6 +250,11 @@ void JavaCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
 
     if (!_callback_obj || !_jvm_ptr || !_method_g711 || !g711 || len == 0) {
         Logger::tag(TAG).e("Callback not initialized");
+        return;
+    }
+
+    if (len > static_cast<size_t>(INT_MAX)) {
+        Logger::tag(TAG).e_fmt("G711 数据长度溢出: %zu", len);
         return;
     }
 
@@ -205,20 +274,30 @@ void JavaCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
         return;
     }
 
-    long length = static_cast<long>(len);
+    auto length = static_cast<jsize>(len);
     jbyteArray j_g711_buffer = env->NewByteArray(length);
-    if (j_g711_buffer) {
-        env->SetByteArrayRegion(j_g711_buffer,
-                                0,
-                                length,
-                                reinterpret_cast<const jbyte *>(g711));
-        env->CallVoidMethod(_callback_obj, _method_g711, j_g711_buffer, type);
-        env->DeleteLocalRef(j_g711_buffer);
+    if (!j_g711_buffer) {
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        Logger::tag(TAG).e("NewByteArray 失败");
+        if (need_detach) {
+            _jvm_ptr->DetachCurrentThread();
+        }
+        return;
     }
+
+    env->SetByteArrayRegion(j_g711_buffer,
+                            0,
+                            length,
+                            reinterpret_cast<const jbyte *>(g711));
+    env->CallVoidMethod(_callback_obj, _method_g711, j_g711_buffer, type);
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
     }
+
+    env->DeleteLocalRef(j_g711_buffer);
 
     if (need_detach) {
         _jvm_ptr->DetachCurrentThread();
