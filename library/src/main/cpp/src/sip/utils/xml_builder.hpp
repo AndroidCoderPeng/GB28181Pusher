@@ -7,19 +7,10 @@
 
 #include <string>
 
-class XmlBuilder {
-public:
-    XmlBuilder() = default;
-
-    static XmlBuilder *get() {
-        static XmlBuilder instance;
-        return &instance;
-    }
-
-    XmlBuilder(const XmlBuilder &) = delete;
-
-    XmlBuilder &operator=(const XmlBuilder &) = delete;
-
+/**
+ * GB28181 XML 构造工具，namespace 静态函数，无状态。
+ */
+namespace xml_builder {
     std::string build_device_info(const std::string &sn,
                                   const std::string &device_code,
                                   const std::string &device_name,
@@ -32,6 +23,6 @@ public:
                               double latitude);
 
     std::string build_heartbeat(const std::string &sn, const std::string &device_code);
-};
+} // namespace xml_builder
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_XML_BUILDER_HPP_
