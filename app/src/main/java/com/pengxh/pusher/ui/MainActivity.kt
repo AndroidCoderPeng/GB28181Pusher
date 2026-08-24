@@ -15,25 +15,19 @@ import android.os.Environment
 import android.util.Log
 import android.view.SurfaceHolder
 import android.view.View
-import android.widget.Button
-import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.appbar.MaterialToolbar
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.pengxh.kt.lite.base.KotlinBaseActivity
 import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.extensions.timestampToCompleteDate
-import com.pengxh.kt.lite.extensions.toJson
 import com.pengxh.kt.lite.utils.SaveKeyValues
-import com.pengxh.kt.lite.widget.DeletableEditText
 import com.pengxh.media.GB28181Pusher
 import com.pengxh.media.utils.SipEventCallback
 import com.pengxh.media.utils.SipParameter
 import com.pengxh.media.utils.WatermarkOverlay
 import com.pengxh.media.utils.YuvEncoder
-import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
 import com.pengxh.pusher.extensions.chooseOptimalSize
 import com.pengxh.pusher.extensions.clear
@@ -138,7 +132,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             }.getOrNull()
         }
 
-        binding.surfaceView.holder.addCallback(this)
+        binding.textureView.holder.addCallback(this)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -337,80 +331,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
      * 弹出SIP参数配置对话框，配置完成后写入 sipParameter
      */
     private fun showConfigDialog() {
-        val dialog = AlertDialog.Builder(this).create()
-        val rootView = layoutInflater.inflate(R.layout.dialog_gb_config, null)
-        dialog.setView(rootView)
-        rootView.findViewById<MaterialToolbar>(R.id.toolbar)
-            .setOnMenuItemClickListener { menuItem ->
-                when (menuItem.itemId) {
-                    R.id.menu_close_dialog -> dialog.dismiss()
-                }
-                true
-            }
-
-        val serverIpView = rootView.findViewById<DeletableEditText>(R.id.serverIpView)
-        val serverPortView = rootView.findViewById<DeletableEditText>(R.id.serverPortView)
-        val serverIdView = rootView.findViewById<DeletableEditText>(R.id.serverIdView)
-        val domainIdView = rootView.findViewById<DeletableEditText>(R.id.domainIdView)
-        val deviceIdView = rootView.findViewById<DeletableEditText>(R.id.deviceIdView)
-        val deviceNameView = rootView.findViewById<DeletableEditText>(R.id.deviceNameView)
-        val passwordView = rootView.findViewById<DeletableEditText>(R.id.passwordView)
-        val longitudeView = rootView.findViewById<DeletableEditText>(R.id.longitudeView)
-        val latitudeView = rootView.findViewById<DeletableEditText>(R.id.latitudeView)
-        sipParameter?.let { parameter ->
-            serverIpView.setText(parameter.serverHost)
-            serverPortView.setText(parameter.serverPort.toString())
-            serverIdView.setText(parameter.serverCode)
-            domainIdView.setText(parameter.serverDomain)
-            deviceIdView.setText(parameter.deviceCode)
-            deviceNameView.setText(parameter.deviceName)
-            passwordView.setText(parameter.password)
-            longitudeView.setText(parameter.longitude.toString())
-            latitudeView.setText(parameter.latitude.toString())
-        }
-
-        rootView.findViewById<Button>(R.id.cancelButton).setOnClickListener {
-            dialog.dismiss()
-        }
-
-        rootView.findViewById<Button>(R.id.confirmButton).setOnClickListener {
-            val serverIp = serverIpView.text.toString()
-            val port = serverPortView.text.toString()
-            val serverId = serverIdView.text.toString()
-            val domainId = domainIdView.text.toString()
-            val deviceId = deviceIdView.text.toString()
-            val deviceName = deviceNameView.text.toString()
-            val password = passwordView.text.toString()
-            val longitude = longitudeView.text.toString()
-            val latitude = latitudeView.text.toString()
-
-            sipParameter = SipParameter(
-                "",
-                serverIp,
-                port.toInt(),
-                serverId,
-                domainId,
-                deviceId,
-                generateSerialNumber(),
-                deviceName,
-                password,
-                longitude.toDouble(),
-                latitude.toDouble()
-            )
-            SaveKeyValues.putValue("sip_parameter", sipParameter?.toJson())
-
-            dialog.dismiss()
-            "配置成功".show(context)
-
+        ParameterConfigDialog(this, sipParameter) { newParameter ->
+            sipParameter = newParameter
             // 由注册流程触发的配置，配置完成后自动注册
             if (pendingRegister) {
                 pendingRegister = false
                 registerToServer()
             }
-        }
-
-        dialog.setCancelable(false)
-        dialog.show()
+        }.show()
     }
 
     /**

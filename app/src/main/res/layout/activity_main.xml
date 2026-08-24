@@ -8,7 +8,7 @@
     android:orientation="vertical">
 
     <SurfaceView
-        android:id="@+id/surfaceView"
+        android:id="@+id/textureView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -38,6 +38,15 @@
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
             android:textColor="@color/white" />
 
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/recordCheckBox"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:text="本地录像"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+            android:textColor="@color/white" />
+
         <Button
             android:id="@+id/configButton"
             android:layout_width="wrap_content"
@@ -48,6 +57,6 @@
             android:id="@+id/registerButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="流媒体注册" />
+            android:text="国标注册" />
     </LinearLayout>
 </FrameLayout>

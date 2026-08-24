@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@color/white"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -13,18 +14,20 @@
         app:menu="@menu/dialog_top_bar_menu"
         app:title="参数配置"
         app:titleCentered="true"
+        app:titleTextAppearance="@style/TextAppearance.Material3.TitleMedium"
         app:titleTextColor="@color/white" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:paddingVertical="4dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -49,6 +52,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -74,6 +78,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -99,6 +104,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -124,6 +130,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -149,6 +156,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -173,6 +181,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -198,6 +207,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -223,6 +233,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
             android:paddingVertical="4dp">
 
             <TextView
@@ -247,8 +258,8 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
 
             <Button
                 android:id="@+id/cancelButton"
@@ -259,7 +270,7 @@
                 android:text="取消" />
 
             <Space
-                android:layout_width="16dp"
+                android:layout_width="8dp"
                 android:layout_height="wrap_content" />
 
             <Button
