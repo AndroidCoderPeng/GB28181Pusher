@@ -7,26 +7,16 @@
 
 #include <cstdint>
 #include <map>
-#include <random>
 #include <regex>
 #include <string>
 #include <vector>
 
 #include "src/global_definition.hpp"
 
-class SdpParser {
-public:
-    SdpParser() = default;
-
-    static SdpParser *get() {
-        static SdpParser instance;
-        return &instance;
-    }
-
-    SdpParser(const SdpParser &) = delete;
-
-    SdpParser &operator=(const SdpParser &) = delete;
-
+namespace sdp_parser {
+    /**
+     * SSRC = 设备类型代码(2位) + 厂商代码(2位) + 设备序列号(6位)
+     */
     std::string random_ssrc();
 
     SdpStruct parse(const std::string &sdp);
@@ -48,13 +38,6 @@ public:
                                      const std::string &local_ip,
                                      uint16_t local_port,
                                      bool alaw);
-
-private:
-    std::random_device _rd;
-    std::mt19937 _gen{_rd()};
-    std::uniform_int_distribution<int> _dis{100000, 999999};
-
-    SdpStruct _sdp_struct{ };
-};
+} // namespace sdp_parser
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
