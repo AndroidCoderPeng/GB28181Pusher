@@ -27,7 +27,7 @@ import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.extensions.timestampToCompleteDate
 import com.pengxh.kt.lite.extensions.toJson
 import com.pengxh.kt.lite.utils.SaveKeyValues
-import com.pengxh.kt.lite.widget.DeleteEditText
+import com.pengxh.kt.lite.widget.DeletableEditText
 import com.pengxh.media.GB28181Pusher
 import com.pengxh.media.utils.SipEventCallback
 import com.pengxh.media.utils.SipParameter
@@ -114,13 +114,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     private var receivedRawSaveJob: Job? = null
     private lateinit var rawAudioFile: File
     private val receivedRawChannel = Channel<ByteArray>(50)
-//    private val connectivityManager by lazy { getSystemService(ConnectivityManager::class.java) }
-//
-//    @Volatile
-//    private var autoReconnectEnabled = false
-//
-//    @Volatile
-//    private var reconnectPending = false
 
     override fun setupTopBarLayout() {
 
@@ -145,78 +138,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             }.getOrNull()
         }
 
-//        connectivityManager.registerNetworkCallback(
-//            NetworkRequest.Builder().build(), networkCallback
-//        )
-
         binding.surfaceView.holder.addCallback(this)
     }
-
-//    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-//        override fun onAvailable(network: Network) {
-//            Log.d(kTag, "onAvailable: 网络恢复")
-//            if (autoReconnectEnabled && reconnectPending) {
-//                reconnectPending = false
-//                binding.registerButton.isEnabled = false
-//                Log.i(kTag, "网络恢复，延迟1s后自动重新注册")
-//
-//                lifecycleScope.launch(Dispatchers.Main) {
-//                    delay(1000L)
-//
-//                    val activeNetwork = connectivityManager.activeNetwork
-//                    if (activeNetwork == null) {
-//                        Log.w(kTag, "网络在延迟期间又断开，取消自动重连")
-//                        reconnectPending = true
-//                        return@launch
-//                    }
-//
-//                    val localHost = NetworkHelper.findLocalHost()
-//                    if (localHost.isNullOrBlank()) {
-//                        "无法获取设备IP，重连失败".show(context)
-//                        reconnectPending = true                  // 恢复标记，等待下次重试
-//                        binding.registerButton.isEnabled = true  // 恢复按钮
-//                        return@launch
-//                    }
-//
-//                    sipParameter.localHost = localHost
-//                    Log.i(kTag, "重新注册到 ${sipParameter.serverHost}:${sipParameter.serverPort}")
-//
-//                    withContext(Dispatchers.IO) {
-//                        GB28181Pusher.register(sipParameter, sipEventCallback)
-//                    }
-//                }
-//            }
-//        }
-//
-//        override fun onLost(network: Network) {
-//            Log.w(kTag, "onLost: 网络断开")
-//            // 确认是否还有可用网络
-//            if (connectivityManager.activeNetwork != null) {
-//                Log.d(kTag, "其他网络仍可用，忽略")
-//                return
-//            }
-//
-//            if (isRegistered) {
-//                reconnectPending = true
-//                isRegistered = false
-//                binding.registerButton.text = "流媒体注册"
-//
-//                // 停止推流
-//                if (isPushing) {
-//                    isPushing = false
-//                    yuvDataChannel.clear()
-//                    yuvEncoder.release()
-//                    stopAudioRecording()
-//                    stopIntercomAudio()
-//                    receivedPcmChannel.clear()
-//                    flushRawAudioFile()
-//                    receivedRawChannel.clear()
-//                }
-//
-//                GB28181Pusher.releaseMuxer()
-//            }
-//        }
-//    }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         openCamera(holder)
@@ -425,15 +348,15 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                 true
             }
 
-        val serverIpView = rootView.findViewById<DeleteEditText>(R.id.serverIpView)
-        val serverPortView = rootView.findViewById<DeleteEditText>(R.id.serverPortView)
-        val serverIdView = rootView.findViewById<DeleteEditText>(R.id.serverIdView)
-        val domainIdView = rootView.findViewById<DeleteEditText>(R.id.domainIdView)
-        val deviceIdView = rootView.findViewById<DeleteEditText>(R.id.deviceIdView)
-        val deviceNameView = rootView.findViewById<DeleteEditText>(R.id.deviceNameView)
-        val passwordView = rootView.findViewById<DeleteEditText>(R.id.passwordView)
-        val longitudeView = rootView.findViewById<DeleteEditText>(R.id.longitudeView)
-        val latitudeView = rootView.findViewById<DeleteEditText>(R.id.latitudeView)
+        val serverIpView = rootView.findViewById<DeletableEditText>(R.id.serverIpView)
+        val serverPortView = rootView.findViewById<DeletableEditText>(R.id.serverPortView)
+        val serverIdView = rootView.findViewById<DeletableEditText>(R.id.serverIdView)
+        val domainIdView = rootView.findViewById<DeletableEditText>(R.id.domainIdView)
+        val deviceIdView = rootView.findViewById<DeletableEditText>(R.id.deviceIdView)
+        val deviceNameView = rootView.findViewById<DeletableEditText>(R.id.deviceNameView)
+        val passwordView = rootView.findViewById<DeletableEditText>(R.id.passwordView)
+        val longitudeView = rootView.findViewById<DeletableEditText>(R.id.longitudeView)
+        val latitudeView = rootView.findViewById<DeletableEditText>(R.id.latitudeView)
         sipParameter?.let { parameter ->
             serverIpView.setText(parameter.serverHost)
             serverPortView.setText(parameter.serverPort.toString())
@@ -528,8 +451,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         binding.registerButton.isEnabled = true
                         isRegistered = true
                         binding.registerButton.text = "注销流媒体"
-//                        autoReconnectEnabled = true
-//                        reconnectPending = false
                         initYuvEncoder()
                     }
 
@@ -537,8 +458,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         binding.registerButton.isEnabled = true
                         binding.registerButton.text = "流媒体注册"
                         isRegistered = false
-//                        autoReconnectEnabled = false   // 用户主动注销，关闭自动重连
-//                        reconnectPending = false       // 清除重连标记
 
                         // 停止推流相关资源
                         if (isPushing) {
@@ -589,13 +508,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         receivedRawChannel.clear()
                     }
 
-                    else -> {
-                        binding.registerButton.isEnabled = true
-//                        if (autoReconnectEnabled && !isRegistered) {
-//                            reconnectPending = true  // 自动重连失败，标记等待下次重试
-//                        }
-//                        Log.w(kTag, "未处理的响应码: $code, $content")
-                    }
+                    else -> binding.registerButton.isEnabled = true
                 }
             }
         }
@@ -928,7 +841,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
     override fun onDestroy() {
         super.onDestroy()
-//        connectivityManager.unregisterNetworkCallback(networkCallback)
         closeCamera()
 
         if (::watermarkOverlay.isInitialized) {

@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:text="流媒体地址" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/serverIpView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -56,7 +56,7 @@
                 android:layout_height="wrap_content"
                 android:text="流媒体端口" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/serverPortView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -81,7 +81,7 @@
                 android:layout_height="wrap_content"
                 android:text="流媒体国标ID" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/serverIdView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -106,7 +106,7 @@
                 android:layout_height="wrap_content"
                 android:text="流媒体国标域ID" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/domainIdView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -131,7 +131,7 @@
                 android:layout_height="wrap_content"
                 android:text="国标设备ID" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/deviceIdView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -156,7 +156,7 @@
                 android:layout_height="wrap_content"
                 android:text="国标设备名" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/deviceNameView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -180,7 +180,7 @@
                 android:layout_height="wrap_content"
                 android:text="国标注册密码" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/passwordView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -205,7 +205,7 @@
                 android:layout_height="wrap_content"
                 android:text="设备经度" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/longitudeView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -230,7 +230,7 @@
                 android:layout_height="wrap_content"
                 android:text="设备纬度" />
 
-            <com.pengxh.kt.lite.widget.DeleteEditText
+            <com.pengxh.kt.lite.widget.DeletableEditText
                 android:id="@+id/latitudeView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
