@@ -44,7 +44,7 @@
                 android:background="@drawable/background_edit"
                 android:padding="8dp"
                 android:singleLine="true"
-                android:text="111.198.10.15"
+                android:text="192.168.3.131"
                 android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
         </LinearLayout>
 
