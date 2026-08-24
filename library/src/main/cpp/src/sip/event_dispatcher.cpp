@@ -311,20 +311,18 @@ void EventDispatcher::process_query_message(const pugi::xml_document &xml) {
     std::string response_xml;
     const auto parameter = _sip_context_ptr->get_sip_parameter();
     if (cmd_type == "Catalog") {
-        response_xml = XmlBuilder::get()->build_catalog(sn,
-                                                       parameter.deviceCode,
-                                                       parameter.serverDomain,
-                                                       parameter.longitude,
-                                                       parameter.latitude);
+        response_xml = xml_builder::build_catalog(sn, parameter.deviceCode,
+                                                  parameter.serverDomain,
+                                                  parameter.longitude,
+                                                  parameter.latitude);
         if (response_xml.empty()) {
             Logger::tag(LOG_TAG).e("构建 Catalog 响应失败");
             return;
         }
     } else if (cmd_type == "DeviceInfo") {
-        response_xml = XmlBuilder::get()->build_device_info(sn,
-                                                          parameter.deviceCode,
-                                                          parameter.deviceName,
-                                                          parameter.serialNumber);
+        response_xml = xml_builder::build_device_info(sn, parameter.deviceCode,
+                                                      parameter.deviceName,
+                                                      parameter.serialNumber);
         if (response_xml.empty()) {
             Logger::tag(LOG_TAG).e("构建 DeviceInfo 响应失败");
             return;

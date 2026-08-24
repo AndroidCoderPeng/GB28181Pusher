@@ -100,8 +100,8 @@ bool ResponseSender::send_heartbeat_response(SipContext *context, const int rid,
                                  context->get_proxy_uri().c_str());
     osip_message_set_content_type(msg, "Application/MANSCDP+xml");
 
-    const std::string heartbeat_xml = XmlBuilder::get()->build_heartbeat(std::to_string(sn),
-                                                                         context->get_sip_parameter().deviceCode);
+    const std::string heartbeat_xml = xml_builder::build_heartbeat(std::to_string(sn),
+                                                                   context->get_sip_parameter().deviceCode);
     osip_message_set_body(msg, heartbeat_xml.c_str(), heartbeat_xml.length());
 
     // 发送心跳
@@ -135,10 +135,10 @@ int ResponseSender::send_audio_invite(SipContext *context, const std::string &si
         Logger::tag(LOG_TAG).e("SourceID 或 TargetID 为空");
         return -1;
     }
-    const std::string audio_sdp = SdpParser::get()->build_downstream_sdp(tid,
-                                                                         context->get_sip_parameter().localHost,
-                                                                         port,
-                                                                         false);
+    const std::string audio_sdp = sdp_parser::build_downstream_sdp(tid,
+                                                                   context->get_sip_parameter().localHost,
+                                                                   port,
+                                                                   false);
     if (audio_sdp.empty()) {
         Logger::tag(LOG_TAG).e("构建音频 SDP 失败");
         return -1;

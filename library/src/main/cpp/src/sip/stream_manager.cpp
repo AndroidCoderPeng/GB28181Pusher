@@ -54,7 +54,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     Logger::tag(LOG_TAG).i("平台 SDP Offer");
     Logger::tag(LOG_TAG).d_box().add_block(sdp_offer).print();
 
-    auto sdp_struct = SdpParser::get()->parse(sdp_offer);
+    auto sdp_struct = sdp_parser::parse(sdp_offer);
     if (sdp_struct.remote_host.empty() || sdp_struct.remote_port == 0) {
         Logger::tag(LOG_TAG).e_box()
                 .add("SDP 解析失败：IP 或端口无效")
@@ -80,9 +80,9 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
 
     Logger::tag(LOG_TAG).i("RTP 发送器初始化成功，构建 SDP Answer...");
     const auto parameter = _sip_context_ptr->get_sip_parameter();
-    std::string sdp_answer = SdpParser::get()->build_upstream_sdp(parameter.deviceCode,
-                                                                  parameter.localHost,
-                                                                  sdp_struct.ssrc);
+    std::string sdp_answer = sdp_parser::build_upstream_sdp(parameter.deviceCode,
+                                                            parameter.localHost,
+                                                            sdp_struct.ssrc);
     if (sdp_answer.empty()) {
         _stream_observer_ptr->on_stream_state_changed(2103, StateCode::to_string(2103));
         send_sip_call_error_response(event->tid, 500, StateCode::to_string(2103));
@@ -230,7 +230,7 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     Logger::tag(LOG_TAG).i("平台 SDP Answer");
     Logger::tag(LOG_TAG).d_box().add_block(sdp_answer).print();
 
-    const auto audio_sdp_struct = SdpParser::get()->parse(sdp_answer);
+    const auto audio_sdp_struct = sdp_parser::parse(sdp_answer);
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,
                                                audio_sdp_struct.remote_port)) {
         _stream_observer_ptr->on_stream_state_changed(2203, StateCode::to_string(2203));
