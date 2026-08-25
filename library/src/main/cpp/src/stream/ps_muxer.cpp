@@ -27,16 +27,16 @@
 static void build_ps_packet(const uint8_t *payload, size_t len, uint64_t pts_90k,
                             bool is_key_frame) {
     // ================================ 添加PS头 ================================//
-    auto ps_header = HeaderBuilder::build_ps_pack_header(pts_90k);
+    auto ps_header = header_builder::build_ps_pack_header(pts_90k);
 
     // ================================ 添加系统头和PSM ================================//
     std::vector<uint8_t> config{ };
     if (is_key_frame) {
-        config = HeaderBuilder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
-        auto psm = HeaderBuilder::build_ps_map(VIDEO_STREAM_TYPE,
-                                               VIDEO_STREAM_ID,
-                                               AUDIO_STREAM_TYPE,
-                                               AUDIO_STREAM_ID);
+        config = header_builder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
+        auto psm = header_builder::build_ps_map(VIDEO_STREAM_TYPE,
+                                                VIDEO_STREAM_ID,
+                                                AUDIO_STREAM_TYPE,
+                                                AUDIO_STREAM_ID);
         config.insert(config.end(), psm.begin(), psm.end());
     }
 
@@ -76,7 +76,7 @@ static void build_pes_packet(uint8_t stream_id, const uint8_t *payload, const si
                              uint64_t pts_90k, bool is_key_frame) {
     // 如果负载小于阈值，直接封装成一个 PS 包
     if (len <= MAX_PES_PAYLOAD_PER_PACKET) {
-        std::vector<uint8_t> pes_header = HeaderBuilder::build_pes_header(stream_id, len, pts_90k);
+        std::vector<uint8_t> pes_header = header_builder::build_pes_header(stream_id, len, pts_90k);
 
         // 不必管是SPS/PPS/G.711μ/IDR/P，这些都是PES的载荷，载荷位置 = 动态的，由第9字节决定。
         std::vector<uint8_t> pes_pkt(pes_header.size() + len); // pes_header + 负载数据
@@ -100,8 +100,9 @@ static void build_pes_packet(uint8_t stream_id, const uint8_t *payload, const si
                                 : remaining;
 
             // 为每个分片构建PES包
-            std::vector<uint8_t> pes_header = HeaderBuilder::build_pes_header(stream_id, chunk_size,
-                                                                              pts_90k);
+            std::vector<uint8_t> pes_header = header_builder::build_pes_header(stream_id,
+                                                                               chunk_size,
+                                                                               pts_90k);
             std::vector<uint8_t> pes_pkt(pes_header.size() + chunk_size);
 
             std::copy(pes_header.begin(), pes_header.end(), pes_pkt.begin());

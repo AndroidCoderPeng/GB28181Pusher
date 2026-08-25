@@ -87,4 +87,4 @@ private:
     std::atomic<size_t> _write_pos{0};
 };
 
-#endif // GB28181PUSHER_RING_BUFFER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_RING_BUFFER_HPP_

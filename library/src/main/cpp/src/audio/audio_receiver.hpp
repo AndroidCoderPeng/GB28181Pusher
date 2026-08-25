@@ -47,4 +47,4 @@ private:
     void handle_audio_frames();
 };
 
-#endif // GB28181PUSHER_AUDIO_RECEIVER_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_AUDIO_RECEIVER_HPP_
