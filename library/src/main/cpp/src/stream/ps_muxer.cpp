@@ -126,7 +126,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
     std::lock_guard<std::mutex> lock(_muxer_mutex);
 
     std::vector<NALU> nalu_vector{ };
-    const size_t nalu_count = H264Splitter::get()->split_h264_frame(h264, len, nalu_vector);
+    const size_t nalu_count = h264_splitter::split_frame(h264, len, nalu_vector);
     if (nalu_count == 0) {
         Logger::tag(LOG_TAG).e("H.264 frame is empty");
         return;
