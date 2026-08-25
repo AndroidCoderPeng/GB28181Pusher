@@ -294,9 +294,9 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
          * */
         pcm_buffer.resize(len); // 分配PCM缓冲区（需要len个int16_t空间）
         if (decode_type == 8) {
-            AudioProcessor::alaw_to_pcm(buffer, pcm_buffer.data(), len);
+            audio_processor::alaw_to_pcm(buffer, pcm_buffer.data(), len);
         } else {
-            AudioProcessor::ulaw_to_pcm(buffer, pcm_buffer.data(), len);
+            audio_processor::ulaw_to_pcm(buffer, pcm_buffer.data(), len);
         }
         _stream_observer_ptr->on_pcm_data_received(pcm_buffer.data(), len);
     });

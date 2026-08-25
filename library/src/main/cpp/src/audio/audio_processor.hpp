@@ -7,15 +7,14 @@
 
 #include <cstdint>
 
-class AudioProcessor {
-public:
+namespace audio_processor {
     /**
      * @brief 将 PCM 数据编码为 μ-law。16-bit PCM (-32768 ~ 32767) → μ-law 编码 → 8-bit (0 ~ 255)
      * @param input 输入 PCM 数据
      * @param output 输出 μ-law 数据
      * @param samples 输入 PCM 数据的采样点数
      */
-    static void pcm_to_ulaw(const int16_t *input, uint8_t *output, size_t samples);
+     void pcm_to_ulaw(const int16_t *input, uint8_t *output, size_t samples);
 
     /**
      * @brief 将 μ-law 数据解码为 PCM
@@ -23,7 +22,7 @@ public:
      * @param output 输出 PCM 数据
      * @param samples 输入 μ-law 数据的采样点数
      */
-    static void ulaw_to_pcm(const uint8_t *input, int16_t *output, size_t samples);
+     void ulaw_to_pcm(const uint8_t *input, int16_t *output, size_t samples);
 
     /**
      * @brief 将 PCM 数据编码为 A-law
@@ -31,7 +30,7 @@ public:
      * @param output 输出 A-law 数据
      * @param samples 输入 PCM 数据的采样点数
      */
-    static void pcm_to_alaw(const int16_t *input, uint8_t *output, size_t samples);
+     void pcm_to_alaw(const int16_t *input, uint8_t *output, size_t samples);
 
     /**
      * @brief 将 A-law 数据解码为 PCM
@@ -39,7 +38,7 @@ public:
      * @param output 输出 PCM 数据
      * @param samples 输入 A-law 数据的采样点数
      */
-    static void alaw_to_pcm(const uint8_t *input, int16_t *output, size_t samples);
-};
+     void alaw_to_pcm(const uint8_t *input, int16_t *output, size_t samples);
+}
 
-#endif // GB28181PUSHER_AUDIO_PROCESSOR_HPP
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_AUDIO_PROCESSOR_HPP_

@@ -263,8 +263,8 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioFrame(JNIEnv *env, jobject thiz, js
     }
 
     std::vector<uint8_t> g711_buffer(samples);
-    AudioProcessor::pcm_to_ulaw(pcm_buffer.data(), g711_buffer.data(), samples);
-    //    AudioProcessor::pcm_to_alaw(pcm_buffer.data(), g711_buffer.data(), samples);
+    audio_processor::pcm_to_ulaw(pcm_buffer.data(), g711_buffer.data(), samples);
+    //    audio_processor::pcm_to_alaw(pcm_buffer.data(), g711_buffer.data(), samples);
 
     // 90kHz = 90/1000 μs，先除法避免溢出
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
