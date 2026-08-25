@@ -121,7 +121,14 @@ static void build_pes_packet(uint8_t stream_id, const uint8_t *payload, const si
 }
 
 /**
- * 视频帧：H.264
+ * H.264 帧封装
+ *
+ * @brief 结构如下
+ * @brief [00 00 00 01 SPS][00 00 00 01 PPS][00 00 00 01 IDR][00 00 01 P][00 00 01 P]
+ *
+ * @param h264 H.264 帧数据
+ * @param len H.264 帧大小
+ * @param pts_90k 时间戳（90kHz）
  * */
 void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90k) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
@@ -253,7 +260,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
 }
 
 /**
- * 音频帧：G.711μ
+ * G.711 帧封装
  * */
 void PsMuxer::write_audio_frame(const uint8_t *mulaw, size_t len, uint64_t pts_90k) {
     if (!_is_idr_sent) {

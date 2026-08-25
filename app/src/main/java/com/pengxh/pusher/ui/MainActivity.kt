@@ -181,9 +181,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     /**
      * - h264，即载荷（payload）
      * */
-    override fun onYuvEncoded(h264: ByteArray, ptsUs: Long) {
+    override fun onYuvEncoded(bytes: ByteArray, ptsUs: Long) {
         if (isPushing) {
-            GB28181Pusher.pushVideoFrame(h264, ptsUs)
+            GB28181Pusher.pushVideoFrameBytes(bytes, ptsUs)
         }
     }
 

@@ -211,20 +211,21 @@ Java_com_pengxh_media_GB28181Pusher_addOverlay(JNIEnv *env, jobject thiz, jbyteA
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_pengxh_media_GB28181Pusher_pushVideoFrame(JNIEnv *env, jobject thiz, jbyteArray h264,
-                                                   jlong pts_us) {
-    if (!h264) {
-        Logger::tag(TAG).e("h264 buffer is null");
+Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thiz, jbyteArray bytes,
+                                                        jlong pts_us) {
+    if (!bytes) {
+        Logger::tag(TAG).e("H.264 data is null");
         return;
     }
-    auto len = static_cast<jsize>(env->GetArrayLength(h264));
+
+    auto len = static_cast<jsize>(env->GetArrayLength(bytes));
     if (len <= 0) {
-        Logger::tag(TAG).e("h264 buffer is empty");
+        Logger::tag(TAG).e("H.264 data is empty");
         return;
     }
 
     std::vector<uint8_t> h264_buffer(len);
-    env->GetByteArrayRegion(h264, 0, len, reinterpret_cast<jbyte *>(h264_buffer.data()));
+    env->GetByteArrayRegion(bytes, 0, len, reinterpret_cast<jbyte *>(h264_buffer.data()));
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
@@ -237,6 +238,13 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrame(JNIEnv *env, jobject thiz, jb
 
     // 封装 H.264 帧
     PsMuxer::get()->write_video_frame(h264_buffer.data(), len, pts_90kHz);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject thiz, jobject buffer,
+                                                         jlong pts_us) {
+
 }
 
 extern "C"
