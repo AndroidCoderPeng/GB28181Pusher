@@ -1,5 +1,6 @@
 package com.pengxh.encoder;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraAccessException;
@@ -59,7 +60,7 @@ public class EncoderEngine {
     private volatile EncoderState mState = EncoderState.IDLE;
 
     // ========== Camera2 ==========
-    private CameraDevice mCameraDev;
+    private CameraDevice mCamera;
     private CameraCaptureSession mSession;
     private final IPreviewTarget mPreviewTarget;
     private Surface mCodecSurface;
@@ -73,7 +74,7 @@ public class EncoderEngine {
 
     // ========== 生命周期 ==========
     private final Activity mActivity;
-    private volatile boolean mReleased = false;
+    private volatile boolean mCodecReleased = false;
 
     /**
      * MediaCodec初始化完成回调
@@ -128,7 +129,7 @@ public class EncoderEngine {
      * 初始化编码引擎
      */
     public void init() {
-        if (mReleased) {
+        if (mCodecReleased) {
             Log.w(TAG, "Cannot init: engine already released");
             return;
         }
@@ -164,13 +165,13 @@ public class EncoderEngine {
      * 释放所有资源
      */
     public void release() {
-        mReleased = true;
+        mCodecReleased = true;
         stopEncode();
 
         closeCameraSession();
-        if (mCameraDev != null) {
-            mCameraDev.close();
-            mCameraDev = null;
+        if (mCamera != null) {
+            mCamera.close();
+            mCamera = null;
         }
 
         if (mCodecThread != null) {
@@ -187,12 +188,15 @@ public class EncoderEngine {
      * 释放 MediaCodec 相关资源
      */
     private void releaseCodec() {
-        mCodecHandler.post(() -> {
-            safeReleaseCodec();
-            updateState(EncoderState.IDLE);
+        mCodecHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                safeReleaseCodec();
+                updateState(EncoderState.IDLE);
 
-            // 切回纯预览会话
-            buildSession(false, null);
+                // 切回纯预览会话
+                buildSession(false, null);
+            }
         });
     }
 
@@ -226,23 +230,26 @@ public class EncoderEngine {
      * 异步初始化 MediaCodec
      */
     private void initCodecAsync(CodecInitCallback callback) {
-        mCodecHandler.post(() -> {
-            if (mReleased) {
-                callback.onDone(false);
-                return;
-            }
+        mCodecHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (mCodecReleased) {
+                    callback.onDone(false);
+                    return;
+                }
 
-            try {
-                MediaFormat format = createVideoFormat();
-                mCodec = MediaCodec.createEncoderByType(MIME_TYPE_H264);
-                mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                mCodecSurface = mCodec.createInputSurface();
+                try {
+                    MediaFormat format = createVideoFormat();
+                    mCodec = MediaCodec.createEncoderByType(MIME_TYPE_H264);
+                    mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    mCodecSurface = mCodec.createInputSurface();
 
-                Log.d(TAG, "MediaCodec initialized successfully");
-                callback.onDone(true);
-            } catch (IOException e) {
-                handleCodecInitError(e);
-                callback.onDone(false);
+                    Log.d(TAG, "MediaCodec initialized successfully");
+                    callback.onDone(true);
+                } catch (IOException e) {
+                    handleCodecInitError(e);
+                    callback.onDone(false);
+                }
             }
         });
     }
@@ -291,33 +298,49 @@ public class EncoderEngine {
 
 
     private void startEncode() {
-        mCodecHandler.post(() -> {
-            if (mReleased) {
-                Log.w(TAG, "Cannot start encoding: engine released");
-                return;
-            }
-
-            synchronized (this) {
-                if (mState == EncoderState.ENCODING) {
-                    Log.d(TAG, "Already encoding, skip");
+        mCodecHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (mCodecReleased) {
+                    Log.w(TAG, "Cannot start encoding: engine released");
                     return;
                 }
-                updateState(EncoderState.STARTING);
-            }
 
-            if (mCodec == null || mCodecSurface == null) {
-                initCodecAsync(success -> {
-                    if (!success || mCodec == null || mCodecSurface == null) {
-                        updateState(EncoderState.IDLE);
-                        notifyError(new Exception("Codec init failed"));
+                synchronized (this) {
+                    if (mState == EncoderState.ENCODING) {
+                        Log.d(TAG, "Already encoding, skip");
                         return;
                     }
-                    // codec 初始化完成，构建双输出 session
-                    buildSession(true, this::onSessionReadyStartCodecWork);
-                });
-            } else {
-                // codec已经存在，直接重建双输出session
-                buildSession(true, this::onSessionReadyStartCodecWork);
+                    updateState(EncoderState.STARTING);
+                }
+
+                if (mCodec == null || mCodecSurface == null) {
+                    initCodecAsync(new CodecInitCallback() {
+                        @Override
+                        public void onDone(boolean success) {
+                            if (!success || mCodec == null || mCodecSurface == null) {
+                                updateState(EncoderState.IDLE);
+                                notifyError(new Exception("Codec init failed"));
+                                return;
+                            }
+                            // codec 初始化完成，构建双输出 session
+                            buildSession(true, new SessionReadyCallback() {
+                                @Override
+                                public void onSessionReady() {
+                                    onSessionReadyStartCodecWork();
+                                }
+                            });
+                        }
+                    });
+                } else {
+                    // codec已经存在，直接重建双输出session
+                    buildSession(true, new SessionReadyCallback() {
+                        @Override
+                        public void onSessionReady() {
+                            onSessionReadyStartCodecWork();
+                        }
+                    });
+                }
             }
         });
     }
@@ -352,62 +375,67 @@ public class EncoderEngine {
     }
 
     private void stopEncode() {
-        mCodecHandler.post(() -> {
-            if (mReleased || mState == EncoderState.IDLE) {
-                return;
+        mCodecHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (mCodecReleased || mState == EncoderState.IDLE) {
+                    return;
+                }
+                updateState(EncoderState.STOPPING);
+                releaseCodec();
             }
-            updateState(EncoderState.STOPPING);
-            releaseCodec();
         });
     }
 
     private void startDrainOutput() {
-        new Thread(() -> {
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                while (!mCodecReleased && mState == EncoderState.ENCODING) {
+                    // 多线程竞态保护：循环体内判空，防止mCodec已经被release
+                    final MediaCodec localCodec = mCodec;
+                    if (localCodec == null) {
+                        break;
+                    }
 
-            while (!mReleased && mState == EncoderState.ENCODING) {
-                // 多线程竞态保护：循环体内判空，防止mCodec已经被release
-                final MediaCodec localCodec = mCodec;
-                if (localCodec == null) {
-                    break;
-                }
-
-                try {
-                    int outBufferIndex = localCodec.dequeueOutputBuffer(info, TIMEOUT_US);
-                    if (outBufferIndex >= 0) {
-                        ByteBuffer buf = localCodec.getOutputBuffer(outBufferIndex);
-                        if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                            buf.position(0);
-                            if (mCallback != null) {
-                                mCallback.onFrameEncoded(buf, info.presentationTimeUs, true);
+                    try {
+                        int outBufferIndex = localCodec.dequeueOutputBuffer(info, TIMEOUT_US);
+                        if (outBufferIndex >= 0) {
+                            ByteBuffer buf = localCodec.getOutputBuffer(outBufferIndex);
+                            if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                buf.position(0);
+                                if (mCallback != null) {
+                                    mCallback.onFrameEncoded(buf, info.presentationTimeUs, true);
+                                }
+                                localCodec.releaseOutputBuffer(outBufferIndex, false);
+                                continue;
+                            }
+                            if (buf != null && info.size > 0) {
+                                buf.position(0);
+                                boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                                if (mCallback != null) {
+                                    mCallback.onFrameEncoded(buf, info.presentationTimeUs, key);
+                                }
                             }
                             localCodec.releaseOutputBuffer(outBufferIndex, false);
-                            continue;
                         }
-                        if (buf != null && info.size > 0) {
-                            buf.position(0);
-                            boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                            if (mCallback != null) {
-                                mCallback.onFrameEncoded(buf, info.presentationTimeUs, key);
-                            }
+                    } catch (IllegalStateException ise) {
+                        // STOPPING状态下抛出此异常属于正常停止流程，不打印error堆栈
+                        if (mState == EncoderState.STOPPING || mCodecReleased) {
+                            Log.d(TAG, "drainOutput: normal stop, ignore MediaCodec closed");
+                        } else {
+                            Log.e(TAG, "drainOutput unexpected IllegalStateException", ise);
+                            notifyError(ise);
                         }
-                        localCodec.releaseOutputBuffer(outBufferIndex, false);
+                        break;
+                    } catch (Exception e) {
+                        notifyError(e);
+                        break;
                     }
-                } catch (IllegalStateException ise) {
-                    // STOPPING状态下抛出此异常属于正常停止流程，不打印error堆栈
-                    if (mState == EncoderState.STOPPING || mReleased) {
-                        Log.d(TAG, "drainOutput: normal stop, ignore MediaCodec closed");
-                    } else {
-                        Log.e(TAG, "drainOutput unexpected IllegalStateException", ise);
-                        notifyError(ise);
-                    }
-                    break;
-                } catch (Exception e) {
-                    notifyError(e);
-                    break;
                 }
+                Log.d(TAG, "drainOutput thread exit");
             }
-            Log.d(TAG, "drainOutput thread exit");
         }, "CodecDrainThread").start();
     }
 
@@ -420,7 +448,7 @@ public class EncoderEngine {
      * @param readyCallback     会话 onConfigured 就绪回调；传 null 不回调
      */
     private void buildSession(boolean withEncodeSurface, SessionReadyCallback readyCallback) {
-        if (mCameraDev == null) {
+        if (mCamera == null) {
             Log.w(TAG, "Cannot build session: camera device is null");
             return;
         }
@@ -434,7 +462,7 @@ public class EncoderEngine {
         }
 
         try {
-            mCameraDev.createCaptureSession(surfaces, new CameraCaptureSession.StateCallback() {
+            mCamera.createCaptureSession(surfaces, new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(@NonNull CameraCaptureSession session) {
                     mSession = session;
@@ -463,7 +491,7 @@ public class EncoderEngine {
         }
 
         try {
-            CaptureRequest.Builder builder = mCameraDev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            CaptureRequest.Builder builder = mCamera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             builder.addTarget(mPreviewTarget.getSurface());
             if (addCodecTarget && mCodecSurface != null) {
                 builder.addTarget(mCodecSurface);
@@ -487,11 +515,11 @@ public class EncoderEngine {
     }
 
     private void openCamera() {
-        if (mActivity.checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+        if (mActivity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             throw new SecurityException("Missing CAMERA permission");
         }
 
-        CameraManager cameraManager = (CameraManager) mActivity.getSystemService(Activity.CAMERA_SERVICE);
+        CameraManager cameraManager = mActivity.getSystemService(CameraManager.class);
         try {
             String cameraId = findBackCameraId(cameraManager);
             if (cameraId == null) {
@@ -501,9 +529,8 @@ public class EncoderEngine {
             cameraManager.openCamera(cameraId, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(@NonNull CameraDevice camera) {
-                    mCameraDev = camera;
+                    mCamera = camera;
                     Log.d(TAG, "Camera opened: " + cameraId);
-                    // 相机打开直接构建【仅预览】会话
                     buildSession(false, null);
                 }
 
