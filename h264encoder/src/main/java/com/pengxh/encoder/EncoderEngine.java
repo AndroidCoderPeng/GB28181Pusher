@@ -1,0 +1,532 @@
+package com.pengxh.encoder;
+
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.Log;
+import android.view.Surface;
+
+import androidx.annotation.NonNull;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * H.264 编码引擎，基于 Camera2 + MediaCodec
+ *
+ * <p>功能特性：
+ * <ul>
+ *   <li>硬编码 H.264 视频
+ *   <li>支持动态启动/停止编码
+ * </ul>
+ *
+ * <p>使用限制：
+ * <ul>
+ *   <li>最低 API 级别: 26 (Android 8.0)
+ *   <li>需要 CAMERA 权限
+ *   <li>仅支持后置摄像头
+ * </ul>
+ *
+ * @author pengxh
+ * @since 1.0
+ */
+public class EncoderEngine {
+    private static final String TAG = "EncoderEngine";
+
+    // ========== 编码配置常量 ==========
+    private static final int VIDEO_WIDTH = 1280;
+    private static final int VIDEO_HEIGHT = 720;
+    private static final int FRAME_RATE = 30;
+    private static final int BITRATE = 4_000_000;
+    private static final int I_FRAME_INTERVAL_SECONDS = 1;
+
+    // ========== Camera2 配置 ==========
+    private static final int LENS_FACING_BACK = CameraCharacteristics.LENS_FACING_BACK;
+
+    // ========== MediaCodec 配置 ==========
+    private static final String MIME_TYPE_H264 = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private static final int TIMEOUT_US = 10_000;
+
+    // ========== 状态 ==========
+    private volatile EncoderState mState = EncoderState.IDLE;
+
+    // ========== Camera2 ==========
+    private CameraDevice mCameraDev;
+    private CameraCaptureSession mSession;
+    private final CameraSurfaceHolder mPreviewHolder;
+    private Surface mCodecSurface;
+
+    // ========== MediaCodec ==========
+    private MediaCodec mCodec;
+    private HandlerThread mCodecThread;
+    private Handler mCodecHandler;
+    private final H264DataCallback mCallback;
+
+    // ========== 生命周期 ==========
+    private final Activity mActivity;
+    private volatile boolean mReleased = false;
+
+    /**
+     * MediaCodec初始化完成回调
+     */
+    private interface CodecInitCallback {
+        void onDone(boolean success);
+    }
+
+    /**
+     * CaptureSession onConfigured就绪回调
+     */
+    private interface SessionReadyCallback {
+        void onSessionReady();
+    }
+
+    public EncoderEngine(Activity activity, CameraSurfaceHolder previewHolder, H264DataCallback callback) {
+        mActivity = activity;
+        mPreviewHolder = previewHolder;
+        mCallback = callback;
+    }
+
+    //==================== 对外公开API ====================
+
+    /**
+     * 初始化编码引擎
+     */
+    public void init() {
+        if (mReleased) {
+            Log.w(TAG, "Cannot init: engine already released");
+            return;
+        }
+
+        mCodecThread = new HandlerThread("CodecWorker");
+        mCodecThread.start();
+        mCodecHandler = new Handler(mCodecThread.getLooper());
+        openCamera();
+    }
+
+
+    /**
+     * 设置编码状态
+     *
+     * @param enable true=启动编码，false=停止编码
+     */
+    public void setEncodingEnable(boolean enable) {
+        if (enable) {
+            startEncode();
+        } else {
+            stopEncode();
+        }
+    }
+
+    /**
+     * 获取当前编码状态
+     */
+    public EncoderState getEncoderState() {
+        return mState;
+    }
+
+    /**
+     * 释放所有资源
+     */
+    public void release() {
+        mReleased = true;
+        stopEncode();
+
+        closeCameraSession();
+        if (mCameraDev != null) {
+            mCameraDev.close();
+            mCameraDev = null;
+        }
+
+        if (mCodecThread != null) {
+            mCodecThread.quitSafely();
+            mCodecThread = null;
+            mCodecHandler = null;
+        }
+        mPreviewHolder.release();
+    }
+
+    //==================== 内部编码控制 ====================
+
+    /**
+     * 释放 MediaCodec 相关资源
+     */
+    private void releaseCodec() {
+        mCodecHandler.post(() -> {
+            safeReleaseCodec();
+            updateState(EncoderState.IDLE);
+
+            // 切回纯预览会话
+            buildSession(false, null);
+        });
+    }
+
+    /**
+     * 安全释放 MediaCodec 和 Surface
+     */
+    private void safeReleaseCodec() {
+        if (mCodec != null) {
+            try {
+                mCodec.stop();
+            } catch (IllegalStateException e) {
+                Log.w(TAG, "Codec already stopped", e);
+            }
+            try {
+                mCodec.release();
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to release codec", e);
+            }
+            mCodec = null;
+        }
+
+        if (mCodecSurface != null) {
+            mCodecSurface.release();
+            mCodecSurface = null;
+        }
+
+        Log.d(TAG, "Codec released");
+    }
+
+    /**
+     * 异步初始化 MediaCodec
+     */
+    private void initCodecAsync(CodecInitCallback callback) {
+        mCodecHandler.post(() -> {
+            if (mReleased) {
+                callback.onDone(false);
+                return;
+            }
+
+            try {
+                MediaFormat format = createVideoFormat();
+                mCodec = MediaCodec.createEncoderByType(MIME_TYPE_H264);
+                mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                mCodecSurface = mCodec.createInputSurface();
+
+                Log.d(TAG, "MediaCodec initialized successfully");
+                callback.onDone(true);
+            } catch (IOException e) {
+                handleCodecInitError(e);
+                callback.onDone(false);
+            }
+        });
+    }
+
+    /**
+     * 创建视频编码格式配置
+     */
+    private MediaFormat createVideoFormat() {
+        MediaFormat format = MediaFormat.createVideoFormat(MIME_TYPE_H264, VIDEO_WIDTH, VIDEO_HEIGHT);
+
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SECONDS);
+        format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            applyAdvancedColorSettings(format);
+        }
+
+        return format;
+    }
+
+    /**
+     * 应用高级颜色设置（API 29+）
+     */
+    private void applyAdvancedColorSettings(MediaFormat format) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+        }
+        format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
+        format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+        format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
+    }
+
+    /**
+     * 处理编解码器初始化错误
+     */
+    private void handleCodecInitError(Exception e) {
+        String errorMsg = "Codec initialization failed: " + e.getMessage();
+        Log.e(TAG, errorMsg, e);
+        if (mCallback != null) {
+            mCallback.onEncoderError(new IllegalStateException(errorMsg, e));
+        }
+    }
+
+
+    private void startEncode() {
+        mCodecHandler.post(() -> {
+            if (mReleased) {
+                Log.w(TAG, "Cannot start encoding: engine released");
+                return;
+            }
+
+            synchronized (this) {
+                if (mState == EncoderState.ENCODING) {
+                    Log.d(TAG, "Already encoding, skip");
+                    return;
+                }
+                updateState(EncoderState.STARTING);
+            }
+
+            if (mCodec == null || mCodecSurface == null) {
+                initCodecAsync(success -> {
+                    if (!success || mCodec == null || mCodecSurface == null) {
+                        updateState(EncoderState.IDLE);
+                        notifyError(new Exception("Codec init failed"));
+                        return;
+                    }
+                    // codec 初始化完成，构建双输出 session
+                    buildSession(true, this::onSessionReadyStartCodecWork);
+                });
+            } else {
+                // codec已经存在，直接重建双输出session
+                buildSession(true, this::onSessionReadyStartCodecWork);
+            }
+        });
+    }
+
+    /**
+     * Session 就绪后启动 MediaCodec 工作
+     */
+    private void onSessionReadyStartCodecWork() {
+        try {
+            mCodec.start();
+            Log.d(TAG, "mCodec.start() ok");
+            updateState(EncoderState.ENCODING);
+
+            // start之后请求关键帧
+            requestSyncFrame();
+
+            startDrainOutput();
+        } catch (Exception e) {
+            updateState(EncoderState.IDLE);
+            notifyError(e);
+        }
+    }
+
+    /**
+     * 请求同步帧（关键帧）
+     */
+    private void requestSyncFrame() {
+        Bundle syncBundle = new Bundle();
+        syncBundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+        mCodec.setParameters(syncBundle);
+        Log.d(TAG, "Requested sync frame");
+    }
+
+    private void stopEncode() {
+        mCodecHandler.post(() -> {
+            if (mReleased || mState == EncoderState.IDLE) {
+                return;
+            }
+            updateState(EncoderState.STOPPING);
+            releaseCodec();
+        });
+    }
+
+    private void startDrainOutput() {
+        new Thread(() -> {
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+
+            while (!mReleased && mState == EncoderState.ENCODING) {
+                // 多线程竞态保护：循环体内判空，防止mCodec已经被release
+                final MediaCodec localCodec = mCodec;
+                if (localCodec == null) {
+                    break;
+                }
+
+                try {
+                    int outBufferIndex = localCodec.dequeueOutputBuffer(info, TIMEOUT_US);
+                    if (outBufferIndex >= 0) {
+                        ByteBuffer buf = localCodec.getOutputBuffer(outBufferIndex);
+                        if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            buf.position(0);
+                            if (mCallback != null) {
+                                mCallback.onFrameEncoded(buf, info.presentationTimeUs, true);
+                            }
+                            localCodec.releaseOutputBuffer(outBufferIndex, false);
+                            continue;
+                        }
+                        if (buf != null && info.size > 0) {
+                            buf.position(0);
+                            boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                            if (mCallback != null) {
+                                mCallback.onFrameEncoded(buf, info.presentationTimeUs, key);
+                            }
+                        }
+                        localCodec.releaseOutputBuffer(outBufferIndex, false);
+                    }
+                } catch (IllegalStateException ise) {
+                    // STOPPING状态下抛出此异常属于正常停止流程，不打印error堆栈
+                    if (mState == EncoderState.STOPPING || mReleased) {
+                        Log.d(TAG, "drainOutput: normal stop, ignore MediaCodec closed");
+                    } else {
+                        Log.e(TAG, "drainOutput unexpected IllegalStateException", ise);
+                        notifyError(ise);
+                    }
+                    break;
+                } catch (Exception e) {
+                    notifyError(e);
+                    break;
+                }
+            }
+            Log.d(TAG, "drainOutput thread exit");
+        }, "CodecDrainThread").start();
+    }
+
+    //==================== Camera2 公共抽取 ====================
+
+    /**
+     * 构建 CaptureSession
+     *
+     * @param withEncodeSurface true=预览+编码；false=仅预览
+     * @param readyCallback     会话 onConfigured 就绪回调；传 null 不回调
+     */
+    private void buildSession(boolean withEncodeSurface, SessionReadyCallback readyCallback) {
+        if (mCameraDev == null) {
+            Log.w(TAG, "Cannot build session: camera device is null");
+            return;
+        }
+
+        closeCameraSession();
+
+        List<Surface> surfaces = new ArrayList<>();
+        surfaces.add(mPreviewHolder.getSurface());
+        if (withEncodeSurface && mCodecSurface != null) {
+            surfaces.add(mCodecSurface);
+        }
+
+        try {
+            mCameraDev.createCaptureSession(surfaces, new CameraCaptureSession.StateCallback() {
+                @Override
+                public void onConfigured(@NonNull CameraCaptureSession session) {
+                    mSession = session;
+                    submitPreviewRequest(withEncodeSurface);
+                    Log.d(TAG, "buildSession ok, withEncode:" + withEncodeSurface);
+
+                    if (readyCallback != null) {
+                        readyCallback.onSessionReady();
+                    }
+                }
+
+                @Override
+                public void onConfigureFailed(@NonNull CameraCaptureSession session) {
+                    notifyError(new Exception("Camera session configure failed"));
+                }
+            }, mCodecHandler);
+        } catch (CameraAccessException e) {
+            notifyError(e);
+        }
+    }
+
+    private void submitPreviewRequest(boolean addCodecTarget) {
+        if (mSession == null) {
+            Log.w(TAG, "Cannot submit preview request: session is null");
+            return;
+        }
+
+        try {
+            CaptureRequest.Builder builder = mCameraDev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            builder.addTarget(mPreviewHolder.getSurface());
+            if (addCodecTarget && mCodecSurface != null) {
+                builder.addTarget(mCodecSurface);
+            }
+            mSession.setRepeatingRequest(builder.build(), null, null);
+        } catch (CameraAccessException e) {
+            notifyError(e);
+        }
+    }
+
+    private void closeCameraSession() {
+        if (mSession != null) {
+            try {
+                mSession.stopRepeating();
+                mSession.abortCaptures();
+            } catch (CameraAccessException e) {
+                Log.w(TAG, "Failed to close camera session", e);
+            }
+            mSession = null;
+        }
+    }
+
+    private void openCamera() {
+        if (mActivity.checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException("Missing CAMERA permission");
+        }
+
+        CameraManager cameraManager = (CameraManager) mActivity.getSystemService(Activity.CAMERA_SERVICE);
+        try {
+            String cameraId = findBackCameraId(cameraManager);
+            if (cameraId == null) {
+                throw new RuntimeException("No back camera found");
+            }
+
+            cameraManager.openCamera(cameraId, new CameraDevice.StateCallback() {
+                @Override
+                public void onOpened(@NonNull CameraDevice camera) {
+                    mCameraDev = camera;
+                    Log.d(TAG, "Camera opened: " + cameraId);
+                    // 相机打开直接构建【仅预览】会话
+                    buildSession(false, null);
+                }
+
+                @Override
+                public void onDisconnected(@NonNull CameraDevice camera) {
+                    Log.w(TAG, "Camera disconnected");
+                    release();
+                }
+
+                @Override
+                public void onError(@NonNull CameraDevice camera, int error) {
+                    Log.e(TAG, "Camera error: " + error);
+                    release();
+                }
+            }, null);
+        } catch (CameraAccessException e) {
+            notifyError(e);
+        }
+    }
+
+    private String findBackCameraId(CameraManager cm) throws CameraAccessException {
+        for (String cameraId : cm.getCameraIdList()) {
+            CameraCharacteristics c = cm.getCameraCharacteristics(cameraId);
+            Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+            if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                Log.d(TAG, "Found back camera: " + cameraId);
+                return cameraId;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 更新编码状态
+     */
+    private void updateState(EncoderState newState) {
+        EncoderState oldState = mState;
+        mState = newState;
+        Log.d(TAG, "State transition: " + oldState + " -> " + newState);
+    }
+
+    private void notifyError(Exception e) {
+        Log.e(TAG, "Encoder error", e);
+        if (mCallback != null) {
+            mCallback.onEncoderError(e);
+        }
+    }
+}

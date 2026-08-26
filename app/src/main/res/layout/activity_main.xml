@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/black"
@@ -8,18 +7,9 @@
     android:orientation="vertical">
 
     <SurfaceView
-        android:id="@+id/textureView"
+        android:id="@+id/surfaceView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
-
-    <TextView
-        android:id="@+id/watermarkView"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_margin="16dp"
-        android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-        android:textColor="@color/white"
-        tools:text="2026年8月17日 16点10分" />
 
     <LinearLayout
         android:layout_width="wrap_content"
@@ -29,21 +19,21 @@
         android:orientation="vertical">
 
         <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/recordCheckBox"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:text="本地录像"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+            android:textColor="@color/white" />
+
+        <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/watermarkCheckBox"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end"
             android:checked="true"
             android:text="添加水印"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="@color/white" />
-
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/recordCheckBox"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:text="本地录像"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
             android:textColor="@color/white" />
 
