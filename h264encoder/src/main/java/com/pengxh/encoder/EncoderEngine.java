@@ -89,22 +89,6 @@ public class EncoderEngine {
         void onSessionReady();
     }
 
-    public EncoderEngine(Activity activity, SurfaceView surfaceView, H264DataCallback callback) {
-        this(activity, null, new SurfaceViewPreviewTarget(surfaceView), callback);
-    }
-
-    public EncoderEngine(Activity activity, TextureView textureView, H264DataCallback callback) {
-        this(activity, null, new TextureViewPreviewTarget(textureView), callback);
-    }
-
-    public EncoderEngine(Activity activity, SurfaceView surfaceView, H264DataCallback callback, @Nullable EncoderConfig config) {
-        this(activity, config, new SurfaceViewPreviewTarget(surfaceView), callback);
-    }
-
-    public EncoderEngine(Activity activity, TextureView textureView, H264DataCallback callback, @Nullable EncoderConfig config) {
-        this(activity, config, new TextureViewPreviewTarget(textureView), callback);
-    }
-
     /**
      * @param activity      用于获取 CameraManager 和检查权限
      * @param previewTarget 预览 Surface 包装

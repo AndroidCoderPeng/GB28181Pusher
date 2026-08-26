@@ -20,7 +20,7 @@ import androidx.annotation.NonNull;
  *         .setIFrameInterval(1)
  *         .build();
  *
- * EncoderEngine engine = new EncoderEngine(activity, holder, callback, config);
+ * EncoderEngine engine = new EncoderEngine(activity, config, previewTarget, callback);
  * }</pre>
  * </p>
  */
