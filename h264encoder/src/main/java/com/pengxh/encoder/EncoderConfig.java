@@ -1,0 +1,138 @@
+package com.pengxh.encoder;
+
+import androidx.annotation.IntRange;
+import androidx.annotation.NonNull;
+
+/**
+ * H.264 编码参数配置类（不可变 + Builder 模式）
+ *
+ * <p>提供 {@link #createDefault()} 返回与旧版本完全一致的默认参数
+ * （1280x720@30fps, 2Mbps, 1s 关键帧, CBR）。</p>
+ *
+ * <p>示例：
+ * <pre>{@code
+ * EncoderConfig config = new EncoderConfig.Builder()
+ *         .setWidth(720)
+ *         .setHeight(1280)
+ *         .setFrameRate(25)
+ *         .setBitrate(2_000_000)
+ *         .setIFrameInterval(1)
+ *         .build();
+ *
+ * EncoderEngine engine = new EncoderEngine(activity, holder, callback, config);
+ * }</pre>
+ * </p>
+ */
+public class EncoderConfig {
+    private final int width;
+    private final int height;
+    private final int frameRate;
+    private final int bitrate;
+    private final int iFrameInterval;
+
+    private EncoderConfig(Builder b) {
+        this.width = b.width;
+        this.height = b.height;
+        this.frameRate = b.frameRate;
+        this.bitrate = b.bitrate;
+        this.iFrameInterval = b.iFrameInterval;
+    }
+
+    public static EncoderConfig createDefault() {
+        return new Builder().build();
+    }
+
+    public int getWidth() {
+        return width;
+    }
+
+    public int getHeight() {
+        return height;
+    }
+
+    public int getFrameRate() {
+        return frameRate;
+    }
+
+    public int getBitrate() {
+        return bitrate;
+    }
+
+    public int getIFrameInterval() {
+        return iFrameInterval;
+    }
+
+    @NonNull
+    @Override
+    public String toString() {
+        return "EncoderConfig{"
+                + width + "x" + height
+                + "@" + frameRate + "fps,"
+                + (bitrate / 1000) + "kbps,"
+                + "i=" + iFrameInterval + "s"
+                + '}';
+    }
+
+    public static final class Builder {
+        private int width = 1280;
+        private int height = 720;
+        private int frameRate = 30;
+        private int bitrate = 4_000_000;
+        private int iFrameInterval = 1;
+
+        /**
+         * 设置视频宽度，必须为正偶数（编码器硬性要求）
+         */
+        public Builder setWidth(@IntRange(from = 2) int width) {
+            checkArgument(width > 0 && width % 2 == 0, "width must be a positive even number");
+            this.width = width;
+            return this;
+        }
+
+        /**
+         * 设置视频高度，必须为正偶数
+         */
+        public Builder setHeight(@IntRange(from = 2) int height) {
+            checkArgument(height > 0 && height % 2 == 0, "height must be a positive even number");
+            this.height = height;
+            return this;
+        }
+
+        /**
+         * 设置帧率，必须 > 0
+         */
+        public Builder setFrameRate(@IntRange(from = 1) int frameRate) {
+            checkArgument(frameRate > 0, "frameRate must be > 0");
+            this.frameRate = frameRate;
+            return this;
+        }
+
+        /**
+         * 设置平均码率，bit/s，必须 > 0
+         */
+        public Builder setBitrate(@IntRange(from = 1) int bitrate) {
+            checkArgument(bitrate > 0, "bitrate must be > 0");
+            this.bitrate = bitrate;
+            return this;
+        }
+
+        /**
+         * 设置关键帧间隔，单位秒；-1 表示仅首帧
+         */
+        public Builder setIFrameInterval(int iFrameInterval) {
+            checkArgument(iFrameInterval >= -1, "iFrameInterval must be >= -1");
+            this.iFrameInterval = iFrameInterval;
+            return this;
+        }
+
+        public EncoderConfig build() {
+            return new EncoderConfig(this);
+        }
+
+        private static void checkArgument(boolean ok, @NonNull String msg) {
+            if (!ok) {
+                throw new IllegalArgumentException(msg);
+            }
+        }
+    }
+}

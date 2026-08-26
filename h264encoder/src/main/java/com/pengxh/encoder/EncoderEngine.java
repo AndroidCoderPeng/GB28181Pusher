@@ -19,6 +19,7 @@ import android.util.Log;
 import android.view.Surface;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -30,35 +31,26 @@ import java.util.List;
  *
  * <p>功能特性：
  * <ul>
- *   <li>硬编码 H.264 视频
- *   <li>支持动态启动/停止编码
+ *   <li>硬编码 H.264 视频</li>
+ *   <li>支持动态启动/停止编码</li>
+ *   <li>编码参数通过 {@link EncoderConfig} 注入，可灵活配置分辨率、帧率、码率、关键帧间隔</li>
  * </ul>
  *
  * <p>使用限制：
  * <ul>
- *   <li>最低 API 级别: 26 (Android 8.0)
- *   <li>需要 CAMERA 权限
- *   <li>仅支持后置摄像头
+ *   <li>最低 API 级别: 26 (Android 8.0)</li>
+ *   <li>需要 CAMERA 权限</li>
+ *   <li>仅支持后置摄像头</li>
  * </ul>
- *
- * @author pengxh
- * @since 1.0
  */
 public class EncoderEngine {
     private static final String TAG = "EncoderEngine";
 
-    // ========== 编码配置常量 ==========
-    private static final int VIDEO_WIDTH = 1280;
-    private static final int VIDEO_HEIGHT = 720;
-    private static final int FRAME_RATE = 30;
-    private static final int BITRATE = 4_000_000;
-    private static final int I_FRAME_INTERVAL_SECONDS = 1;
-
-    // ========== Camera2 配置 ==========
-    private static final int LENS_FACING_BACK = CameraCharacteristics.LENS_FACING_BACK;
+    // ========== 编码格式常量（固定 H.264 + CBR） ==========
+    private static final String MIME_TYPE_H264 = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private static final int BITRATE_MODE_CBR = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
 
     // ========== MediaCodec 配置 ==========
-    private static final String MIME_TYPE_H264 = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final int TIMEOUT_US = 10_000;
 
     // ========== 状态 ==========
@@ -75,6 +67,7 @@ public class EncoderEngine {
     private HandlerThread mCodecThread;
     private Handler mCodecHandler;
     private final H264DataCallback mCallback;
+    private final EncoderConfig mConfig;
 
     // ========== 生命周期 ==========
     private final Activity mActivity;
@@ -95,12 +88,27 @@ public class EncoderEngine {
     }
 
     public EncoderEngine(Activity activity, CameraSurfaceHolder previewHolder, H264DataCallback callback) {
+        this(activity, previewHolder, callback, EncoderConfig.createDefault());
+    }
+
+    /**
+     * @param activity      用于获取 CameraManager 和检查权限
+     * @param previewHolder 预览 Surface 包装
+     * @param callback      H.264 编码数据回调
+     * @param config        编码参数配置，传 {@code null} 则使用 {@link EncoderConfig#createDefault()}
+     */
+    public EncoderEngine(Activity activity, CameraSurfaceHolder previewHolder, H264DataCallback callback, @Nullable EncoderConfig config) {
         mActivity = activity;
         mPreviewHolder = previewHolder;
         mCallback = callback;
+        mConfig = config != null ? config : EncoderConfig.createDefault();
     }
 
     //==================== 对外公开API ====================
+
+    public EncoderConfig getConfig() {
+        return mConfig;
+    }
 
     /**
      * 初始化编码引擎
@@ -229,13 +237,13 @@ public class EncoderEngine {
      * 创建视频编码格式配置
      */
     private MediaFormat createVideoFormat() {
-        MediaFormat format = MediaFormat.createVideoFormat(MIME_TYPE_H264, VIDEO_WIDTH, VIDEO_HEIGHT);
+        MediaFormat format = MediaFormat.createVideoFormat(MIME_TYPE_H264, mConfig.getWidth(), mConfig.getHeight());
 
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SECONDS);
-        format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, mConfig.getBitrate());
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, mConfig.getFrameRate());
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, mConfig.getIFrameInterval());
+        format.setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             applyAdvancedColorSettings(format);
