@@ -122,7 +122,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
 
     override fun initOnCreate(savedInstanceState: Bundle?) {
         // 初始化SIP参数：本地已有保存参数则可直接注册，否则为空需要先进行参数配置
-        val json = SaveKeyValues.getValue("sip_parameter", "") as String
+        val json = SaveKeyValues.getString("sip_parameter", "")
         if (json.isNotBlank()) {
             sipParameter = runCatching {
                 Gson().fromJson<SipParameter>(
@@ -154,7 +154,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         closeCamera()
     }
 
-    @Deprecated("Deprecated in Java")
     override fun onPreviewFrame(data: ByteArray?, camera: Camera?) {
         if (data != null && isPushing) {
             // 复制数据到 Direct Buffer

@@ -43,7 +43,6 @@ import java.util.List;
  * <ul>
  *   <li>最低 API 级别: 26 (Android 8.0)</li>
  *   <li>需要 CAMERA 权限</li>
- *   <li>仅支持后置摄像头</li>
  * </ul>
  */
 public class EncoderEngine {
