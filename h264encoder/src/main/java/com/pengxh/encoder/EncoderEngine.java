@@ -17,6 +17,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
 import android.view.Surface;
+import android.view.SurfaceView;
+import android.view.TextureView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -59,7 +61,7 @@ public class EncoderEngine {
     // ========== Camera2 ==========
     private CameraDevice mCameraDev;
     private CameraCaptureSession mSession;
-    private final CameraSurfaceHolder mPreviewHolder;
+    private final IPreviewTarget mPreviewTarget;
     private Surface mCodecSurface;
 
     // ========== MediaCodec ==========
@@ -87,21 +89,33 @@ public class EncoderEngine {
         void onSessionReady();
     }
 
-    public EncoderEngine(Activity activity, CameraSurfaceHolder previewHolder, H264DataCallback callback) {
-        this(activity, previewHolder, callback, EncoderConfig.createDefault());
+    public EncoderEngine(Activity activity, SurfaceView surfaceView, H264DataCallback callback) {
+        this(activity, null, new SurfaceViewPreviewTarget(surfaceView), callback);
+    }
+
+    public EncoderEngine(Activity activity, TextureView textureView, H264DataCallback callback) {
+        this(activity, null, new TextureViewPreviewTarget(textureView), callback);
+    }
+
+    public EncoderEngine(Activity activity, SurfaceView surfaceView, H264DataCallback callback, @Nullable EncoderConfig config) {
+        this(activity, config, new SurfaceViewPreviewTarget(surfaceView), callback);
+    }
+
+    public EncoderEngine(Activity activity, TextureView textureView, H264DataCallback callback, @Nullable EncoderConfig config) {
+        this(activity, config, new TextureViewPreviewTarget(textureView), callback);
     }
 
     /**
      * @param activity      用于获取 CameraManager 和检查权限
-     * @param previewHolder 预览 Surface 包装
+     * @param previewTarget 预览 Surface 包装
      * @param callback      H.264 编码数据回调
      * @param config        编码参数配置，传 {@code null} 则使用 {@link EncoderConfig#createDefault()}
      */
-    public EncoderEngine(Activity activity, CameraSurfaceHolder previewHolder, H264DataCallback callback, @Nullable EncoderConfig config) {
+    public EncoderEngine(Activity activity, @Nullable EncoderConfig config, @NonNull IPreviewTarget previewTarget, H264DataCallback callback) {
         mActivity = activity;
-        mPreviewHolder = previewHolder;
-        mCallback = callback;
         mConfig = config != null ? config : EncoderConfig.createDefault();
+        mPreviewTarget = previewTarget;
+        mCallback = callback;
     }
 
     //==================== 对外公开API ====================
@@ -164,7 +178,7 @@ public class EncoderEngine {
             mCodecThread = null;
             mCodecHandler = null;
         }
-        mPreviewHolder.release();
+        mPreviewTarget.release();
     }
 
     //==================== 内部编码控制 ====================
@@ -414,7 +428,7 @@ public class EncoderEngine {
         closeCameraSession();
 
         List<Surface> surfaces = new ArrayList<>();
-        surfaces.add(mPreviewHolder.getSurface());
+        surfaces.add(mPreviewTarget.getSurface());
         if (withEncodeSurface && mCodecSurface != null) {
             surfaces.add(mCodecSurface);
         }
@@ -450,7 +464,7 @@ public class EncoderEngine {
 
         try {
             CaptureRequest.Builder builder = mCameraDev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            builder.addTarget(mPreviewHolder.getSurface());
+            builder.addTarget(mPreviewTarget.getSurface());
             if (addCodecTarget && mCodecSurface != null) {
                 builder.addTarget(mCodecSurface);
             }
