@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
  * <p>示例：
  * <pre>{@code
  * EncoderConfig config = new EncoderConfig.Builder()
+ *         .setCameraFacing(CameraFacing.BACK)
  *         .setWidth(720)
  *         .setHeight(1280)
  *         .setFrameRate(25)
@@ -24,6 +25,7 @@ import androidx.annotation.NonNull;
  * </p>
  */
 public class EncoderConfig {
+    private final CameraFacing cameraFacing;
     private final int width;
     private final int height;
     private final int frameRate;
@@ -31,6 +33,7 @@ public class EncoderConfig {
     private final int iFrameInterval;
 
     private EncoderConfig(Builder b) {
+        this.cameraFacing = b.cameraFacing;
         this.width = b.width;
         this.height = b.height;
         this.frameRate = b.frameRate;
@@ -40,6 +43,10 @@ public class EncoderConfig {
 
     public static EncoderConfig createDefault() {
         return new Builder().build();
+    }
+
+    public CameraFacing getCameraFacing() {
+        return cameraFacing;
     }
 
     public int getWidth() {
@@ -66,6 +73,7 @@ public class EncoderConfig {
     @Override
     public String toString() {
         return "EncoderConfig{"
+                + "facing=" + cameraFacing + ", "
                 + width + "x" + height
                 + "@" + frameRate + "fps,"
                 + (bitrate / 1000) + "kbps,"
@@ -74,11 +82,21 @@ public class EncoderConfig {
     }
 
     public static final class Builder {
+        private CameraFacing cameraFacing = CameraFacing.BACK;
         private int width = 1280;
         private int height = 720;
         private int frameRate = 30;
-        private int bitrate = 4_000_000;
+        private int bitrate = 2_000_000;
         private int iFrameInterval = 1;
+
+        /**
+         * 设置摄像头朝向，默认为后置
+         */
+        public Builder setCameraFacing(CameraFacing cameraFacing) {
+            checkArgument(cameraFacing != null, "facing must not be null");
+            this.cameraFacing = cameraFacing;
+            return this;
+        }
 
         /**
          * 设置视频宽度，必须为正偶数（编码器硬性要求）

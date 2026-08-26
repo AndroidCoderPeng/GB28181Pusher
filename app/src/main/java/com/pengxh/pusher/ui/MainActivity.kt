@@ -50,7 +50,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.experimental.and
 
-@Suppress("DEPRECATION")
 class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Callback,
     Camera.PreviewCallback, YuvEncoder.H264DataCallback {
 

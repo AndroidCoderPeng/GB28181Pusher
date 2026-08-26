@@ -521,7 +521,15 @@ public class EncoderEngine {
 
         CameraManager cameraManager = mActivity.getSystemService(CameraManager.class);
         try {
-            String cameraId = findBackCameraId(cameraManager);
+            String cameraId = null;
+            for (String id : cameraManager.getCameraIdList()) {
+                CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(id);
+                Integer facing = characteristics.get(CameraCharacteristics.LENS_FACING);
+                if (facing != null && facing == mConfig.getCameraFacing().getValue()) {
+                    Log.d(TAG, "Found camera: " + id);
+                    cameraId = id;
+                }
+            }
             if (cameraId == null) {
                 throw new RuntimeException("No back camera found");
             }
@@ -530,7 +538,7 @@ public class EncoderEngine {
                 @Override
                 public void onOpened(@NonNull CameraDevice camera) {
                     mCamera = camera;
-                    Log.d(TAG, "Camera opened: " + cameraId);
+                    Log.d(TAG, "Camera opened: " + camera.getId());
                     buildSession(false, null);
                 }
 
@@ -549,18 +557,6 @@ public class EncoderEngine {
         } catch (CameraAccessException e) {
             notifyError(e);
         }
-    }
-
-    private String findBackCameraId(CameraManager cm) throws CameraAccessException {
-        for (String cameraId : cm.getCameraIdList()) {
-            CameraCharacteristics c = cm.getCameraCharacteristics(cameraId);
-            Integer facing = c.get(CameraCharacteristics.LENS_FACING);
-            if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                Log.d(TAG, "Found back camera: " + cameraId);
-                return cameraId;
-            }
-        }
-        return null;
     }
 
     /**
