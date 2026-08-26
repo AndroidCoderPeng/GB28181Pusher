@@ -64,13 +64,13 @@ object GB28181Pusher {
     )
 
     /**
-     * @param bytes 编码后的 H.264 数据，是标准 AVCC 格式
+     * @param bytes 编码后的 H.264 数据，AVCC / AnnexB 均可
      * @param ptsUs 显示时间戳（微秒）
      */
     external fun pushVideoFrameBytes(bytes: ByteArray, ptsUs: Long)
 
     /**
-     * @param buffer 编码后的 H.264 数据，是标准 AVCC 格式
+     * @param buffer 编码后的 H.264 数据，AVCC / AnnexB 均可
      * @param ptsUs 显示时间戳（微秒）
      */
     external fun pushVideoFrameBuffer(buffer: ByteBuffer, ptsUs: Long)

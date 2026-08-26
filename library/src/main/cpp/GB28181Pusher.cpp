@@ -244,7 +244,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject thiz, jobject buffer,
                                                          jlong pts_us) {
-
+    // 需要根据数据起始码判断是 AVCC 还是 Annex B
 }
 
 extern "C"
