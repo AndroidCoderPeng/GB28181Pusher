@@ -14,6 +14,7 @@
 #include "src/sip/sip_manager.hpp"
 #include "src/stream/ps_muxer.hpp"
 #include "src/logger.hpp"
+#include "h264_splitter.hpp"
 #include "libyuv.h"
 
 #define TAG "JNI-GB28181Pusher"
@@ -224,6 +225,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
         return;
     }
 
+    // 拷贝到本地 vector，避免持有 Java 端数组引用
     std::vector<uint8_t> h264_buffer(len);
     env->GetByteArrayRegion(bytes, 0, len, reinterpret_cast<jbyte *>(h264_buffer.data()));
 
@@ -236,8 +238,23 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
     // 90kHz = 90/1000 μs，先除法避免溢出
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
-    // 封装 H.264 帧
-    PsMuxer::get()->write_video_frame(h264_buffer.data(), len, pts_90kHz);
+    auto format = h264_splitter::detect_format(h264_buffer.data(), len);
+    if (format == h264_splitter::H264Format::AnnexB) {
+        PsMuxer::get()->write_video_frame(h264_buffer.data(), len, pts_90kHz);
+        return;
+    }
+
+    if (format == h264_splitter::H264Format::Avcc) {
+        std::vector<uint8_t> annex_b;
+        if (!h264_splitter::avcc_to_annex_b(h264_buffer.data(), len, annex_b)) {
+            Logger::tag(TAG).e("Failed to convert AVCC to Annex B");
+            return;
+        }
+        PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
+        return;
+    }
+
+    Logger::tag(TAG).e("Unknown H.264 format");
 }
 
 extern "C"
@@ -252,7 +269,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
     // 90kHz = 90/1000 μs，先除法避免溢出
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
-    std::vector<uint8_t> h264_buffer;
+    // 拷贝到本地 vector
     auto *src = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
     const auto data_size = static_cast<size_t>(size);
     if (src == nullptr || data_size <= 4) {
@@ -260,58 +277,26 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
         return;
     }
 
-    h264_buffer.assign(src, src + data_size);
-    auto length = h264_buffer.size();
+    std::vector<uint8_t> h264_buffer(src, src + data_size);
+    const auto length = h264_buffer.size();
 
-    // Annex B：以 0x00000001 或 0x000001 起始码开头
-    // AVCC  ：以 4 字节大端 NALU 长度开头
-    bool is_annex_b = (h264_buffer[0] == 0x00 && h264_buffer[1] == 0x00 && (h264_buffer[2] == 0x01
-            || (h264_buffer[2] == 0x00 && h264_buffer[3] == 0x01)));
-
-    if (is_annex_b) {
+    auto format = h264_splitter::detect_format(h264_buffer.data(), length);
+    if (format == h264_splitter::H264Format::AnnexB) {
         PsMuxer::get()->write_video_frame(h264_buffer.data(), length, pts_90kHz);
         return;
     }
 
-    // 视为 AVCC 格式（4 字节大端长度前缀 + NALU 数据）
-    // 需要在每个 NALU 前插入起始码 0x00 0x00 0x00 0x01
-    static const uint8_t START_CODE[4] = {0x00, 0x00, 0x00, 0x01};
-
-    std::vector<uint8_t> annex_b;
-    annex_b.reserve(length + 64); // 预留若干起始码空间
-
-    size_t offset = 0;
-    while (offset + 4 <= length) {
-        // 读取 4 字节大端长度
-        uint32_t nalu_len = (static_cast<uint32_t>(src[offset]) << 24) |
-                (static_cast<uint32_t>(src[offset + 1]) << 16) |
-                (static_cast<uint32_t>(src[offset + 2]) << 8) |
-                static_cast<uint32_t>(src[offset + 3]);
-        offset += 4;
-
-        // 长度合理性校验：避免解析错误导致后续帧全部错位
-        if (nalu_len == 0 || offset + nalu_len > length) {
-            Logger::tag(TAG).e_fmt("Invalid AVCC NALU length=%u at offset=%zu (remaining=%zu)",
-                                   nalu_len,
-                                   offset - 4,
-                                   length - (offset - 4));
+    if (format == h264_splitter::H264Format::Avcc) {
+        std::vector<uint8_t> annex_b;
+        if (!h264_splitter::avcc_to_annex_b(h264_buffer.data(), length, annex_b)) {
+            Logger::tag(TAG).e("Failed to convert AVCC to Annex B");
             return;
         }
-
-        // 写入起始码
-        annex_b.insert(annex_b.end(), START_CODE, START_CODE + 4);
-        // 写入 NALU 数据
-        annex_b.insert(annex_b.end(), src + offset, src + offset + nalu_len);
-        offset += nalu_len;
-    }
-
-    if (annex_b.empty()) {
-        Logger::tag(TAG).e("No valid NALUs found in AVCC buffer");
+        PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
         return;
     }
 
-    // 封装 H.264 帧
-    PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
+    Logger::tag(TAG).e("Unknown H.264 format");
 }
 
 extern "C"

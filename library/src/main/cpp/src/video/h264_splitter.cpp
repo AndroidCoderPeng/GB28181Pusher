@@ -78,4 +78,70 @@ namespace h264_splitter {
         }
         return nalu_vector.size();
     }
+
+// Annex B：以 0x00000001 或 0x000001 起始码开头
+// AVCC  ：以 4 字节大端 NALU 长度开头
+H264Format detect_format(const uint8_t *frame, size_t frame_size) {
+    if (frame == nullptr || frame_size < 4) {
+        return H264Format::Unknown;
+    }
+
+    // Annex B 起始码：3 字节 00 00 01 或 4 字节 00 00 00 01
+    if (frame[0] == 0x00 && frame[1] == 0x00 && (frame[2] == 0x01
+            || (frame[2] == 0x00 && frame[3] == 0x01))) {
+        return H264Format::AnnexB;
+    }
+
+    // 视为 AVCC（4 字节大端长度）
+    // 长度合理性校验：NALU 长度必须 > 0 且 <= 剩余字节数
+    uint32_t nalu_len = (static_cast<uint32_t>(frame[0]) << 24) |
+            (static_cast<uint32_t>(frame[1]) << 16) |
+            (static_cast<uint32_t>(frame[2]) << 8) |
+            static_cast<uint32_t>(frame[3]);
+
+    if (nalu_len > 0 && static_cast<size_t>(nalu_len) + 4 <= frame_size) {
+        return H264Format::Avcc;
+    }
+
+    return H264Format::Unknown;
+}
+
+bool avcc_to_annex_b(const uint8_t *avcc, size_t avcc_size, std::vector<uint8_t> &annex_b) {
+    if (avcc == nullptr || avcc_size == 0) {
+        return false;
+    }
+
+    // 4 字节起始码
+    static const uint8_t START_CODE[4] = {0x00, 0x00, 0x00, 0x01};
+
+    annex_b.clear();
+    annex_b.reserve(avcc_size + 64); // 预留若干起始码空间
+
+    size_t offset = 0;
+    while (offset + 4 <= avcc_size) {
+        // 读取 4 字节大端长度
+        uint32_t nalu_len = (static_cast<uint32_t>(avcc[offset]) << 24) |
+                (static_cast<uint32_t>(avcc[offset + 1]) << 16) |
+                (static_cast<uint32_t>(avcc[offset + 2]) << 8) |
+                static_cast<uint32_t>(avcc[offset + 3]);
+        offset += 4;
+
+        // 长度合理性校验：避免解析错误导致后续帧全部错位
+        if (nalu_len == 0 || offset + nalu_len > avcc_size) {
+            Logger::tag(LOG_TAG).e_fmt("Invalid AVCC NALU length=%u at offset=%zu (remaining=%zu)",
+                                       nalu_len,
+                                       offset - 4,
+                                       avcc_size - (offset - 4));
+            return false;
+        }
+
+        // 写入起始码
+        annex_b.insert(annex_b.end(), START_CODE, START_CODE + 4);
+        // 写入 NALU 数据
+        annex_b.insert(annex_b.end(), avcc + offset, avcc + offset + nalu_len);
+        offset += nalu_len;
+    }
+
+    return !annex_b.empty();
+}
 }
