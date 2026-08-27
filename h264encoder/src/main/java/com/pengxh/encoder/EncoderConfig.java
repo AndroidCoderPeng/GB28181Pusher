@@ -26,8 +26,8 @@ import androidx.annotation.NonNull;
  */
 public class EncoderConfig {
     private final CameraFacing cameraFacing;
-    private final int width;
-    private final int height;
+    private int width;
+    private int height;
     private final int frameRate;
     private final int bitrate;
     private final int iFrameInterval;
@@ -47,6 +47,11 @@ public class EncoderConfig {
 
     public CameraFacing getCameraFacing() {
         return cameraFacing;
+    }
+
+    public void updateSize(int width, int height) {
+        this.width = width;
+        this.height = height;
     }
 
     public int getWidth() {
@@ -83,8 +88,8 @@ public class EncoderConfig {
 
     public static final class Builder {
         private CameraFacing cameraFacing = CameraFacing.BACK;
-        private int width = 1280;
-        private int height = 720;
+        private int width = 720;
+        private int height = 1280;
         private int frameRate = 30;
         private int bitrate = 2_000_000;
         private int iFrameInterval = 1;
