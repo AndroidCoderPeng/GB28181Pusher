@@ -2,8 +2,8 @@ package com.pengxh.pusher.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.PixelFormat
-import android.hardware.Camera
+import android.graphics.Color
+import android.hardware.camera2.CameraCharacteristics
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -13,23 +13,21 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.util.Log
-import android.view.SurfaceHolder
 import android.view.View
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.pengxh.encoder.EncoderEngine
+import com.pengxh.encoder.H264DataCallback
+import com.pengxh.encoder.utils.EncoderConfig
 import com.pengxh.kt.lite.base.KotlinBaseActivity
 import com.pengxh.kt.lite.extensions.show
-import com.pengxh.kt.lite.extensions.timestampToCompleteDate
 import com.pengxh.kt.lite.utils.SaveKeyValues
 import com.pengxh.media.GB28181Pusher
 import com.pengxh.media.utils.SipEventCallback
 import com.pengxh.media.utils.SipParameter
-import com.pengxh.media.utils.WatermarkOverlay
-import com.pengxh.media.utils.YuvEncoder
 import com.pengxh.pusher.databinding.ActivityMainBinding
-import com.pengxh.pusher.extensions.chooseOptimalSize
 import com.pengxh.pusher.extensions.clear
 import com.pengxh.pusher.utils.NetworkHelper
 import kotlinx.coroutines.Dispatchers
@@ -44,14 +42,12 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.experimental.and
 
-class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Callback,
-    Camera.PreviewCallback, YuvEncoder.H264DataCallback {
+class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     private val kTag = "MainActivity"
     private val context by lazy { this@MainActivity }
@@ -65,35 +61,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     @Volatile
     private var isRegistered = false
 
-    // 相机
-    private var camera: Camera? = null
-    private lateinit var optimalSize: Camera.Size
-    private val rotation = 90
-
-    // YUV 数据
-    private lateinit var inputBuffer: ByteBuffer // 使用 Direct ByteBuffer 避免 JNI 拷贝
-    private lateinit var outputBuffer: ByteBuffer
-
-    @Volatile
-    private lateinit var rotatedYuv: ByteArray
-    private val yuvDataChannel = Channel<ByteArray>(25) // 25帧缓冲（1s数据）
-
-    // 水印
-    private lateinit var watermarkOverlay: WatermarkOverlay
-    private lateinit var watermarkedBuffer: ByteArray
+    // 相机 + 编码器
+    private var encoderEngine: EncoderEngine? = null
 
     // 上行音频
     private var audioRecord: AudioRecord? = null
-    private var startTimeNs = 0L
+    private var ptsUs = 0L
     private val pcmDataChannel = Channel<Pair<ShortArray, Long>>(50)
-    private var encodeJob: Job? = null
-
-    // 硬编码
-    private val yuvEncoder = YuvEncoder()
-
-    // 媒体推送
-    @Volatile
-    private var isPushing = false
 
     // 音频对讲播放
     @Volatile
@@ -109,7 +83,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
     private val receivedRawChannel = Channel<ByteArray>(50)
 
     override fun setupTopBarLayout() {
-
+        window.statusBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.setSystemBarsAppearance(0, 0)
+        } else {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        }
     }
 
     override fun initViewBinding(): ActivityMainBinding {
@@ -131,177 +112,42 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             }.getOrNull()
         }
 
-        binding.textureView.holder.addCallback(this)
-    }
-
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        openCamera(holder)
-    }
-
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        camera?.let {
-            it.stopPreview()
-            try {
-                it.setPreviewDisplay(holder)
-                it.startPreview()
-            } catch (e: Exception) {
-                Log.w(kTag, "Error starting camera preview: ${e.message}")
-            }
-        }
-    }
-
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        closeCamera()
-    }
-
-    override fun onPreviewFrame(data: ByteArray?, camera: Camera?) {
-        if (data != null && isPushing) {
-            // 复制数据到 Direct Buffer
-            inputBuffer.clear()
-            inputBuffer.put(data)
-            inputBuffer.flip()
-
-            // 调用 Native 旋转，直接操作 Direct Buffer
-            GB28181Pusher.rotateYuv(
-                inputBuffer, optimalSize.width, optimalSize.height, rotation, outputBuffer
-            )
-
-            // 从 outputBuffer 读取到 byte[] 给编码器
-            outputBuffer.clear()
-            outputBuffer.get(rotatedYuv)
-            if (yuvDataChannel.trySend(rotatedYuv).isFailure) {
-                Log.w(kTag, "yuv channel full, dropping frame")
-            }
-        }
-        camera?.addCallbackBuffer(data)
-    }
-
-    /**
-     * - h264，即载荷（payload）
-     * */
-    override fun onYuvEncoded(bytes: ByteArray, ptsUs: Long) {
-        if (isPushing) {
-            GB28181Pusher.pushVideoFrameBytes(bytes, ptsUs)
-        }
-    }
-
-    private fun openCamera(holder: SurfaceHolder) {
-        try {
-            val result = ActivityCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            if (result != PackageManager.PERMISSION_GRANTED) {
-                Log.w(kTag, "openCamera: 缺少相机权限")
-                return
-            }
-            // 获取后置摄像头实例
-            val cameraCount = Camera.getNumberOfCameras()
-            var backCameraId = -1
-
-            for (i in 0 until cameraCount) {
-                val cameraInfo = Camera.CameraInfo()
-                Camera.getCameraInfo(i, cameraInfo)
-                if (cameraInfo.facing == Camera.CameraInfo.CAMERA_FACING_BACK) {
-                    backCameraId = i
-                    break
-                }
-            }
-
-            if (backCameraId == -1) {
-                Log.w(kTag, "No back camera found")
-                return
-            }
-
-            camera = Camera.open(backCameraId)
-            camera?.let {
-                val parameters = it.parameters
-                val supportedPreviewSizes = parameters.supportedPreviewSizes
-
-                // 选择合适的预览尺寸
-                optimalSize = supportedPreviewSizes.chooseOptimalSize(720, 1280).apply {
-                    parameters.setPreviewSize(width, height)
-                    /**
-                     * 分配预览缓冲区
-                     *
-                     * 这是YUV420格式的存储特点：
-                     * 每个像素都需要存储亮度(Y)信息 - 1个字节
-                     * 每4个像素共享一组色度(U、V)信息 - 各0.5个字节
-                     * 所以平均每个像素需要1.5个字节(即3/2)
-                     * */
-                    val bufferSize = width * height * 3 / 2
-
-                    // 使用 Direct ByteBuffer 替代 byte[]
-                    inputBuffer = ByteBuffer.allocateDirect(bufferSize)
-                    outputBuffer = ByteBuffer.allocateDirect(bufferSize)
-
-                    // 旋转后的YUV420数据
-                    rotatedYuv = ByteArray(bufferSize)
-
-                    // 添加缓冲区
-                    val cameraBuffer = ByteArray(bufferSize)
-                    it.addCallbackBuffer(cameraBuffer)
-                }
-                // 设置预览格式为NV21
-                parameters.previewFormat = PixelFormat.YCbCr_420_SP
-
-                // 启用硬件视频防抖（如果设备支持）
-                if (parameters.isVideoStabilizationSupported) {
-                    parameters.videoStabilization = true
-                    Log.d(kTag, "openCamera: 硬件视频防抖已启用")
+        val config = EncoderConfig.Builder()
+            .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
+            .setWidth(720)
+            .setHeight(1280)
+            .setFrameRate(25)
+            .setBitrate(2_000_000)
+            .setIFrameInterval(1)
+            .build()
+        encoderEngine =
+            EncoderEngine(this, config, binding.textureView, null, object : H264DataCallback {
+                override fun onFrameEncoded(
+                    buffer: ByteBuffer?,
+                    size: Int,
+                    ptsUs: Long,
+                    isKeyFrame: Boolean
+                ) {
+                    buffer?.let {
+                        GB28181Pusher.pushVideoFrameBuffer(it, size, ptsUs)
+                    }
                 }
 
-                // 添加自动对焦设置
-                if (parameters.supportedFocusModes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO)) {
-                    parameters.focusMode = Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO
-                } else if (parameters.supportedFocusModes.contains(Camera.Parameters.FOCUS_MODE_AUTO)) {
-                    parameters.focusMode = Camera.Parameters.FOCUS_MODE_AUTO
+                override fun onEncoderError(e: java.lang.Exception?) {
+
                 }
-
-                // 降低曝光时间，减少运动模糊
-                if (parameters.isAutoExposureLockSupported) {
-                    parameters.autoExposureLock = false
-                }
-
-                it.parameters = parameters
-
-                // 设置预览显示（竖屏预览）
-                it.setDisplayOrientation(rotation)
-                it.setPreviewDisplay(holder)
-                it.setPreviewCallbackWithBuffer(this@MainActivity)
-
-                // 开始预览
-                it.startPreview()
+            }).apply {
+                start()
             }
-        } catch (e: RuntimeException) {
-            Log.e(kTag, "openCamera failed: ${e.message}", e)
-            camera?.release()
-            camera = null
-        }
-    }
-
-    private fun closeCamera() {
-        if (yuvEncoder.isInitialized()) {
-            yuvEncoder.release()
-        }
-
-        try {
-            camera?.let {
-                it.stopPreview()
-                it.setPreviewCallback(null)
-                it.release()
-            }
-            camera = null
-        } catch (e: Exception) {
-            Log.w(kTag, "Error closing camera: ${e.message}")
-        }
-        stopAudioRecording()
     }
 
     override fun initEvent() {
         binding.watermarkCheckBox.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                binding.watermarkView.visibility = View.VISIBLE
-            } else {
-                binding.watermarkView.visibility = View.GONE
-            }
+//            if (isChecked) {
+//                binding.watermarkView.visibility = View.VISIBLE
+//            } else {
+//                binding.watermarkView.visibility = View.GONE
+//            }
         }
 
         binding.configButton.setOnClickListener {
@@ -377,7 +223,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         binding.registerButton.isEnabled = true
                         isRegistered = true
                         binding.registerButton.text = "注销流媒体"
-                        initYuvEncoder()
+                        initAudioFile()
                     }
 
                     201 -> { // 注销成功
@@ -386,28 +232,22 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                         isRegistered = false
 
                         // 停止推流相关资源
-                        if (isPushing) {
-                            isPushing = false
-                            yuvDataChannel.clear()
-                            yuvEncoder.release()
-                            stopAudioRecording()
-                            stopIntercomAudio()
-                            receivedPcmChannel.clear()
-                            flushRawAudioFile()
-                            receivedRawChannel.clear()
-                        }
+                        encoderEngine?.setEncodingEnable(false)
+                        stopAudioRecording()
+                        stopIntercomAudio()
+                        receivedPcmChannel.clear()
+                        flushRawAudioFile()
+                        receivedRawChannel.clear()
                         GB28181Pusher.releaseMuxer()
                     }
 
                     2100 -> { // 开始推流
-                        isPushing = true
-                        startEncodeFrame()
+                        encoderEngine?.setEncodingEnable(true)
                         startRecording()
                     }
 
                     2101 -> { // 停止推流
-                        isPushing = false
-                        yuvDataChannel.clear()
+                        encoderEngine?.setEncodingEnable(false)
                         stopAudioRecording()
                         stopIntercomAudio()
                         receivedPcmChannel.clear()
@@ -454,25 +294,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         }
     }
 
-    private fun initYuvEncoder() {
-        // 先释放旧的，避免反复注册导致泄漏
-        if (::watermarkOverlay.isInitialized) {
-            watermarkOverlay.release()
-        }
-
-        startTimeNs = System.nanoTime()
-        val (rotatedWidth, rotatedHeight) = if (rotation == 90 || rotation == 270) {
-            Pair(optimalSize.height, optimalSize.width)
-        } else {
-            Pair(optimalSize.width, optimalSize.height)
-        }
-        if (!yuvEncoder.prepare(rotatedWidth, rotatedHeight, startTimeNs, 25, this)) {
-            GB28181Pusher.releaseMuxer()
-        }
-        watermarkOverlay = WatermarkOverlay(rotatedWidth, rotatedHeight)
-        watermarkedBuffer = ByteArray(rotatedWidth * rotatedHeight * 3 / 2)
-
-        // 保存对讲文件
+    private fun initAudioFile() {
         val audioDir = File(this.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "")
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
         pcmAudioFile = File(audioDir.toString() + File.separator + "AUD_" + timeStamp + ".pcm")
@@ -490,51 +312,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                 rawAudioFile.createNewFile()
             } catch (e: IOException) {
                 e.printStackTrace()
-            }
-        }
-    }
-
-    private fun startEncodeFrame() {
-        if (encodeJob?.isActive == true) {
-            Log.w(kTag, "startEncodeFrame: 已在编码中")
-            return
-        }
-
-        val company = "Casic"
-        val location = "北京市海淀区永定路52号"
-        encodeJob = lifecycleScope.launch(Dispatchers.IO) {
-            var time = ""
-            var lastTimeUpdate = 0L
-            while (isActive && isPushing) {
-                val frame = withTimeoutOrNull(100) {
-                    yuvDataChannel.receive()
-                } ?: continue  // 超时后继续循环
-
-                try {
-                    if (binding.watermarkCheckBox.isChecked) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastTimeUpdate >= 200) {
-                            time = now.timestampToCompleteDate()
-                            lastTimeUpdate = now
-                            withContext(Dispatchers.Main) {
-                                binding.watermarkView.text = "$company\n$time\n$location"
-                            }
-                        }
-
-                        // 画面帧添加水印
-                        watermarkOverlay.addWatermark(
-                            frame, company, time, location, watermarkedBuffer
-                        )
-
-                        // 编码带水印的帧
-                        yuvEncoder.encodeFrame(watermarkedBuffer)
-                    } else {
-                        // 编码原始帧
-                        yuvEncoder.encodeFrame(frame)
-                    }
-                } catch (e: Exception) {
-                    Log.w(kTag, "编码协程异常", e)
-                }
             }
         }
     }
@@ -583,10 +360,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                     // 生产者-子协程1
                     launch {
                         try {
-                            while (isPushing && isActive) {
+                            while (isActive) {
                                 val readSize = it.read(pcmBuffer, 0, pcmBuffer.size)
                                 if (readSize > 0) {
-                                    val ptsUs = (System.nanoTime() - startTimeNs) / 1000L
+                                    val ptsUs = (System.currentTimeMillis() - ptsUs) * 1000L
                                     val pcm = pcmBuffer.copyOf(readSize)
                                     val packet = Pair(pcm, ptsUs)
                                     if (pcmDataChannel.trySend(packet).isFailure) {
@@ -605,7 +382,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
                     // 消费者-子协程2
                     launch {
                         for (packet in pcmDataChannel) {
-                            if (!isPushing) break
                             val (pcm, ptsUs) = packet
                             GB28181Pusher.pushAudioFrame(pcm, ptsUs)
                         }
@@ -633,14 +409,21 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
             val minBufferSize = AudioTrack.getMinBufferSize(
                 sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT
             )
-            val audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-            val audioFormat = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate).setChannelMask(channelConfig).build()
-            audioTrack =
-                AudioTrack.Builder().setAudioAttributes(audioAttributes).setAudioFormat(audioFormat)
-                    .setBufferSizeInBytes(4 * minBufferSize).setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val audioFormat = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(channelConfig)
+                .build()
+            audioTrack = AudioTrack.Builder()
+                .setAudioAttributes(audioAttributes)
+                .setAudioFormat(audioFormat)
+                .setBufferSizeInBytes(4 * minBufferSize)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
         }
         Log.d(kTag, "initAudioTrack: 对讲音频初始化成功")
     }
@@ -743,46 +526,18 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(), SurfaceHolder.Ca
         receivedRawSaveJob = null
     }
 
-    private fun generateSerialNumber(): String {
-        val hardwareInfo = StringBuilder()
-
-        // 添加基础硬件信息
-        hardwareInfo.append(Build.BOARD)
-        hardwareInfo.append(Build.BRAND)
-        hardwareInfo.append(Build.DEVICE)
-        hardwareInfo.append(Build.MODEL)
-        hardwareInfo.append(Build.PRODUCT)
-
-        // 添加系统属性
-        hardwareInfo.append(Build.FINGERPRINT)
-        hardwareInfo.append(Build.HARDWARE)
-
-        // 生成MD5哈希作为设备序列号
-        val md5 = MessageDigest.getInstance("MD5")
-        val hashBytes = md5.digest(hardwareInfo.toString().toByteArray())
-        val serialNumber = hashBytes.joinToString("") { "%02x".format(it) }
-        Log.d(kTag, "SerialNumber: $serialNumber")
-        return serialNumber
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        closeCamera()
+        GB28181Pusher.shutdown()
 
-        if (::watermarkOverlay.isInitialized) {
-            watermarkOverlay.release()
-        }
-
+        encoderEngine?.release()
         stopAudioRecording()
         stopIntercomAudio()
         flushRawAudioFile()
 
         // 关闭所有 channel
-        yuvDataChannel.close()
         pcmDataChannel.close()
         receivedPcmChannel.close()
         receivedRawChannel.close()
-
-        GB28181Pusher.shutdown()
     }
 }

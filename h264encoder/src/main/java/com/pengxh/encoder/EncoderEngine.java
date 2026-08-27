@@ -22,6 +22,7 @@ import android.util.Pair;
 import android.util.Size;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.TextureView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -36,11 +37,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * H.264 编码引擎，基于 Camera2 + MediaCodec
+ * H.264 编码引擎，基于 Camera2 + OpenGL + MediaCodec
+ *
+ * <p>数据流：Camera2 → SurfaceTexture(OES) → OpenGL(Filter 管线) → MediaCodec 硬编码</p>
  *
  * <p>功能特性：
  * <ul>
  *   <li>硬编码 H.264 视频</li>
+ *   <li>相机帧经 OpenGL 层处理后再编码，便于后续叠加滤镜/水印/旋转</li>
  *   <li>支持动态启动/停止编码</li>
  *   <li>编码参数通过 {@link EncoderConfig} 注入，可灵活配置分辨率、帧率、码率、关键帧间隔</li>
  * </ul>
@@ -64,7 +68,7 @@ public class EncoderEngine {
     // ========== Camera2 ==========
     private volatile CameraDevice mCamera;
     private volatile CameraCaptureSession mSession;
-    private final IPreviewTarget mPreviewTarget;
+    private final EglRenderLayer mGlLayer;
     private Surface mCodecSurface;
 
     // ========== MediaCodec ==========
@@ -92,15 +96,16 @@ public class EncoderEngine {
     }
 
     /**
-     * @param activity      用于获取 CameraManager 和检查权限
-     * @param previewTarget 预览 Surface 包装
-     * @param callback      H.264 编码数据回调
-     * @param config        编码参数配置，传 {@code null} 则使用 {@link EncoderConfig#createDefault()}
+     * @param activity    用于获取 CameraManager 和检查权限
+     * @param config      编码参数配置，传 {@code null} 则使用 {@link EncoderConfig#createDefault()}
+     * @param textureView 预览用的 TextureView（预览画面由 GL 层渲染输出）
+     * @param filter      帧处理滤镜，传 {@code null} 则直通不处理
+     * @param callback    H.264 编码数据回调
      */
-    public EncoderEngine(Activity activity, @Nullable EncoderConfig config, @NonNull IPreviewTarget previewTarget, H264DataCallback callback) {
+    public EncoderEngine(Activity activity, @Nullable EncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, H264DataCallback callback) {
         mActivity = activity;
         mConfig = config != null ? config : EncoderConfig.createDefault();
-        mPreviewTarget = previewTarget;
+        mGlLayer = new EglRenderLayer(textureView, filter);
         mH264DataCallback = callback;
     }
 
@@ -116,6 +121,9 @@ public class EncoderEngine {
         mCodecThread = new HandlerThread("CodecWorker");
         mCodecThread.start();
         mCodecHandler = new Handler(mCodecThread.getLooper());
+
+        // 启动 GL 层，拿到相机应写入的 Surface
+        mGlLayer.start();
         openCamera();
     }
 
@@ -211,7 +219,10 @@ public class EncoderEngine {
             width = result.first.getWidth();
             height = result.first.getHeight();
         }
-        mPreviewTarget.setFixedSize(width, height);
+        // 同步 GL 层的帧尺寸（SurfaceTexture 的 defaultBufferSize）
+        mGlLayer.setFrameSize(width, height);
+        // 同步编码器的宽高（编码尺寸与相机输出尺寸一致）
+        mConfig.updateSize(width, height);
     }
 
     /**
@@ -229,10 +240,12 @@ public class EncoderEngine {
         closeCameraSession();
 
         List<Surface> surfaces = new ArrayList<>();
-        surfaces.add(mPreviewTarget.getSurface());
-        if (withEncodeSurface && mCodecSurface != null) {
-            surfaces.add(mCodecSurface);
-        }
+//        surfaces.add(mPreviewTarget.getSurface());
+//        if (withEncodeSurface && mCodecSurface != null) {
+//            surfaces.add(mCodecSurface);
+//        }
+        // 相机只输出到 GL 层的输入 Surface（由内部 SurfaceTexture 提供）
+        surfaces.add(mGlLayer.getCameraInputSurface());
 
         try {
             mCamera.createCaptureSession(surfaces, new CameraCaptureSession.StateCallback() {
@@ -265,10 +278,12 @@ public class EncoderEngine {
 
         try {
             CaptureRequest.Builder builder = mCamera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            builder.addTarget(mPreviewTarget.getSurface());
-            if (addCodecTarget && mCodecSurface != null) {
-                builder.addTarget(mCodecSurface);
-            }
+//            builder.addTarget(mPreviewTarget.getSurface());
+//            if (addCodecTarget && mCodecSurface != null) {
+//                builder.addTarget(mCodecSurface);
+//            }
+            // 相机只输出到 GL 层输入 Surface
+            builder.addTarget(mGlLayer.getCameraInputSurface());
             mSession.setRepeatingRequest(builder.build(), null, null);
         } catch (CameraAccessException e) {
             notifyError(e);
@@ -353,6 +368,9 @@ public class EncoderEngine {
                     mCodec = MediaCodec.createEncoderByType(MIME_TYPE_H264);
                     mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                     mCodecSurface = mCodec.createInputSurface();
+
+                    // 编码器输入 Surface 交给 GL 层作为渲染目标
+                    mGlLayer.setEncoderOutputSurface(mCodecSurface);
 
                     Log.d(TAG, "MediaCodec initialized successfully");
                     callback.onDone(true);
@@ -576,7 +594,9 @@ public class EncoderEngine {
             mCodecThread = null;
             mCodecHandler = null;
         }
-        mPreviewTarget.release();
+
+        // 释放 GL 层
+        mGlLayer.release();
     }
 
     /**
@@ -599,6 +619,9 @@ public class EncoderEngine {
      * 安全释放 MediaCodec 和 Surface
      */
     private void safeReleaseCodec() {
+        // 先通知 GL 层移除编码输出目标
+        mGlLayer.setEncoderOutputSurface(null);
+
         if (mCodec != null) {
             try {
                 mCodec.stop();
