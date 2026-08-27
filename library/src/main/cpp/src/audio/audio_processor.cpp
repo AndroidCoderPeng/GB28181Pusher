@@ -83,7 +83,7 @@ static constexpr int16_t alaw_decode_table[256] = {
 };
 
 namespace audio_processor {
-     uint8_t linear_to_ulaw(const int16_t pcm) {
+    uint8_t linear_to_ulaw(const int16_t pcm) {
         // 步骤1：提取符号位（第 15 位）
         const uint8_t sign = (pcm >> 8) & 0x80;
 
@@ -139,7 +139,7 @@ namespace audio_processor {
         return ~mulaw_code;
     }
 
-     uint8_t linear_to_alaw(const int16_t pcm) {
+    uint8_t linear_to_alaw(const int16_t pcm) {
         // 步骤1：提取符号位
         const uint8_t sign = (pcm >> 8) & 0x80;
 
