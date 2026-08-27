@@ -8,6 +8,8 @@ public interface IPreviewTarget {
      */
     Surface getSurface();
 
+    void setFixedSize(int width, int height);
+
     /**
      * Surface就绪回调，SurfaceView:surfaceCreated / TextureView:surfaceTextureAvailable
      */

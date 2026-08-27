@@ -20,6 +20,11 @@ public class SurfaceViewPreviewTarget implements IPreviewTarget {
     }
 
     @Override
+    public void setFixedSize(int width, int height) {
+        mHolder.setFixedSize(width, height);
+    }
+
+    @Override
     public void setSurfaceReadyCallback(Runnable onReady) {
         mHolder.addCallback(new SurfaceHolder.Callback() {
             @Override

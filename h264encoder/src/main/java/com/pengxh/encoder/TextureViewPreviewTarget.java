@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 public class TextureViewPreviewTarget implements IPreviewTarget {
     private final TextureView mTextureView;
     private Surface mSurface;
+    private SurfaceTexture mSurfaceTexture;
 
     public TextureViewPreviewTarget(TextureView textureView) {
         mTextureView = textureView;
@@ -20,10 +21,18 @@ public class TextureViewPreviewTarget implements IPreviewTarget {
     }
 
     @Override
+    public void setFixedSize(int width, int height) {
+        if (mSurfaceTexture != null) {
+            mSurfaceTexture.setDefaultBufferSize(width, height);
+        }
+    }
+
+    @Override
     public void setSurfaceReadyCallback(Runnable onReady) {
         mTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surfaceTexture, int width, int height) {
+                mSurfaceTexture = surfaceTexture;
                 mSurface = new Surface(surfaceTexture);
                 if (onReady != null) {
                     onReady.run();
@@ -36,6 +45,7 @@ public class TextureViewPreviewTarget implements IPreviewTarget {
 
             @Override
             public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
+                // 不要在这里置空 mSurfaceTexture，destroyed 后 setDefaultBufferSize 由 available 重建
                 mSurface = null;
                 return true;
             }
@@ -52,6 +62,7 @@ public class TextureViewPreviewTarget implements IPreviewTarget {
             mSurface.release();
             mSurface = null;
         }
+        mSurfaceTexture = null;
         mTextureView.setSurfaceTextureListener(null);
     }
 }
