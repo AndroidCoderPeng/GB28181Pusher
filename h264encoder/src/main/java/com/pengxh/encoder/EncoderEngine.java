@@ -126,8 +126,8 @@ public class EncoderEngine {
             for (String id : cameraManager.getCameraIdList()) {
                 CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(id);
                 Integer facing = characteristics.get(CameraCharacteristics.LENS_FACING);
-                if (facing != null && facing == mConfig.getCameraFacing().getValue()) {
-                    Log.d(TAG, "Found camera: " + id);
+                Log.d(TAG, "camera id=" + id + ", camera facing=" + facing);
+                if (facing != null && facing == mConfig.getCameraFacing()) {
                     cameraId = id;
                 }
             }
@@ -141,48 +141,7 @@ public class EncoderEngine {
                     mCamera = camera;
                     Log.d(TAG, "Camera opened: " + camera.getId());
                     try {
-                        CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(mCamera.getId());
-                        // 选择预览尺寸
-                        StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-                        if (map == null) {
-                            Log.w(TAG, "No stream configuration map");
-                            return;
-                        }
-
-                        // 读取传感器方向和显示方向
-                        int deviceRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
-                        int deviceOrientationDegrees = 0;
-                        switch (deviceRotation) {
-                            case Surface.ROTATION_0:
-                                break;
-                            case Surface.ROTATION_90:
-                                deviceOrientationDegrees = 90;
-                                break;
-                            case Surface.ROTATION_180:
-                                deviceOrientationDegrees = 180;
-                                break;
-                            case Surface.ROTATION_270:
-                                deviceOrientationDegrees = 270;
-                                break;
-                        }
-                        int sensorOrientation = getJpegOrientation(characteristics, deviceOrientationDegrees);
-                        int displayRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
-                        Log.d(TAG, "sensorOrientation=" + sensorOrientation + ", displayRotation=" + displayRotation);
-
-                        // 选择预览尺寸
-                        Size[] sizes = map.getOutputSizes(SurfaceHolder.class);
-                        Pair<Size, Boolean> result = SizeSelector.choosePreviewSize(sizes, mConfig.getWidth(), mConfig.getHeight());
-                        int width;
-                        int height;
-                        if (result.second) {
-                            // 横竖反转匹配到（相机原生横屏 1280x720 → 竖屏 720x1280）
-                            width = result.first.getHeight();
-                            height = result.first.getWidth();
-                        } else {
-                            width = result.first.getWidth();
-                            height = result.first.getHeight();
-                        }
-                        mPreviewTarget.setFixedSize(width, height);
+                        configureCamera(cameraManager);
                     } catch (CameraAccessException e) {
                         throw new RuntimeException(e);
                     }
@@ -204,6 +163,51 @@ public class EncoderEngine {
         } catch (CameraAccessException e) {
             notifyError(e);
         }
+    }
+
+    private void configureCamera(CameraManager cameraManager) throws CameraAccessException {
+        CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(mCamera.getId());
+        // 选择预览尺寸
+        StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (map == null) {
+            Log.w(TAG, "No stream configuration map");
+            return;
+        }
+
+        // 读取传感器方向和显示方向
+        int deviceRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
+        int deviceOrientationDegrees = 0;
+        switch (deviceRotation) {
+            case Surface.ROTATION_0:
+                break;
+            case Surface.ROTATION_90:
+                deviceOrientationDegrees = 90;
+                break;
+            case Surface.ROTATION_180:
+                deviceOrientationDegrees = 180;
+                break;
+            case Surface.ROTATION_270:
+                deviceOrientationDegrees = 270;
+                break;
+        }
+        int sensorOrientation = getJpegOrientation(characteristics, deviceOrientationDegrees);
+        int displayRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
+        Log.d(TAG, "sensorOrientation=" + sensorOrientation + ", displayRotation=" + displayRotation);
+
+        // 选择预览尺寸
+        Size[] sizes = map.getOutputSizes(SurfaceHolder.class);
+        Pair<Size, Boolean> result = SizeSelector.choosePreviewSize(sizes, mConfig.getWidth(), mConfig.getHeight());
+        int width;
+        int height;
+        if (result.second) {
+            // 横竖反转匹配到（相机原生横屏 1280x720 → 竖屏 720x1280）
+            width = result.first.getHeight();
+            height = result.first.getWidth();
+        } else {
+            width = result.first.getWidth();
+            height = result.first.getHeight();
+        }
+        mPreviewTarget.setFixedSize(width, height);
     }
 
     /**
@@ -518,7 +522,7 @@ public class EncoderEngine {
         }
         int deviceOrientation = (deviceOrientationDegrees + 45) / 90 * 90;
         int sign;
-        if (mConfig.getCameraFacing().getValue() == CameraCharacteristics.LENS_FACING_FRONT) {
+        if (mConfig.getCameraFacing() == CameraCharacteristics.LENS_FACING_FRONT) {
             sign = -1;
         } else {
             sign = 1;

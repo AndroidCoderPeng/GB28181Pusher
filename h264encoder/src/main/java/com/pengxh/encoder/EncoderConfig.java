@@ -1,5 +1,6 @@
 package com.pengxh.encoder;
 
+import android.hardware.camera2.CameraCharacteristics;
 import android.util.Log;
 
 import androidx.annotation.IntRange;
@@ -14,7 +15,7 @@ import androidx.annotation.NonNull;
  * <p>示例：
  * <pre>{@code
  * EncoderConfig config = new EncoderConfig.Builder()
- *         .setCameraFacing(CameraFacing.BACK)
+ *         .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
  *         .setWidth(720)
  *         .setHeight(1280)
  *         .setFrameRate(25)
@@ -28,7 +29,7 @@ import androidx.annotation.NonNull;
  */
 public class EncoderConfig {
     private static final String TAG = "EncoderConfig";
-    private final CameraFacing cameraFacing;
+    private final int cameraFacing;
     private int width;
     private int height;
     private final int frameRate;
@@ -48,7 +49,7 @@ public class EncoderConfig {
         return new Builder().build();
     }
 
-    public CameraFacing getCameraFacing() {
+    public int getCameraFacing() {
         return cameraFacing;
     }
 
@@ -91,7 +92,7 @@ public class EncoderConfig {
     }
 
     public static final class Builder {
-        private CameraFacing cameraFacing = CameraFacing.BACK;
+        private int cameraFacing = CameraCharacteristics.LENS_FACING_BACK;
         private int width = 720;
         private int height = 1280;
         private int frameRate = 30;
@@ -101,8 +102,8 @@ public class EncoderConfig {
         /**
          * 设置摄像头朝向，默认为后置
          */
-        public Builder setCameraFacing(CameraFacing cameraFacing) {
-            checkArgument(cameraFacing != null, "facing must not be null");
+        public Builder setCameraFacing(int cameraFacing) {
+            checkArgument(cameraFacing == CameraCharacteristics.LENS_FACING_FRONT || cameraFacing == CameraCharacteristics.LENS_FACING_BACK, "cameraFacing must be LENS_FACING_FRONT or LENS_FACING_BACK");
             this.cameraFacing = cameraFacing;
             return this;
         }
