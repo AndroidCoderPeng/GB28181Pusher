@@ -1,5 +1,7 @@
 package com.pengxh.encoder;
 
+import android.util.Log;
+
 import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
 
@@ -25,6 +27,7 @@ import androidx.annotation.NonNull;
  * </p>
  */
 public class EncoderConfig {
+    private static final String TAG = "EncoderConfig";
     private final CameraFacing cameraFacing;
     private int width;
     private int height;
@@ -52,6 +55,7 @@ public class EncoderConfig {
     public void updateSize(int width, int height) {
         this.width = width;
         this.height = height;
+        Log.d(TAG, "updateSize: " + width + "x" + height);
     }
 
     public int getWidth() {

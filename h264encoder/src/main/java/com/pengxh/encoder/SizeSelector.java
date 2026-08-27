@@ -26,11 +26,11 @@ public class SizeSelector {
             boolean candidateReverse;
             float effectiveRatio;
 
-            if (Math.abs(sizeRatio - targetRatio) <= 0.1f) {
+            if (Math.abs(sizeRatio - targetRatio) <= 0.001f) {
                 // 方向一致（比例直接匹配）
                 candidateReverse = false;
                 effectiveRatio = sizeRatio;
-            } else if (Math.abs(1f / sizeRatio - targetRatio) <= 0.1f) {
+            } else if (Math.abs(1f / sizeRatio - targetRatio) <= 0.001f) {
                 // 方向相反（宽高互换后匹配）
                 candidateReverse = true;
                 effectiveRatio = 1f / sizeRatio;
@@ -58,8 +58,7 @@ public class SizeSelector {
 
             for (Size size : sizes) {
                 long diff = Math.abs((long) size.getWidth() * size.getHeight() - targetArea);
-                boolean sameDirection =
-                        (targetWidth > targetHeight) == (size.getWidth() > size.getHeight());
+                boolean sameDirection = (targetWidth > targetHeight) == (size.getWidth() > size.getHeight());
                 if (sameDirection) {
                     if (diff < forwardMinDiff) {
                         forwardMinDiff = diff;
