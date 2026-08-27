@@ -61,10 +61,10 @@ public class EncoderEngine {
     private volatile EncoderState mState = EncoderState.IDLE;
 
     // ========== Camera2 ==========
-    private CameraDevice mCamera;
+    private volatile CameraDevice mCamera;
     private int mSensorOrientation = 0;
     private int mDisplayRotation = 0;
-    private CameraCaptureSession mSession;
+    private volatile CameraCaptureSession mSession;
     private final IPreviewTarget mPreviewTarget;
     private Surface mCodecSurface;
 
@@ -503,7 +503,6 @@ public class EncoderEngine {
         if (session != null) {
             try {
                 session.stopRepeating();
-                mSession.abortCaptures();
             } catch (IllegalStateException e) {
                 Log.i(TAG, "Session already closed by system", e);
             } catch (CameraAccessException e) {
