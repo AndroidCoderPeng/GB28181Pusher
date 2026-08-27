@@ -578,7 +578,6 @@ public class EncoderEngine {
                             height = result.first.getHeight();
                         }
                         mPreviewTarget.setFixedSize(width, height);
-                        mConfig.updateSize(width, height);
                     } catch (CameraAccessException e) {
                         throw new RuntimeException(e);
                     }
