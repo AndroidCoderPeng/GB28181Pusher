@@ -71,9 +71,10 @@ object GB28181Pusher {
 
     /**
      * @param buffer 编码后的 H.264 数据，AVCC / AnnexB 均可
+     * @param size 数据大小
      * @param ptsUs 显示时间戳（微秒）
      */
-    external fun pushVideoFrameBuffer(buffer: ByteBuffer, ptsUs: Long)
+    external fun pushVideoFrameBuffer(buffer: ByteBuffer, size: Int, ptsUs: Long)
 
     /**
      * 音频帧

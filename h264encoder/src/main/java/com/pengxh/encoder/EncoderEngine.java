@@ -426,7 +426,7 @@ public class EncoderEngine {
                             if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                                 buf.position(0);
                                 if (mH264DataCallback != null) {
-                                    mH264DataCallback.onFrameEncoded(buf, info.presentationTimeUs, true);
+                                    mH264DataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, true);
                                 }
                                 localCodec.releaseOutputBuffer(outBufferIndex, false);
                                 continue;
@@ -435,7 +435,7 @@ public class EncoderEngine {
                                 buf.position(0);
                                 boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                                 if (mH264DataCallback != null) {
-                                    mH264DataCallback.onFrameEncoded(buf, info.presentationTimeUs, key);
+                                    mH264DataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, key);
                                 }
                             }
                             localCodec.releaseOutputBuffer(outBufferIndex, false);
