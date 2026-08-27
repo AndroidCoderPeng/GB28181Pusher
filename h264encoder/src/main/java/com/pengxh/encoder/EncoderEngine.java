@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -17,9 +18,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
+import android.util.Pair;
+import android.util.Size;
 import android.view.Surface;
-import android.view.SurfaceView;
-import android.view.TextureView;
+import android.view.SurfaceHolder;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -60,6 +62,8 @@ public class EncoderEngine {
 
     // ========== Camera2 ==========
     private CameraDevice mCamera;
+    private int mSensorOrientation = 0;
+    private int mDisplayRotation = 0;
     private CameraCaptureSession mSession;
     private final IPreviewTarget mPreviewTarget;
     private Surface mCodecSurface;
@@ -111,7 +115,7 @@ public class EncoderEngine {
     /**
      * 初始化编码引擎
      */
-    public void init() {
+    public void start() {
         if (mCodecReleased) {
             Log.w(TAG, "Cannot init: engine already released");
             return;
@@ -148,12 +152,20 @@ public class EncoderEngine {
      * 释放所有资源
      */
     public void release() {
+        if (mCodecReleased) {
+            return; // 幂等保护
+        }
+
         mCodecReleased = true;
         stopEncode();
 
         closeCameraSession();
         if (mCamera != null) {
-            mCamera.close();
+            try {
+                mCamera.close();
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to close camera", e);
+            }
             mCamera = null;
         }
 
@@ -248,7 +260,7 @@ public class EncoderEngine {
         format.setInteger(MediaFormat.KEY_FRAME_RATE, mConfig.getFrameRate());
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, mConfig.getIFrameInterval());
         format.setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR);
-
+        format.setInteger(MediaFormat.KEY_ROTATION, mSensorOrientation);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             applyAdvancedColorSettings(format);
         }
@@ -486,14 +498,31 @@ public class EncoderEngine {
     }
 
     private void closeCameraSession() {
-        if (mSession != null) {
+        CameraCaptureSession session = mSession;
+        mSession = null;
+        if (session != null) {
             try {
-                mSession.stopRepeating();
+                session.stopRepeating();
                 mSession.abortCaptures();
+            } catch (IllegalStateException e) {
+                Log.i(TAG, "Session already closed by system", e);
             } catch (CameraAccessException e) {
                 Log.w(TAG, "Failed to close camera session", e);
             }
-            mSession = null;
+
+            try {
+                session.abortCaptures();
+            } catch (IllegalStateException e) {
+                Log.i(TAG, "Session already closed by system (abort)", e);
+            } catch (CameraAccessException e) {
+                Log.w(TAG, "Failed to abortCaptures", e);
+            }
+
+            try {
+                session.close();
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to close session", e);
+            }
         }
     }
 
@@ -522,6 +551,38 @@ public class EncoderEngine {
                 public void onOpened(@NonNull CameraDevice camera) {
                     mCamera = camera;
                     Log.d(TAG, "Camera opened: " + camera.getId());
+                    try {
+                        CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(mCamera.getId());
+
+                        // 读取传感器方向和显示方向
+                        Integer sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
+                        mSensorOrientation = sensorOrientation != null ? sensorOrientation : 0;
+                        mDisplayRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
+                        Log.d(TAG, "sensorOrientation=" + mSensorOrientation + ", displayRotation=" + mDisplayRotation);
+
+                        // 选择预览尺寸
+                        StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                        if (map == null) {
+                            Log.w(TAG, "No stream configuration map");
+                            return;
+                        }
+                        Size[] sizes = map.getOutputSizes(SurfaceHolder.class);
+                        Pair<Size, Boolean> result = SizeSelector.choosePreviewSize(sizes, mConfig.getWidth(), mConfig.getHeight());
+                        int width, height;
+                        if (result.second) {
+                            // 横竖反转匹配到
+                            width = result.first.getHeight();
+                            height = result.first.getWidth();
+                        } else {
+                            // 宽高匹配到
+                            width = result.first.getWidth();
+                            height = result.first.getHeight();
+                        }
+                        mPreviewTarget.setFixedSize(width, height);
+                        mConfig.updateSize(width, height);
+                    } catch (CameraAccessException e) {
+                        throw new RuntimeException(e);
+                    }
                     buildSession(false, null);
                 }
 
