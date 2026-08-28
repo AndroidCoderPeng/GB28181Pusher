@@ -11,7 +11,6 @@
 #include "src/sip/utils/state_code.hpp"
 #include "src/sip/response_sender.hpp"
 #include "src/logger.hpp"
-#include "src/rtp_sender.hpp"
 
 #define LOG_TAG "JNI-SipManager"
 

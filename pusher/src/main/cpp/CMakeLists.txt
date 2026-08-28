@@ -46,7 +46,7 @@ set(AUDIO_SOURCES
 )
 
 # PS流模块源文件
-set(STREAM_SOURCES
+set(MUXER_SOURCES
         src/muxer/header_builder.cpp
         src/muxer/ps_muxer.cpp
 )
@@ -65,7 +65,7 @@ set(SIP_SOURCES
 )
 
 # 合并所有源文件
-set(ALL_SOURCES ${JNI_ENTRY_FUNCTION_SOURCE} ${BASE_SOURCES} ${VIDEO_SOURCES} ${AUDIO_SOURCES} ${STREAM_SOURCES} ${SIP_SOURCES})
+set(ALL_SOURCES ${JNI_ENTRY_FUNCTION_SOURCE} ${BASE_SOURCES} ${VIDEO_SOURCES} ${AUDIO_SOURCES} ${MUXER_SOURCES} ${SIP_SOURCES})
 
 # 创建单一的共享库目标
 add_library(${CMAKE_PROJECT_NAME} SHARED ${ALL_SOURCES})
