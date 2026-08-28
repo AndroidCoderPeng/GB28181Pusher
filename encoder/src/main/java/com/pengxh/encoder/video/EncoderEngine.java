@@ -32,8 +32,7 @@ import com.pengxh.encoder.video.gl.EglRenderLayer;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections;
 
 /**
  * H.264 编码引擎，基于 Camera2 + OpenGL + MediaCodec
@@ -185,26 +184,6 @@ public class EncoderEngine {
             return;
         }
 
-        // 读取传感器方向和显示方向
-        int deviceRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
-        int deviceOrientationDegrees = 0;
-        switch (deviceRotation) {
-            case Surface.ROTATION_0:
-                break;
-            case Surface.ROTATION_90:
-                deviceOrientationDegrees = 90;
-                break;
-            case Surface.ROTATION_180:
-                deviceOrientationDegrees = 180;
-                break;
-            case Surface.ROTATION_270:
-                deviceOrientationDegrees = 270;
-                break;
-        }
-        int sensorOrientation = getJpegOrientation(characteristics, deviceOrientationDegrees);
-        int displayRotation = mActivity.getWindowManager().getDefaultDisplay().getRotation();
-        Log.d(TAG, "sensorOrientation=" + sensorOrientation + ", displayRotation=" + displayRotation);
-
         // 选择预览尺寸
         Size[] sizes = map.getOutputSizes(SurfaceHolder.class);
         Pair<Size, Boolean> result = SizeSelector.choosePreviewSize(sizes, mConfig.getWidth(), mConfig.getHeight());
@@ -238,20 +217,13 @@ public class EncoderEngine {
 
         closeCameraSession();
 
-        List<Surface> surfaces = new ArrayList<>();
-//        surfaces.add(mPreviewTarget.getSurface());
-//        if (withEncodeSurface && mCodecSurface != null) {
-//            surfaces.add(mCodecSurface);
-//        }
-        // 相机只输出到 GL 层的输入 Surface（由内部 SurfaceTexture 提供）
-        surfaces.add(mGlLayer.getCameraInputSurface());
-
         try {
-            mCamera.createCaptureSession(surfaces, new CameraCaptureSession.StateCallback() {
+            // 相机只输出到 GL 层的输入 Surface（由内部 SurfaceTexture 提供）
+            mCamera.createCaptureSession(Collections.singletonList(mGlLayer.getCameraInputSurface()), new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(@NonNull CameraCaptureSession session) {
                     mSession = session;
-                    submitPreviewRequest(withEncodeSurface);
+                    submitPreviewRequest();
                     Log.d(TAG, "buildSession ok, withEncode:" + withEncodeSurface);
 
                     if (readyCallback != null) {
@@ -269,7 +241,7 @@ public class EncoderEngine {
         }
     }
 
-    private void submitPreviewRequest(boolean addCodecTarget) {
+    private void submitPreviewRequest() {
         if (mSession == null) {
             Log.w(TAG, "Cannot submit preview request: session is null");
             return;
@@ -277,10 +249,6 @@ public class EncoderEngine {
 
         try {
             CaptureRequest.Builder builder = mCamera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-//            builder.addTarget(mPreviewTarget.getSurface());
-//            if (addCodecTarget && mCodecSurface != null) {
-//                builder.addTarget(mCodecSurface);
-//            }
             // 相机只输出到 GL 层输入 Surface
             builder.addTarget(mGlLayer.getCameraInputSurface());
             mSession.setRepeatingRequest(builder.build(), null, null);
@@ -526,29 +494,6 @@ public class EncoderEngine {
                 Log.w(TAG, "Failed to close session", e);
             }
         }
-    }
-
-
-    /**
-     * 计算画面需要旋转的总角度（sensor 方向 + 显示方向），
-     * 使预览与编码方向统一为屏幕方向（竖屏）
-     */
-    private int getJpegOrientation(CameraCharacteristics characteristics, int deviceOrientationDegrees) {
-        Integer sensorOrientationDegrees = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
-        if (sensorOrientationDegrees == null) {
-            sensorOrientationDegrees = 0;
-        }
-        if (sensorOrientationDegrees == 0) {
-            return 0;
-        }
-        int deviceOrientation = (deviceOrientationDegrees + 45) / 90 * 90;
-        int sign;
-        if (mConfig.getCameraFacing() == CameraCharacteristics.LENS_FACING_FRONT) {
-            sign = -1;
-        } else {
-            sign = 1;
-        }
-        return (sensorOrientationDegrees - deviceOrientation * sign + 360) % 360;
     }
 
     /**

@@ -363,7 +363,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                             while (isActive) {
                                 val readSize = it.read(pcmBuffer, 0, pcmBuffer.size)
                                 if (readSize > 0) {
-                                    val ptsUs = (System.currentTimeMillis() - ptsUs) * 1000L
+                                    val ptsUs = (System.nanoTime() - ptsUs) / 1000L
                                     val pcm = pcmBuffer.copyOf(readSize)
                                     val packet = Pair(pcm, ptsUs)
                                     if (pcmDataChannel.trySend(packet).isFailure) {
