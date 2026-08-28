@@ -190,11 +190,6 @@ void EventDispatcher::process_message_event(const eXosip_event_t *event) {
         return;
     }
 
-    Logger::tag(LOG_TAG).d_box()
-            .add("收到平台 MESSAGE 请求")
-            .add_fmt("Transaction ID: %d", event->tid)
-            .print();
-
     /**
      * GB28181 规定：
      * Content-Type 必须为 "Application/MANSCDP+xml"
@@ -575,7 +570,7 @@ void EventDispatcher::handle_unknown_event(const eXosip_event_t *event) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
         return;
     }
-    Logger::tag(LOG_TAG).d_fmt("未知事件类型: %d，响应码: %d", event->type, response->status_code);
+    Logger::tag(LOG_TAG).w_fmt("未知事件类型: %d，响应码: %d", event->type, response->status_code);
 }
 
 void EventDispatcher::send_event_error_response(const int tid, const int code,

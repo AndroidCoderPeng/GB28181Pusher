@@ -169,7 +169,7 @@ std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
 
 void RegisterManager::exchange_state(RegisterState new_state, const int error_code) {
     RegisterState old_state = _state.exchange(new_state);
-    Logger::tag(LOG_TAG).i_fmt("状态变更: %d -> %d",
+    Logger::tag(LOG_TAG).d_fmt("状态变更: %d -> %d",
                                static_cast<int>(old_state),
                                static_cast<int>(new_state));
 
