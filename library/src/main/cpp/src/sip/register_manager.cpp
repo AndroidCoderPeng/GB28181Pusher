@@ -19,12 +19,18 @@ void RegisterManager::set_state_callback(StateCallback callback) {
 }
 
 void RegisterManager::start_registration() {
-    if (_is_registering.load()) {
+    // 只有 SENT_INITIAL / SENT_AUTH 才算真正"进行中"
+    const auto state = _state.load();
+    if (state == RegisterState::SENT_INITIAL || state == RegisterState::SENT_AUTH) {
         Logger::tag(LOG_TAG).w("注册正在进行中");
         return;
     }
 
-    _is_registering = true;
+    bool expected = false;
+    if (!_is_registering.compare_exchange_strong(expected, true)) {
+        Logger::tag(LOG_TAG).w("注册正在进行中");
+        return;
+    }
 
     send_register_request(REGISTER_EXPIRED_TIME);
 }
@@ -86,8 +92,11 @@ void RegisterManager::send_register_request(uint16_t expires) {
         Logger::tag(LOG_TAG).e_fmt("发送%s消息失败: %d", is_register ? "注册" : "注销", result);
         if (is_register) {
             _register_id = -1;
-            // 这里不调用 set_state，让调用者处理失败状态
+            _is_registering = false;
+            exchange_state(RegisterState::FAILED, 2001);
         }
+        // 失败就不要再打"已发送"日志
+        return;
     } else if (is_register) {
         // 初始注册请求发送成功，设置状态为 SENT_INITIAL
         exchange_state(RegisterState::SENT_INITIAL);

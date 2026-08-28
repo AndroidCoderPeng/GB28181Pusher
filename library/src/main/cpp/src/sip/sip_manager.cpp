@@ -16,12 +16,11 @@
 
 using namespace std::chrono;
 
-SipManager::SipManager(JNIEnv *env, jobject callback, jobject parameter) {
+SipManager::SipManager(JNIEnv *env, jobject callback) {
     _sip_context_ptr = std::make_unique<SipContext>();
-    if (!_sip_context_ptr->read_sip_parameter(env, parameter)) {
+    if (!_sip_context_ptr->initialize()) {
         return;
     }
-    _sip_context_ptr->initialize();
 
     _java_callback_ptr = std::make_unique<JavaCallback>();
     if (!_java_callback_ptr->initialize(env, callback)) {
@@ -68,7 +67,18 @@ SipManager::SipManager(JNIEnv *env, jobject callback, jobject parameter) {
  * - eXosip上下文和事件循环在构造时已初始化，此处不需要重复初始化
  * - 符合GB28181标准注册流程
  */
-void SipManager::login() const {
+void SipManager::login(JNIEnv *env, jobject parameter) {
+    // 每次注册前重新应用参数，确保 serverHost / serverPort 等变更生效
+    if (!_sip_context_ptr->apply_parameter(env, parameter)) {
+        _java_callback_ptr->on_sip_event_to_java(3005, StateCode::to_string(3005));
+        return;
+    }
+
+    // User-Agent 依赖 deviceName，参数应用后再设置
+    const std::string
+            user_agent = "GB28181-Device/1.0 " + _sip_context_ptr->get_sip_parameter().deviceName;
+    eXosip_set_user_agent(_sip_context_ptr->get_context_ptr(), user_agent.c_str());
+
     _register_mgr_ptr->start_registration();
 }
 
@@ -142,6 +152,7 @@ SipManager::~SipManager() {
 
 void SipManager::on_login_success() {
     _register_mgr_ptr->set_state(RegisterState::SUCCESS);
+    _register_mgr_ptr->reset_registering();
     // ============ 启动心跳线程 ============
     if (_heartbeat_manager_ptr && _heartbeat_manager_ptr->is_running()) {
         Logger::tag(LOG_TAG).i("停止旧的心跳线程");

@@ -32,6 +32,10 @@ public:
         return _state == RegisterState::SUCCESS;
     }
 
+    void reset_registering() {
+        _is_registering = false;
+    }
+
     void set_state(RegisterState new_state);
 
     RegisterState get_state() const { return _state; }

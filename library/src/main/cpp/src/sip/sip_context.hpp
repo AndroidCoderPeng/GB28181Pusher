@@ -17,7 +17,11 @@ public:
 
     ~SipContext();
 
-    bool read_sip_parameter(JNIEnv *env, jobject obj);
+    /**
+     * 读取 Java 参数并写入 _parameter
+     * @return 解析且校验通过返回 true
+     */
+    bool apply_parameter(JNIEnv *env, jobject obj);
 
     bool initialize();
 
@@ -27,14 +31,22 @@ public:
 
     bool is_valid() const { return _ex_context_ptr != nullptr; }
 
-    // URI 获取
-    const std::string &get_from_uri() const { return _from_uri; }
+    // URI 推导：现算，始终与 _parameter 一致
+    std::string get_from_uri() const {
+        return "sip:" + _parameter.deviceCode + "@" + _parameter.serverDomain;
+    }
 
-    const std::string &get_to_uri() const { return _to_uri; }
+    std::string get_to_uri() const {
+        return "sip:" + _parameter.serverCode + "@" + _parameter.serverDomain;
+    }
 
-    const std::string &get_proxy_uri() const { return _proxy_uri; }
+    std::string get_proxy_uri() const {
+        return "sip:" + _parameter.serverHost + ":" + std::to_string(_parameter.serverPort);
+    }
 
-    const SipParameter &get_sip_parameter() const { return _parameter; }
+    const SipParameter &get_sip_parameter() const {
+        return _parameter;
+    }
 
     // 线程安全锁
     void lock() const;
@@ -45,9 +57,8 @@ private:
     SipParameter _parameter;
     eXosip_t *_ex_context_ptr = nullptr;
 
-    std::string _from_uri;
-    std::string _to_uri;
-    std::string _proxy_uri;
+    // 把 Java 对象解析到 out，不依赖、不修改成员
+    bool read_parameter_to(JNIEnv *env, jobject obj, SipParameter &out);
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_

@@ -26,11 +26,11 @@ Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject 
                                              jobject callback) {
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
     if (sip_manager_ptr == nullptr) {
-        sip_manager_ptr = std::make_unique<SipManager>(env, callback, parameter);
+        sip_manager_ptr = std::make_unique<SipManager>(env, callback);
     } else if (sip_manager_ptr->is_registered()) {
         sip_manager_ptr->logout();
     }
-    sip_manager_ptr->login();
+    sip_manager_ptr->login(env, parameter);
 }
 
 extern "C"

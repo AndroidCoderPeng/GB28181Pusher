@@ -14,7 +14,72 @@ SipContext::~SipContext() {
     destroy();
 }
 
-bool SipContext::read_sip_parameter(JNIEnv *env, jobject obj) {
+bool SipContext::apply_parameter(JNIEnv *env, jobject obj) {
+    if (!read_parameter_to(env, obj, _parameter)) {
+        return false;
+    }
+
+    Logger::tag(LOG_TAG).i("SipParameter applied successfully");
+    return true;
+}
+
+bool SipContext::initialize() {
+    _ex_context_ptr = eXosip_malloc();
+    if (!_ex_context_ptr) {
+        Logger::tag(LOG_TAG).e("eXosip_malloc 失败");
+        return false;
+    }
+
+    int ret = eXosip_init(_ex_context_ptr);
+    if (ret != OSIP_SUCCESS) {
+        Logger::tag(LOG_TAG).e("eXosip_init 失败");
+        osip_free(_ex_context_ptr)
+        _ex_context_ptr = nullptr;
+        return false;
+    }
+
+    /**
+     * 监听本地端口，用于接收Sip信令，与流传输方式并无关联
+     * */
+    ret = eXosip_listen_addr(_ex_context_ptr,
+                             IPPROTO_TCP,
+                             nullptr,
+                             5060,
+                             AF_INET,
+                             0);
+    if (ret != OSIP_SUCCESS) {
+        eXosip_quit(_ex_context_ptr);
+        osip_free(_ex_context_ptr)
+        _ex_context_ptr = nullptr;
+        return false;
+    }
+
+    Logger::tag(LOG_TAG).i("SipContext 初始化成功");
+    return true;
+}
+
+void SipContext::destroy() {
+    if (_ex_context_ptr) {
+        eXosip_quit(_ex_context_ptr);
+        osip_free(_ex_context_ptr)
+        _ex_context_ptr = nullptr;
+        Logger::tag(LOG_TAG).i("SipContext 已销毁");
+    }
+}
+
+void SipContext::lock() const {
+    if (_ex_context_ptr) {
+        eXosip_lock(_ex_context_ptr);
+    }
+}
+
+void SipContext::unlock() const {
+    if (_ex_context_ptr) {
+        eXosip_unlock(_ex_context_ptr);
+    }
+}
+
+bool SipContext::read_parameter_to(JNIEnv *env, jobject obj, SipParameter &out) {
     if (!obj) {
         Logger::tag(LOG_TAG).e("SipParameter is null");
         return false;
@@ -84,157 +149,84 @@ bool SipContext::read_sip_parameter(JNIEnv *env, jobject obj) {
     };
 
     // 读取所有字符串字段
-    if (!read_string(0, _parameter.localHost))
+    if (!read_string(0, out.localHost))
         return false;
-    if (!read_string(1, _parameter.serverHost))
+    if (!read_string(1, out.serverHost))
         return false;
-    if (!read_string(3, _parameter.serverCode))
+    if (!read_string(3, out.serverCode))
         return false;
-    if (!read_string(4, _parameter.serverDomain))
+    if (!read_string(4, out.serverDomain))
         return false;
-    if (!read_string(5, _parameter.deviceCode))
+    if (!read_string(5, out.deviceCode))
         return false;
-    if (!read_string(6, _parameter.serialNumber))
+    if (!read_string(6, out.serialNumber))
         return false;
-    if (!read_string(7, _parameter.deviceName))
+    if (!read_string(7, out.deviceName))
         return false;
-    if (!read_string(8, _parameter.password))
+    if (!read_string(8, out.password))
         return false;
 
     // 读取数值字段
-    _parameter.serverPort = env->GetIntField(obj, fieldIds[2]);
-    box.add_fmt("serverPort = %d", _parameter.serverPort);
+    out.serverPort = env->GetIntField(obj, fieldIds[2]);
+    box.add_fmt("serverPort = %d", out.serverPort);
 
-    _parameter.longitude = env->GetDoubleField(obj, fieldIds[9]);
-    box.add_fmt("longitude = %f", _parameter.longitude);
+    out.longitude = env->GetDoubleField(obj, fieldIds[9]);
+    box.add_fmt("longitude = %f", out.longitude);
 
-    _parameter.latitude = env->GetDoubleField(obj, fieldIds[10]);
-    box.add_fmt("latitude = %f", _parameter.latitude);
+    out.latitude = env->GetDoubleField(obj, fieldIds[10]);
+    box.add_fmt("latitude = %f", out.latitude);
     box.print();
 
     // 验证数值字段范围
-    if (_parameter.serverPort <= 0 || _parameter.serverPort > 65535) {
-        Logger::tag(LOG_TAG).e_fmt("Invalid serverPort: %d (must be 1-65535)",
-                                   _parameter.serverPort);
+    if (out.serverPort <= 0 || out.serverPort > 65535) {
+        Logger::tag(LOG_TAG).e_fmt("Invalid serverPort: %d (must be 1-65535)", out.serverPort);
         return false;
     }
 
-    if (_parameter.longitude < -180.0 || _parameter.longitude > 180.0) {
-        Logger::tag(LOG_TAG).e_fmt("Invalid longitude: %f (must be -180~180)",
-                                   _parameter.longitude);
+    if (out.longitude < -180.0 || out.longitude > 180.0) {
+        Logger::tag(LOG_TAG).e_fmt("Invalid longitude: %f (must be -180~180)", out.longitude);
         return false;
     }
 
-    if (_parameter.latitude < -90.0 || _parameter.latitude > 90.0) {
-        Logger::tag(LOG_TAG).e_fmt("Invalid latitude: %f (must be -90~90)", _parameter.latitude);
+    if (out.latitude < -90.0 || out.latitude > 90.0) {
+        Logger::tag(LOG_TAG).e_fmt("Invalid latitude: %f (must be -90~90)", out.latitude);
         return false;
     }
 
     // 验证字符串非空
-    if (_parameter.localHost.empty()) {
+    if (out.localHost.empty()) {
         Logger::tag(LOG_TAG).e("localHost is empty string");
         return false;
     }
-    if (_parameter.serverHost.empty()) {
+    if (out.serverHost.empty()) {
         Logger::tag(LOG_TAG).e("serverHost is empty string");
         return false;
     }
-    if (_parameter.serverCode.empty()) {
+    if (out.serverCode.empty()) {
         Logger::tag(LOG_TAG).e("serverCode is empty string");
         return false;
     }
-    if (_parameter.serverDomain.empty()) {
+    if (out.serverDomain.empty()) {
         Logger::tag(LOG_TAG).e("serverDomain is empty string");
         return false;
     }
-    if (_parameter.deviceCode.empty()) {
+    if (out.deviceCode.empty()) {
         Logger::tag(LOG_TAG).e("deviceCode is empty string");
         return false;
     }
-    if (_parameter.serialNumber.empty()) {
+    if (out.serialNumber.empty()) {
         Logger::tag(LOG_TAG).e("serialNumber is empty string");
         return false;
     }
-    if (_parameter.deviceName.empty()) {
+    if (out.deviceName.empty()) {
         Logger::tag(LOG_TAG).e("deviceName is empty string");
         return false;
     }
-    if (_parameter.password.empty()) {
+    if (out.password.empty()) {
         Logger::tag(LOG_TAG).e("password is empty string");
         return false;
     }
 
     Logger::tag(LOG_TAG).i("SipParameter read successfully");
     return true;
-}
-
-bool SipContext::initialize() {
-    _from_uri = "sip:" + _parameter.deviceCode + "@" + _parameter.serverDomain;
-    _to_uri = "sip:" + _parameter.serverCode + "@" + _parameter.serverDomain;
-    _proxy_uri = "sip:" + _parameter.serverHost + ":" + std::to_string(_parameter.serverPort);
-
-    Logger::tag(LOG_TAG).d_box()
-            .add("SipContext created")
-            .add_fmt("From: %s", _from_uri.c_str())
-            .add_fmt("To: %s", _to_uri.c_str())
-            .add_fmt("Proxy: %s", _proxy_uri.c_str())
-            .print();
-
-    _ex_context_ptr = eXosip_malloc();
-    if (!_ex_context_ptr) {
-        Logger::tag(LOG_TAG).e("eXosip_malloc 失败");
-        return false;
-    }
-
-    int ret = eXosip_init(_ex_context_ptr);
-    if (ret != OSIP_SUCCESS) {
-        Logger::tag(LOG_TAG).e("eXosip_init 失败");
-        osip_free(_ex_context_ptr)
-        _ex_context_ptr = nullptr;
-        return false;
-    }
-
-    /**
-     * 监听本地端口，用于接收Sip信令，与流传输方式并无关联
-     * */
-    ret = eXosip_listen_addr(_ex_context_ptr,
-                             IPPROTO_TCP,
-                             nullptr,
-                             5060,
-                             AF_INET,
-                             0);
-    if (ret != OSIP_SUCCESS) {
-        eXosip_quit(_ex_context_ptr);
-        osip_free(_ex_context_ptr)
-        _ex_context_ptr = nullptr;
-        return false;
-    }
-
-    // 设置用户代理。User-Agent 用于标识 SIP 客户端的身份信息，类似于 HTTP 协议中的 User-Agent。
-    const std::string user_agent = "GB28181-Device/1.0 " + _parameter.deviceName;
-    eXosip_set_user_agent(_ex_context_ptr, user_agent.c_str());
-
-    Logger::tag(LOG_TAG).i("SipContext 初始化成功");
-    return true;
-}
-
-void SipContext::destroy() {
-    if (_ex_context_ptr) {
-        eXosip_quit(_ex_context_ptr);
-        osip_free(_ex_context_ptr)
-        _ex_context_ptr = nullptr;
-        Logger::tag(LOG_TAG).i("SipContext 已销毁");
-    }
-}
-
-void SipContext::lock() const {
-    if (_ex_context_ptr) {
-        eXosip_lock(_ex_context_ptr);
-    }
-}
-
-void SipContext::unlock() const {
-    if (_ex_context_ptr) {
-        eXosip_unlock(_ex_context_ptr);
-    }
 }

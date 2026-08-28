@@ -133,13 +133,21 @@ void EventDispatcher::handle_registration_failure(const eXosip_event_t *event) {
     const auto status = response ? response->status_code : 0;
     Logger::tag(LOG_TAG).w_fmt("注册失败，响应码: %d", status);
 
-    if (response && (status == 401 || status == 407) && _register_mgr_ptr &&
-            _register_mgr_ptr->get_state() == RegisterState::SENT_INITIAL) {
+    if (response && (status == 401 || status == 407)
+            && _register_mgr_ptr && _register_mgr_ptr->get_state() == RegisterState::SENT_INITIAL) {
         // 添加授权再次注册
         _register_mgr_ptr->handle_authentication();
     } else {
+        // 认证失败 / 超时 / 服务器拒绝，统一复位注册状态，否则下次无法再次注册
+        if (_register_mgr_ptr) {
+            _register_mgr_ptr->reset_registering();
+            _register_mgr_ptr->set_state(RegisterState::FAILED);
+        }
+
         if (_event_observer_ptr) {
-            _event_observer_ptr->on_event_error(status, StateCode::to_string(status));
+            // status 为 0 表示超时无响应，映射成 408 更直观
+            const int code = (status != 0) ? status : 408;
+            _event_observer_ptr->on_event_error(code, StateCode::to_string(code));
         }
     }
 }

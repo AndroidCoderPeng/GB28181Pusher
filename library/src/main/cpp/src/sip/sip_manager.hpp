@@ -24,9 +24,14 @@ public:
     /**
      * 初始化 eXosip 栈
      */
-    SipManager(JNIEnv *env, jobject callback, jobject parameter);
+    SipManager(JNIEnv *env, jobject callback);
 
-    void login() const;
+    /**
+     * 注册：每次调用都会用传入的 parameter 重新应用参数，再发送 REGISTER
+     *
+     * @param parameter Java 侧 SipParameter 对象（每次注册都可传入最新值）
+     */
+    void login(JNIEnv *env, jobject parameter);
 
     void logout() const;
 

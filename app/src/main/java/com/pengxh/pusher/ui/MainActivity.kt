@@ -291,6 +291,22 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         receivedRawChannel.clear()
                     }
 
+                    408, 0, 2001, 2003, 2007 -> {
+                        // 注册超时/发送失败/认证失败
+                        binding.registerButton.isEnabled = true
+                        isRegistered = false
+                        binding.registerButton.text = "流媒体注册"
+
+                        // 注册失败时如果之前在推流，一并收尾
+                        videoEncoder?.setEncodingEnable(false)
+                        stopAudioRecording()
+                        stopIntercomAudio()
+                        receivedPcmChannel.clear()
+                        flushRawAudioFile()
+                        receivedRawChannel.clear()
+                        GB28181Pusher.releaseMuxer()
+                    }
+
                     else -> binding.registerButton.isEnabled = true
                 }
             }
