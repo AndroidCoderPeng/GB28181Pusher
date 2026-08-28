@@ -1,5 +1,7 @@
 package com.pengxh.encoder.audio;
 
+import android.media.AudioFormat;
+
 import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
 
@@ -12,6 +14,9 @@ import androidx.annotation.NonNull;
  * <p>示例：
  * <pre>{@code
  * AudioEncoderConfig config = new AudioEncoderConfig.Builder()
+ *         .setSampleRate(8000)
+ *         .setChannelConfig(AudioFormat.CHANNEL_IN_MONO)
+ *         .setAudioFormat(AudioFormat.ENCODING_PCM_16BIT)
  *         .setCodecType(AudioCodecType.G711A)
  *         .build();
  *
@@ -23,15 +28,15 @@ public class AudioEncoderConfig {
     private final int sampleRate;
     private final int channelConfig;
     private final int audioFormat;
-    private final int frameSamples;
     private final AudioCodecType codecType;
+    private final int frameSamples;
 
     private AudioEncoderConfig(Builder b) {
         this.sampleRate = b.sampleRate;
         this.channelConfig = b.channelConfig;
         this.audioFormat = b.audioFormat;
-        this.frameSamples = b.frameSamples;
         this.codecType = b.codecType;
+        this.frameSamples = deriveFrameSamples(b.codecType, b.sampleRate);
     }
 
     public static AudioEncoderConfig createDefault() {
@@ -50,12 +55,12 @@ public class AudioEncoderConfig {
         return audioFormat;
     }
 
-    public int getFrameSamples() {
-        return frameSamples;
-    }
-
     public AudioCodecType getCodecType() {
         return codecType;
+    }
+
+    public int getFrameSamples() {
+        return frameSamples;
     }
 
     /**
@@ -65,12 +70,26 @@ public class AudioEncoderConfig {
         return frameSamples * 1_000_000L / sampleRate;
     }
 
+    private static int deriveFrameSamples(AudioCodecType codecType, int sampleRate) {
+        switch (codecType) {
+            case G711A:
+            case G711U:
+                // 固定 20ms 一帧
+                return sampleRate * 20 / 1000;
+            case AAC:
+                // AAC-LC 标准帧长，固定 1024
+                return 1024;
+            default:
+                throw new IllegalStateException("unknown codec");
+        }
+    }
+
     @NonNull
     @Override
     public String toString() {
         return "AudioEncoderConfig{"
                 + sampleRate + "Hz, "
-                + (channelConfig == android.media.AudioFormat.CHANNEL_IN_MONO ? "mono" : "stereo") + ", "
+                + (channelConfig == AudioFormat.CHANNEL_IN_MONO ? "mono" : "stereo") + ", "
                 + "16bit, "
                 + frameSamples + "samples/frame, "
                 + codecType
@@ -79,13 +98,20 @@ public class AudioEncoderConfig {
 
     public static final class Builder {
         private int sampleRate = 8000;
-        private int channelConfig = android.media.AudioFormat.CHANNEL_IN_MONO;
-        private int audioFormat = android.media.AudioFormat.ENCODING_PCM_16BIT;
-        private int frameSamples = 160; // 20ms @ 8kHz
+        private int channelConfig = AudioFormat.CHANNEL_IN_MONO;
+        private int audioFormat = AudioFormat.ENCODING_PCM_16BIT;
         private AudioCodecType codecType = AudioCodecType.G711A;
 
+        /**
+         * 设置采样率。
+         * 注意：必须与 codecType 匹配（G711 仅支持 8000，AAC 支持 16000~48000），
+         * 不匹配会在 build() 抛 IllegalArgumentException。
+         */
         public Builder setSampleRate(@IntRange(from = 1) int sampleRate) {
-            checkArgument(sampleRate > 0, "sampleRate must be > 0");
+            // 交叉校验：采样率必须被编码格式支持
+            if (!codecType.supportsSampleRate(sampleRate)) {
+                throw new IllegalArgumentException("sampleRate " + sampleRate + " is not supported by codec " + codecType);
+            }
             this.sampleRate = sampleRate;
             return this;
         }
@@ -97,12 +123,6 @@ public class AudioEncoderConfig {
 
         public Builder setAudioFormat(int audioFormat) {
             this.audioFormat = audioFormat;
-            return this;
-        }
-
-        public Builder setFrameSamples(@IntRange(from = 1) int frameSamples) {
-            checkArgument(frameSamples > 0, "frameSamples must be > 0");
-            this.frameSamples = frameSamples;
             return this;
         }
 

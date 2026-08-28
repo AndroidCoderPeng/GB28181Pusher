@@ -317,7 +317,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             return
         }
 
-        val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
+        val config = AudioEncoderConfig.Builder()
+            .setSampleRate(8000)
+            .setChannelConfig(AudioFormat.CHANNEL_IN_MONO)
+            .setAudioFormat(AudioFormat.ENCODING_PCM_16BIT)
+            .setCodecType(AudioCodecType.G711U)
+            .build()
         val encoder = AudioEncoder(this, config, object : AudioDataCallback {
             override fun onFrameEncoded(data: ByteArray, ptsUs: Long) {
                 GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
