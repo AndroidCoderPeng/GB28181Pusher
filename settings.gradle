@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 rootProject.name = "GB28181Pusher"
 include ':app'
 include ':encoder'
-include ':library'
+include ':pusher'

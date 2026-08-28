@@ -68,7 +68,7 @@ static def getBuildDate() {
 dependencies {
     implementation fileTree(include: ['*.jar', '*.aar'], dir: 'libs')
     implementation project(':encoder')
-    implementation project(':library')
+    implementation project(':pusher')
     implementation 'com.github.AndroidCoderPeng:Kotlin-lite-lib:2.0.0'
     implementation 'androidx.core:core-ktx:1.17.0'
     implementation 'androidx.appcompat:appcompat:1.7.1'
