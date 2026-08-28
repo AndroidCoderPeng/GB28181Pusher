@@ -33,6 +33,7 @@ import com.pengxh.encoder.video.gl.EglRenderLayer;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Collections;
+import java.util.Objects;
 
 /**
  * H.264 编码引擎，基于 Camera2 + OpenGL + MediaCodec
@@ -100,11 +101,11 @@ public class EncoderEngine {
      * @param filter      帧处理滤镜，传 {@code null} 则直通不处理
      * @param callback    H.264 编码数据回调
      */
-    public EncoderEngine(Activity activity, @Nullable EncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, H264DataCallback callback) {
+    public EncoderEngine(Activity activity, @Nullable EncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull H264DataCallback callback) {
         mActivity = activity;
         mConfig = config != null ? config : EncoderConfig.createDefault();
         mGlLayer = new EglRenderLayer(textureView, filter);
-        mH264DataCallback = callback;
+        mH264DataCallback = Objects.requireNonNull(callback, "H264DataCallback must not be null");
     }
 
     /**
