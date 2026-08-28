@@ -76,8 +76,7 @@ namespace header_builder {
          * [0010][32..30][1][29..15][1][14..0][1]
          */
         auto pts = pts_90k & 0x1FFFFFFFFULL;
-        pes_header[9] = 0x20 | ((pts >> 30) & 0x07) << 1; // 获取第32-29位, 注意要左移一位加上marker_bit逻辑
-        pes_header[9] |= 0x20; // 加上marker_bit
+        pes_header[9] = 0x20 | ((pts >> 29) & 0x0E) | 0x01;
 
         pes_header[10] = (pts >> 22) & 0xFF; // 获取第28-21位
         pes_header[10] |= 0x01 << 7; // 加上marker_bit

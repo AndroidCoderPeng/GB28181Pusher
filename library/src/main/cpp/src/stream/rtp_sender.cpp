@@ -19,6 +19,7 @@
 
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/logger.hpp"
+#include "ps_muxer.hpp"
 
 #define LOG_TAG "JNI-RtpSender"
 
@@ -106,6 +107,13 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
             .add("成功连接")
             .add_fmt("目标地址: %s:%d", sdp.remote_host.c_str(), sdp.remote_port)
             .print();
+    PsMuxer::get()->set_ps_muxer_callback([this](const uint8_t *ps,
+                                                 size_t length,
+                                                 uint64_t pts_90k,
+                                                 bool is_key_frame,
+                                                 bool is_last) {
+        send_data_packet(ps, length, is_last, pts_90k);
+    });
     return true;
 }
 
@@ -154,6 +162,13 @@ bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     init_ssrc_seq(sdp.ssrc);
     _is_tcp = false;
     Logger::tag(LOG_TAG).i("UDP socket 初始化成功");
+    PsMuxer::get()->set_ps_muxer_callback([this](const uint8_t *ps,
+                                                 size_t length,
+                                                 uint64_t pts_90k,
+                                                 bool is_key_frame,
+                                                 bool is_last) {
+        send_data_packet(ps, length, is_last, pts_90k);
+    });
     return true;
 }
 

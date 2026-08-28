@@ -27,16 +27,6 @@ public:
 
     bool init_udp_socket(const SdpStruct &sdp);
 
-    /**
-     * 发送 PS 数据包
-     *
-     * @param pkt 数据包
-     * @param pkt_len 数据包长度
-     * @param is_end 数据包是否结束
-     * @param ts 时间戳
-     */
-    void send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts);
-
     void stop();
 
     ~RtpSender();
@@ -58,6 +48,16 @@ private:
      * 初始化 SSRC 和 Seq
      */
     void init_ssrc_seq(const std::string &ssrc);
+
+    /**
+     * 发送 PS 数据包
+     *
+     * @param pkt 数据包
+     * @param pkt_len 数据包长度
+     * @param is_end 数据包是否结束
+     * @param ts 时间戳
+     */
+    void send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts);
 
     /**
      * 发送 RTP 包
