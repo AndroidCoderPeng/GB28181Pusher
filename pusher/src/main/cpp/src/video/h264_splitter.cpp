@@ -79,8 +79,17 @@ namespace h264_splitter {
         return nalu_vector.size();
     }
 
-// Annex B：以 0x00000001 或 0x000001 起始码开头
-// AVCC  ：以 4 字节大端 NALU 长度开头
+    /**
+     * 检测 H264 帧格式
+     * <p>
+     * Annex B：以 0x00000001 或 0x000001 起始码开头
+     * <p>
+     * AVCC  ：以 4 字节大端 NALU 长度开头
+     *
+     * @param frame
+     * @param frame_size
+     * @return
+     */
     H264Format detect_format(const uint8_t *frame, size_t frame_size) {
         if (frame == nullptr || frame_size < 4) {
             return H264Format::Unknown;
@@ -92,8 +101,6 @@ namespace h264_splitter {
             return H264Format::AnnexB;
         }
 
-        // 视为 AVCC（4 字节大端长度）
-        // 长度合理性校验：NALU 长度必须 > 0 且 <= 剩余字节数
         uint32_t nalu_len = (static_cast<uint32_t>(frame[0]) << 24) |
                 (static_cast<uint32_t>(frame[1]) << 16) |
                 (static_cast<uint32_t>(frame[2]) << 8) |

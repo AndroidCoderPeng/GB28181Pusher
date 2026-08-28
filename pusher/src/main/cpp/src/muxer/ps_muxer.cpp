@@ -8,10 +8,10 @@
 #include <cstring>
 #include <string>
 
+#include "src/muxer/header_builder.hpp"
 #include "src/video/h264_splitter.hpp"
 #include "src/logger.hpp"
-#include "header_builder.hpp"
-#include "rtp_sender.hpp"
+#include "src/rtp_sender.hpp"
 
 #define LOG_TAG "JNI-PsMuxer"
 

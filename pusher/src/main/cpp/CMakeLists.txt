@@ -30,6 +30,7 @@ set(JNI_ENTRY_FUNCTION_SOURCE
 set(BASE_SOURCES
         src/logger.cpp
         src/pugixml.cpp
+        src/rtp_sender.cpp
 )
 
 # 视频模块源文件
@@ -46,9 +47,8 @@ set(AUDIO_SOURCES
 
 # PS流模块源文件
 set(STREAM_SOURCES
-        src/stream/header_builder.cpp
-        src/stream/ps_muxer.cpp
-        src/stream/rtp_sender.cpp
+        src/muxer/header_builder.cpp
+        src/muxer/ps_muxer.cpp
 )
 
 # SIP模块源文件
