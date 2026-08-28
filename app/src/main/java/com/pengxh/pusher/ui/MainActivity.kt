@@ -145,8 +145,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                     }
                 }
 
-                override fun onEncoderError(e: java.lang.Exception?) {
-
+                override fun onEncoderError(e: Exception) {
+                    e.printStackTrace()
+                    e.message?.show(context)
                 }
             }).apply {
             start()
