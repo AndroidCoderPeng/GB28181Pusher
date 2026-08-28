@@ -128,13 +128,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             setLocation("北京市海淀区永定路52号")
             setShowTime(true)
         }
-        encoderEngine =
-            EncoderEngine(
-                this,
-                config,
-                binding.textureView,
-                watermarkFilter,
-                object : H264DataCallback {
+        encoderEngine = EncoderEngine(
+            this,
+            config,
+            binding.textureView,
+            watermarkFilter,
+            object : H264DataCallback {
                 override fun onFrameEncoded(
                     buffer: ByteBuffer?,
                     size: Int,
@@ -150,8 +149,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
                 }
             }).apply {
-                start()
-            }
+            start()
+        }
+        watermarkController = encoderEngine?.watermarkController
     }
 
     override fun initEvent() {
