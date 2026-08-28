@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.video;
 
 import android.Manifest;
 import android.app.Activity;
@@ -27,8 +27,8 @@ import android.view.TextureView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.pengxh.encoder.gl.EglRenderFilter;
-import com.pengxh.encoder.gl.EglRenderLayer;
+import com.pengxh.encoder.video.gl.EglRenderFilter;
+import com.pengxh.encoder.video.gl.EglRenderLayer;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

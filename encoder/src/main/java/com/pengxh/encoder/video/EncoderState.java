@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.video;
 
 /**
  * 编码器状态枚举

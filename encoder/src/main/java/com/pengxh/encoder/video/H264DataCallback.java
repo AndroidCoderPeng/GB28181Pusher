@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.video;
 
 import java.nio.ByteBuffer;
 
