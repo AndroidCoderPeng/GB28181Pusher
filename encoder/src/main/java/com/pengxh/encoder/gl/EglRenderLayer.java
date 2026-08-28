@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.gl;
 
 import android.graphics.SurfaceTexture;
 import android.os.Handler;

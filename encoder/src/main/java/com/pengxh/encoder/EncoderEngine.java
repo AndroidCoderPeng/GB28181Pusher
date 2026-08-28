@@ -27,9 +27,8 @@ import android.view.TextureView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.pengxh.encoder.utils.EncoderConfig;
-import com.pengxh.encoder.utils.EncoderState;
-import com.pengxh.encoder.utils.SizeSelector;
+import com.pengxh.encoder.gl.EglRenderFilter;
+import com.pengxh.encoder.gl.EglRenderLayer;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;

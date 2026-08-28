@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.gl;
 
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;

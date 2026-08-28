@@ -1,4 +1,4 @@
-package com.pengxh.encoder.utils;
+package com.pengxh.encoder;
 
 /**
  * 编码器状态枚举

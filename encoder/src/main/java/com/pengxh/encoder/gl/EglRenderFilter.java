@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.gl;
 
 /**
  * 画面帧滤镜接口

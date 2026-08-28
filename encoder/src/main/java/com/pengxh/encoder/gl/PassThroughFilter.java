@@ -1,4 +1,4 @@
-package com.pengxh.encoder;
+package com.pengxh.encoder.gl;
 
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;

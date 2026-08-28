@@ -1,4 +1,4 @@
-package com.pengxh.encoder.utils;
+package com.pengxh.encoder;
 
 import android.hardware.camera2.CameraCharacteristics;
 import android.util.Log;
