@@ -19,7 +19,7 @@
 #include "src/global_definition.hpp"
 #include "java_callback.hpp"
 
-class SipManager : public EventObserver, public MediaObserver, public StreamObserver {
+class SipManager : public EventObserver, public StreamObserver {
 public:
     /**
      * 初始化 eXosip 栈
@@ -49,17 +49,6 @@ public:
     void on_logout_success() override;
 
     void on_event_error(int code, const std::string &message) override;
-
-    // ============================================================
-    // IMediaObserver 接口实现
-    // ============================================================
-    void on_start_push_stream(eXosip_event_t *event) override;
-
-    void init_audio_receiver(const std::string &source_id, const std::string &target_id) override;
-
-    void on_start_receive_audio(eXosip_event_t *event) override;
-
-    void on_media_closed(int cid) override;
 
     // ============================================================
     // IStreamObserver 接口实现

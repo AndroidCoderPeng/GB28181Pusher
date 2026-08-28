@@ -34,12 +34,12 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
         _java_callback_ptr->on_sip_event_to_java(error_code, state_code::to_string(error_code));
     });
 
+    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(), this);
+
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(_sip_context_ptr.get(),
                                                               _register_mgr_ptr.get(),
                                                               this,
-                                                              this);
-
-    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(), this);
+                                                              _stream_manager_ptr.get());
 
     // sip事件循环
     try {
@@ -199,22 +199,6 @@ void SipManager::on_logout_success() {
 
 void SipManager::on_event_error(const int code, const std::string &message) {
     _java_callback_ptr->on_sip_event_to_java(code, message);
-}
-
-void SipManager::on_start_push_stream(eXosip_event_t *event) {
-    _stream_manager_ptr->handle_video_invite(event);
-}
-
-void SipManager::init_audio_receiver(const std::string &source_id, const std::string &target_id) {
-    _stream_manager_ptr->init_audio_receiver(source_id, target_id);
-}
-
-void SipManager::on_start_receive_audio(eXosip_event_t *event) {
-    _stream_manager_ptr->handle_audio_answer(event);
-}
-
-void SipManager::on_media_closed(const int cid) {
-    _stream_manager_ptr->call_closed(cid);
 }
 
 void SipManager::on_g711_data_received(uint8_t *g711, const size_t len, int type) {

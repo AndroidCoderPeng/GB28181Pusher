@@ -18,11 +18,11 @@
 #define LOG_TAG "JNI-EventDispatcher"
 
 EventDispatcher::EventDispatcher(SipContext *sip_context, RegisterManager *register_mgr,
-                                 EventObserver *event_observer, MediaObserver *media_observer)
+                                 EventObserver *event_observer, StreamManager *stream_manager)
         : _sip_context_ptr(sip_context),
           _register_mgr_ptr(register_mgr),
           _event_observer_ptr(event_observer),
-          _media_observer_ptr(media_observer) {
+          _stream_manager_ptr(stream_manager) {
     Logger::tag(LOG_TAG).i("EventDispatcher created");
 }
 
@@ -416,8 +416,8 @@ void EventDispatcher::process_notify_message(const pugi::xml_document &xml) {
         }
 
         Logger::tag(LOG_TAG).i("初始化音频接收器...");
-        if (_media_observer_ptr) {
-            _media_observer_ptr->init_audio_receiver(source_id, target_id);
+        if (_stream_manager_ptr) {
+            _stream_manager_ptr->init_audio_receiver(source_id, target_id);
         }
     } else {
         Logger::tag(LOG_TAG).w_fmt("不支持的通知类型: %s", cmd_type.c_str());
@@ -457,8 +457,8 @@ void EventDispatcher::handle_call_invite(eXosip_event_t *event) {
         }
     }
     box.print();
-    if (_media_observer_ptr) {
-        _media_observer_ptr->on_start_push_stream(event);
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->handle_video_invite(event);
     }
 }
 
@@ -472,8 +472,8 @@ void EventDispatcher::handle_call_answered(eXosip_event_t *event) {
             .add_fmt("呼叫已接听，响应码: %d", response->status_code)
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
-    if (_media_observer_ptr) {
-        _media_observer_ptr->on_start_receive_audio(event);
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->handle_audio_answer(event);
     }
 }
 
@@ -490,8 +490,8 @@ void EventDispatcher::handle_call_closed(const eXosip_event_t *event) {
             .add("呼叫已结束（收到BYE）")
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
-    if (_media_observer_ptr) {
-        _media_observer_ptr->on_media_closed(event->cid);
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->call_closed(event->cid);
     }
 }
 

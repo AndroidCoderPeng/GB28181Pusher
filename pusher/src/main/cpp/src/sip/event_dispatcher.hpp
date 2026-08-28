@@ -8,7 +8,6 @@
 #include <eXosip2/eXosip.h>
 
 #include "src/sip/observer/event_observer.hpp"
-#include "src/sip/observer/media_observer.hpp"
 #include "src/pugixml.hpp"
 
 // 前向声明
@@ -16,15 +15,19 @@ class SipContext;
 
 class RegisterManager;
 
+class StreamManager;
+
 class EventDispatcher {
 public:
     /**
      * 构造函数
      * @param sip_context
      * @param register_mgr
+     * @param event_observer 登录/登出/错误结果回调（由门面 SipManager 编排）
+     * @param stream_manager 媒体流处理（推流/接收），事件直接分发，不再绕道门面
      */
     explicit EventDispatcher(SipContext *sip_context, RegisterManager *register_mgr,
-                             EventObserver *event_observer, MediaObserver *media_observer);
+                             EventObserver *event_observer, StreamManager *stream_manager);
 
     /**
      * 分发SIP事件
@@ -36,7 +39,7 @@ private:
     SipContext *_sip_context_ptr;
     RegisterManager *_register_mgr_ptr;
     EventObserver *_event_observer_ptr;
-    MediaObserver *_media_observer_ptr;
+    StreamManager *_stream_manager_ptr;
 
     // ============================================================
     // 事件处理方法
