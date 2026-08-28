@@ -20,10 +20,6 @@ set_target_properties(libosip2 PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/
 add_library(libosipparser2 SHARED IMPORTED)
 set_target_properties(libosipparser2 PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libosipparser2.so)
 
-# 添加 libyuv 共享库
-add_library(libyuv SHARED IMPORTED)
-set_target_properties(libyuv PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libyuv.so)
-
 # JNI入口以及回调
 set(JNI_ENTRY_FUNCTION_SOURCE
         GB28181Pusher.cpp
@@ -89,13 +85,9 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
         # android基础库
         android
         log
-        jnigraphics
 
         # sip信令
         libexosip2
         libosip2
         libosipparser2
-
-        # Google高性能yuv处理库
-        libyuv
 )

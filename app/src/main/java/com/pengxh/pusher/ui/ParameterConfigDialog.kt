@@ -11,7 +11,7 @@ import com.pengxh.kt.lite.extensions.initDialogLayoutParams
 import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.extensions.toJson
 import com.pengxh.kt.lite.utils.SaveKeyValues
-import com.pengxh.media.utils.SipParameter
+import com.pengxh.media.SipParameter
 import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.DialogGbConfigBinding
 import java.security.MessageDigest

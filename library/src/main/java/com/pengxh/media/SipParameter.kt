@@ -1,4 +1,4 @@
-package com.pengxh.media.utils
+package com.pengxh.media
 
 /**
  * SIP注册参数对象
