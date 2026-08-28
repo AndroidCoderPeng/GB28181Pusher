@@ -5,6 +5,7 @@ import android.opengl.EGL14;
 import android.opengl.EGLSurface;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
+import android.opengl.Matrix;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
@@ -30,8 +31,6 @@ public class FrameEglRenderer {
     // 输出目标
     private EGLSurface mEncoderSurface = EGL14.EGL_NO_SURFACE;
     private EGLSurface mPreviewEglSurface = EGL14.EGL_NO_SURFACE;
-
-    // 离屏锚点 Surface：用于 FBO 渲染阶段的 current 上下文（updateTexImage 也依赖它）
     private EGLSurface mOffscreenSurface = EGL14.EGL_NO_SURFACE;
 
     // 2D 纹理 → 屏幕 的着色器（把 FBO 结果输出到编码/预览）
@@ -40,9 +39,15 @@ public class FrameEglRenderer {
     private int mScreenTexLoc;
     private FloatBuffer mScreenVertexBuffer;
     private FloatBuffer mScreenTexCoordBuffer;
+    private int mScreenMvpLoc;
+    private final float[] mScreenMvp = new float[16];
 
     private int mWidth;
     private int mHeight;
+
+    // 预览 surface 的真实尺寸
+    private int mPreviewWidth;
+    private int mPreviewHeight;
 
     private static final float[] VERTEX = {
             -1f, -1f,
@@ -60,9 +65,10 @@ public class FrameEglRenderer {
     private static final String SCREEN_VERTEX_SHADER =
             "attribute vec4 aPosition;\n" +
                     "attribute vec2 aTexCoord;\n" +
+                    "uniform mat4 uMvp;\n" +
                     "varying vec2 vTexCoord;\n" +
                     "void main() {\n" +
-                    "  gl_Position = aPosition;\n" +
+                    "  gl_Position = uMvp * aPosition;\n" +
                     "  vTexCoord = aTexCoord;\n" +
                     "}\n";
 
@@ -82,18 +88,14 @@ public class FrameEglRenderer {
      * 初始化 GL 资源，需在 GL 线程调用
      */
     public void init(EglRenderFilter filter) {
-        // 创建离屏锚点 surface 并 makeCurrent，把 EGL 上下文绑定到当前 GL 线程
         mOffscreenSurface = mEglCore.createOffscreenSurface(1, 1);
         mEglCore.makeCurrent(mOffscreenSurface);
 
         mFilter = filter != null ? filter : new PassThroughFilter();
         mFilter.init();
 
-        // 创建 OES 纹理 + SurfaceTexture
         mCameraTextureId = createOesTexture();
         mCameraTexture = new SurfaceTexture(mCameraTextureId);
-        // 关键：注册新帧回调。SurfaceTexture 在 GL 线程创建，其回调也在 GL 线程的 Looper 上，
-        // 因此这里可以直接执行渲染，无需跨线程投递。
         mCameraTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
             @Override
             public void onFrameAvailable(SurfaceTexture surfaceTexture) {
@@ -110,6 +112,8 @@ public class FrameEglRenderer {
         mScreenProgram = ShaderProgram.buildProgram(SCREEN_VERTEX_SHADER, SCREEN_FRAGMENT_SHADER);
         mScreenPosLoc = GLES20.glGetAttribLocation(mScreenProgram, "aPosition");
         mScreenTexLoc = GLES20.glGetAttribLocation(mScreenProgram, "aTexCoord");
+        mScreenMvpLoc = GLES20.glGetUniformLocation(mScreenProgram, "uMvp");
+        Matrix.setIdentityM(mScreenMvp, 0);
         mScreenVertexBuffer = toFloatBuffer(VERTEX);
         mScreenTexCoordBuffer = toFloatBuffer(TEX_COORD);
     }
@@ -131,7 +135,7 @@ public class FrameEglRenderer {
     }
 
     /**
-     * 设置编码器输出 Surface（MediaCodec.createInputSurface() 的产物）
+     * 设置编码器输出 Surface
      */
     public void setEncoderOutputSurface(Surface surface) {
         // 释放旧的
@@ -146,9 +150,11 @@ public class FrameEglRenderer {
     }
 
     /**
-     * 设置预览输出 Surface（TextureView.getSurfaceTexture() 对应的 Surface）
+     * 设置预览输出 Surface
      */
-    public void setPreviewSurface(Surface surface) {
+    public void setPreviewSurface(Surface surface, int width, int height) {
+        mPreviewWidth = width;
+        mPreviewHeight = height;
         if (mPreviewEglSurface != EGL14.EGL_NO_SURFACE) {
             mEglCore.releaseSurface(mPreviewEglSurface);
             mPreviewEglSurface = EGL14.EGL_NO_SURFACE;
@@ -159,6 +165,14 @@ public class FrameEglRenderer {
     }
 
     /**
+     * 预览 surface 尺寸变化时更新（用于重新计算适配矩阵）
+     */
+    public void setPreviewSize(int width, int height) {
+        mPreviewWidth = width;
+        mPreviewHeight = height;
+    }
+
+    /**
      * 渲染一帧。由 RenderLayer 在 GL 线程调用。
      */
     public void renderFrame() {
@@ -166,37 +180,44 @@ public class FrameEglRenderer {
             return;
         }
 
-        // 先 current 到离屏锚点，确保 updateTexImage 与 FBO 渲染有有效 EGL 上下文
         mEglCore.makeCurrent(mOffscreenSurface);
 
         mCameraTexture.updateTexImage();
         mCameraTexture.getTransformMatrix(mTransformMatrix);
 
-        // 1. 滤镜处理（输出到离屏 FBO 的纹理）
+        // 滤镜处理（输出到离屏 FBO 的纹理）
         int processedTexture = mFilter.onDraw(mCameraTextureId, mTransformMatrix, mWidth, mHeight, mCameraTexture.getTimestamp());
 
-        // 2. 渲染到编码器
+        // 渲染到编码器：严格 720x1280，viewport = 帧尺寸，不做缩放
         if (mEncoderSurface != EGL14.EGL_NO_SURFACE) {
             mEglCore.makeCurrent(mEncoderSurface);
-            drawTextureToScreen(processedTexture);
+            drawTextureToScreen(processedTexture, mWidth, mHeight, null);
             mEglCore.swapBuffers(mEncoderSurface);
         }
 
-        // 3. 渲染到预览
+        // 渲染到预览：铺满真实 surface，等比缩放居中
         if (mPreviewEglSurface != EGL14.EGL_NO_SURFACE) {
             mEglCore.makeCurrent(mPreviewEglSurface);
-            drawTextureToScreen(processedTexture);
+            buildFitMatrix(mScreenMvp, mWidth, mHeight, mPreviewWidth, mPreviewHeight);
+            drawTextureToScreen(processedTexture, mPreviewWidth, mPreviewHeight, mScreenMvp);
             mEglCore.swapBuffers(mPreviewEglSurface);
         }
     }
 
-    private void drawTextureToScreen(int textureId) {
-        GLES20.glViewport(0, 0, mWidth, mHeight);
+    private void drawTextureToScreen(int textureId, int viewportW, int viewportH, float[] mvp) {
+        GLES20.glViewport(0, 0, viewportW, viewportH);
         GLES20.glUseProgram(mScreenProgram);
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
         GLES20.glUniform1i(GLES20.glGetUniformLocation(mScreenProgram, "sTexture"), 0);
+
+        if (mvp != null) {
+            GLES20.glUniformMatrix4fv(mScreenMvpLoc, 1, false, mvp, 0);
+        } else {
+            android.opengl.Matrix.setIdentityM(mScreenMvp, 0);
+            GLES20.glUniformMatrix4fv(mScreenMvpLoc, 1, false, mScreenMvp, 0);
+        }
 
         GLES20.glEnableVertexAttribArray(mScreenPosLoc);
         GLES20.glVertexAttribPointer(mScreenPosLoc, 2, GLES20.GL_FLOAT, false, 0, mScreenVertexBuffer);
@@ -207,6 +228,32 @@ public class FrameEglRenderer {
 
         GLES20.glDisableVertexAttribArray(mScreenPosLoc);
         GLES20.glDisableVertexAttribArray(mScreenTexLoc);
+    }
+
+    /**
+     * 计算把 (srcW,srcH) 等比适配到 (dstW,dstH) 的 MVP 矩阵。
+     * 默认 CENTER_INSIDE（完整显示、留黑边），不改变比例。
+     */
+    private void buildFitMatrix(float[] mvp, int srcW, int srcH, int dstW, int dstH) {
+        android.opengl.Matrix.setIdentityM(mvp, 0);
+        if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) {
+            return;
+        }
+
+        float srcRatio = (float) srcW / srcH;
+        float dstRatio = (float) dstW / dstH;
+
+        float scaleX, scaleY;
+        if (srcRatio > dstRatio) {
+            // 源更宽：宽度铺满，高度留黑边
+            scaleY = 1.0f;
+            scaleX = (dstH * srcRatio) / dstW;
+        } else {
+            // 源更高：高度铺满，宽度留黑边
+            scaleX = 1.0f;
+            scaleY = (dstW / srcRatio) / dstH;
+        }
+        Matrix.scaleM(mvp, 0, scaleX, scaleY, 1.0f);
     }
 
     public void release() {

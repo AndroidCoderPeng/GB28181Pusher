@@ -61,17 +61,22 @@ public class EglRenderLayer {
             mPreviewTexture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
                 @Override
                 public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
-                    setPreviewSurface(new Surface(surface));
+                    setPreviewSurface(new Surface(surface), width, height);
                 }
 
                 @Override
                 public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surface, int width, int height) {
-                    // 尺寸变化，一般无需处理
+                    mEglHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            mEglRenderer.setPreviewSize(width, height);
+                        }
+                    });
                 }
 
                 @Override
                 public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
-                    setPreviewSurface(null);
+                    setPreviewSurface(null, 0, 0);
                     return true;
                 }
 
@@ -108,11 +113,11 @@ public class EglRenderLayer {
         });
     }
 
-    private void setPreviewSurface(Surface surface) {
+    private void setPreviewSurface(Surface surface, int width, int height) {
         mEglHandler.post(new Runnable() {
             @Override
             public void run() {
-                mEglRenderer.setPreviewSurface(surface);
+                mEglRenderer.setPreviewSurface(surface, width, height);
             }
         });
     }
