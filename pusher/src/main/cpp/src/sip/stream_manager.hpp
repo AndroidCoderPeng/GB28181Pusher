@@ -9,7 +9,7 @@
 
 #include "src/sip/observer/stream_observer.hpp"
 #include "src/audio/audio_receiver.hpp"
-#include "sip_context.hpp"
+#include "src/sip/sip_context.hpp"
 
 class StreamManager {
 public:

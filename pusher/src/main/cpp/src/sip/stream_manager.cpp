@@ -6,9 +6,9 @@
 
 #include "src/sip/utils/state_code.hpp"
 #include "src/audio/audio_processor.hpp"
+#include "src/sip/response_sender.hpp"
 #include "src/stream/rtp_sender.hpp"
 #include "src/logger.hpp"
-#include "response_sender.hpp"
 
 #define LOG_TAG "JNI-SdpParser"
 
@@ -73,8 +73,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
         init_socket_success = RtpSender::get()->init_tcp_socket(sdp_struct);
     }
     if (!init_socket_success) {
-        _stream_observer_ptr->on_stream_state_changed(2109, StateCode::to_string(2109));
-        send_sip_call_error_response(event->tid, 500, StateCode::to_string(2109));
+        _stream_observer_ptr->on_stream_state_changed(2109, state_code::to_string(2109));
+        send_sip_call_error_response(event->tid, 500, state_code::to_string(2109));
         return;
     }
 
@@ -84,8 +84,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                                                             parameter.localHost,
                                                             sdp_struct.ssrc);
     if (sdp_answer.empty()) {
-        _stream_observer_ptr->on_stream_state_changed(2103, StateCode::to_string(2103));
-        send_sip_call_error_response(event->tid, 500, StateCode::to_string(2103));
+        _stream_observer_ptr->on_stream_state_changed(2103, state_code::to_string(2103));
+        send_sip_call_error_response(event->tid, 500, state_code::to_string(2103));
         return;
     }
     _sip_context_ptr->lock();
@@ -107,7 +107,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
             .add_fmt("目标地址: %s", sdp_struct.remote_host.c_str())
             .add_fmt("目标端口: %d", sdp_struct.remote_port)
             .print();
-    _stream_observer_ptr->on_stream_state_changed(2100, StateCode::to_string(2100));
+    _stream_observer_ptr->on_stream_state_changed(2100, state_code::to_string(2100));
 }
 
 bool StreamManager::stop_push_stream() {
@@ -142,7 +142,7 @@ bool StreamManager::stop_push_stream() {
     _video_dialog_id = -1;
 
     Logger::tag(LOG_TAG).i("推流已停止");
-    _stream_observer_ptr->on_stream_state_changed(2101, StateCode::to_string(2101));
+    _stream_observer_ptr->on_stream_state_changed(2101, state_code::to_string(2101));
     return true;
 }
 
@@ -233,10 +233,10 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     const auto audio_sdp_struct = sdp_parser::parse(sdp_answer);
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,
                                                audio_sdp_struct.remote_port)) {
-        _stream_observer_ptr->on_stream_state_changed(2203, StateCode::to_string(2203));
+        _stream_observer_ptr->on_stream_state_changed(2203, state_code::to_string(2203));
         return;
     }
-    _stream_observer_ptr->on_stream_state_changed(2200, StateCode::to_string(2200));
+    _stream_observer_ptr->on_stream_state_changed(2200, state_code::to_string(2200));
 
     /**
      * GB28181 常用音频编码：
@@ -345,7 +345,7 @@ bool StreamManager::stop_receive_audio() {
     _audio_dialog_id = -1;
 
     Logger::tag(LOG_TAG).i("音频接收已停止");
-    _stream_observer_ptr->on_stream_state_changed(2201, StateCode::to_string(2201));
+    _stream_observer_ptr->on_stream_state_changed(2201, state_code::to_string(2201));
     return true;
 }
 

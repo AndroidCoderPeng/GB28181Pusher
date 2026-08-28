@@ -6,11 +6,12 @@
 
 #include <arpa/inet.h>
 
+#include <eXosip2/eX_register.h>
+
 #include "src/sip/utils/state_code.hpp"
+#include "src/sip/response_sender.hpp"
 #include "src/stream/rtp_sender.hpp"
-#include "eXosip2/eX_register.h"
 #include "src/logger.hpp"
-#include "response_sender.hpp"
 
 #define LOG_TAG "JNI-SipManager"
 
@@ -31,7 +32,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
 
     _register_mgr_ptr = std::make_unique<RegisterManager>(_sip_context_ptr.get());
     _register_mgr_ptr->set_state_callback([this](const int error_code) {
-        _java_callback_ptr->on_sip_event_to_java(error_code, StateCode::to_string(error_code));
+        _java_callback_ptr->on_sip_event_to_java(error_code, state_code::to_string(error_code));
     });
 
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(_sip_context_ptr.get(),
@@ -46,7 +47,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
         _is_sip_loop_running = true;
         _sip_event_thread_ptr = std::make_unique<std::thread>(&SipManager::sip_event_loop, this);
     } catch (const std::exception &e) {
-        _java_callback_ptr->on_sip_event_to_java(3003, StateCode::to_string(3003));
+        _java_callback_ptr->on_sip_event_to_java(3003, state_code::to_string(3003));
         _is_sip_loop_running = false;
         _sip_context_ptr->destroy();
         throw;
@@ -70,7 +71,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
 void SipManager::login(JNIEnv *env, jobject parameter) {
     // 每次注册前重新应用参数，确保 serverHost / serverPort 等变更生效
     if (!_sip_context_ptr->apply_parameter(env, parameter)) {
-        _java_callback_ptr->on_sip_event_to_java(3005, StateCode::to_string(3005));
+        _java_callback_ptr->on_sip_event_to_java(3005, state_code::to_string(3005));
         return;
     }
 
@@ -169,7 +170,7 @@ void SipManager::on_login_success() {
     }
     _heartbeat_manager_ptr->start();
 
-    _java_callback_ptr->on_sip_event_to_java(1000, StateCode::to_string(1000));
+    _java_callback_ptr->on_sip_event_to_java(1000, state_code::to_string(1000));
 }
 
 void SipManager::on_logout_success() {
@@ -193,7 +194,7 @@ void SipManager::on_logout_success() {
         Logger::tag(LOG_TAG).i("已移除eXosip注册记录");
     }
 
-    _java_callback_ptr->on_sip_event_to_java(201, StateCode::to_string(201));
+    _java_callback_ptr->on_sip_event_to_java(201, state_code::to_string(201));
     Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
 }
 
@@ -244,7 +245,7 @@ void SipManager::sip_event_loop() {
     // 主循环：持续运行直到收到停止信号
     while (_is_sip_loop_running.load()) {
         if (!_sip_context_ptr->is_valid()) {
-            _java_callback_ptr->on_sip_event_to_java(1107, StateCode::to_string(1107));
+            _java_callback_ptr->on_sip_event_to_java(1107, state_code::to_string(1107));
             break;
         }
 

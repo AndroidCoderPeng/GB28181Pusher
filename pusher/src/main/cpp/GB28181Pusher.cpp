@@ -13,7 +13,7 @@
 #include "src/sip/sip_manager.hpp"
 #include "src/stream/ps_muxer.hpp"
 #include "src/logger.hpp"
-#include "h264_splitter.hpp"
+#include "src/video/h264_splitter.hpp"
 
 #define TAG "JNI-GB28181Pusher"
 

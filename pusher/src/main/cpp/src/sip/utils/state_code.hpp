@@ -7,9 +7,8 @@
 
 #include <string>
 
-class StateCode {
-public:
-    static std::string to_string(const int code) {
+namespace state_code {
+    inline std::string to_string(const int code) {
         switch (code) {
             // ==========================================
             // 1xx 临时响应 (Provisional)
@@ -415,6 +414,6 @@ public:
                 return "Unknown Error (" + std::to_string(code) + ")";
         }
     }
-};
+}
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_STATE_CODE_HPP_

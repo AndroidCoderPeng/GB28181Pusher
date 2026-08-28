@@ -8,7 +8,7 @@
 #include <functional>
 #include <string>
 
-#include "sip_context.hpp"
+#include "src/sip/sip_context.hpp"
 
 class ResponseSender {
 public:

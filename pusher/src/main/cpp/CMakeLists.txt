@@ -74,10 +74,6 @@ add_library(${CMAKE_PROJECT_NAME} SHARED ${ALL_SOURCES})
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/sip
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/video
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/audio
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/stream
 )
 
 # 链接库

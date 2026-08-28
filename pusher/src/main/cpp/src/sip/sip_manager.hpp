@@ -11,13 +11,13 @@
 #include <eXosip2/eX_setup.h>
 
 #include "src/sip/utils/sdp_parser.hpp"
+#include "src/sip/event_dispatcher.hpp"
+#include "src/sip/heartbeat_manager.hpp"
+#include "src/sip/register_manager.hpp"
+#include "src/sip/sip_context.hpp"
+#include "src/sip/stream_manager.hpp"
 #include "src/global_definition.hpp"
-#include "event_dispatcher.hpp"
-#include "heartbeat_manager.hpp"
 #include "java_callback.hpp"
-#include "register_manager.hpp"
-#include "sip_context.hpp"
-#include "stream_manager.hpp"
 
 class SipManager : public EventObserver, public MediaObserver, public StreamObserver {
 public:

@@ -9,11 +9,11 @@
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/xml_builder.hpp"
+#include "src/sip/register_manager.hpp"
+#include "src/sip/response_sender.hpp"
+#include "src/sip/stream_manager.hpp"
 #include "src/global_definition.hpp"
 #include "src/logger.hpp"
-#include "register_manager.hpp"
-#include "response_sender.hpp"
-#include "stream_manager.hpp"
 
 #define LOG_TAG "JNI-EventDispatcher"
 
@@ -147,7 +147,7 @@ void EventDispatcher::handle_registration_failure(const eXosip_event_t *event) {
         if (_event_observer_ptr) {
             // status 为 0 表示超时无响应，映射成 408 更直观
             const int code = (status != 0) ? status : 408;
-            _event_observer_ptr->on_event_error(code, StateCode::to_string(code));
+            _event_observer_ptr->on_event_error(code, state_code::to_string(code));
         }
     }
 }
@@ -185,8 +185,9 @@ void EventDispatcher::process_message_event(const eXosip_event_t *event) {
     }
 
     if (strcmp(method, "MESSAGE") != 0) {
-        Logger::tag(LOG_TAG).w_fmt("非 MESSAGE 请求，跳过处理 (方法: %s)，此类请求应由其他事件类型处理",
-                                   method);
+        Logger::tag(LOG_TAG).w_fmt(
+                "非 MESSAGE 请求，跳过处理 (方法: %s)，此类请求应由其他事件类型处理",
+                method);
         return;
     }
 
@@ -438,7 +439,7 @@ void EventDispatcher::handle_message_request_failure(const eXosip_event_t *event
     }
     if (_event_observer_ptr) {
         _event_observer_ptr->on_event_error(event->response->status_code,
-                                            StateCode::to_string(event->response->status_code));
+                                            state_code::to_string(event->response->status_code));
     }
 }
 
@@ -507,7 +508,7 @@ void EventDispatcher::handle_call_no_answer(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d", event->cid)
             .print();
     if (_event_observer_ptr) {
-        _event_observer_ptr->on_event_error(1012, StateCode::to_string(1012));
+        _event_observer_ptr->on_event_error(1012, state_code::to_string(1012));
     }
 }
 
@@ -517,7 +518,7 @@ void EventDispatcher::handle_call_cancelled(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d", event->cid)
             .print();
     if (_event_observer_ptr) {
-        _event_observer_ptr->on_event_error(1021, StateCode::to_string(1021));
+        _event_observer_ptr->on_event_error(1021, state_code::to_string(1021));
     }
 }
 
@@ -528,7 +529,7 @@ void EventDispatcher::handle_call_request_failure(const eXosip_event_t *event) {
     }
     const auto status_code = event->response->status_code;
     if (_event_observer_ptr) {
-        _event_observer_ptr->on_event_error(status_code, StateCode::to_string(status_code));
+        _event_observer_ptr->on_event_error(status_code, state_code::to_string(status_code));
     }
     Logger::tag(LOG_TAG).d_box()
             .add_fmt("呼叫请求失败，响应码: %d", status_code)

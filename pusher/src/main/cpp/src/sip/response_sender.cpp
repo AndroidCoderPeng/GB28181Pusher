@@ -5,8 +5,8 @@
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/xml_builder.hpp"
+#include "src/sip/response_sender.hpp"
 #include "src/logger.hpp"
-#include "response_sender.hpp"
 
 #define LOG_TAG "JNI-ResponseSender"
 
@@ -181,7 +181,7 @@ int ResponseSender::send_audio_invite(SipContext *context, const std::string &si
     if (call_id < 0) {
         Logger::tag(LOG_TAG).e_fmt("发送音频 INVITE 失败: %d", call_id);
         if (callback) {
-            callback(2202, StateCode::to_string(2202));
+            callback(2202, state_code::to_string(2202));
         }
         return -1;
     }

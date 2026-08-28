@@ -5,9 +5,10 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
 
+#include <eXosip2/eXosip.h>
+
 #include "src/sip/observer/event_observer.hpp"
 #include "src/sip/observer/media_observer.hpp"
-#include "eXosip2/eX_setup.h"
 #include "src/pugixml.hpp"
 
 // 前向声明
