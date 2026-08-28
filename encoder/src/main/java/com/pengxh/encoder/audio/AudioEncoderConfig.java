@@ -36,7 +36,7 @@ public class AudioEncoderConfig {
         this.channelConfig = b.channelConfig;
         this.audioFormat = b.audioFormat;
         this.codecType = b.codecType;
-        this.frameSamples = deriveFrameSamples(b.codecType, b.sampleRate);
+        this.frameSamples = deriveFrameSamples(b.sampleRate);
     }
 
     public static AudioEncoderConfig createDefault() {
@@ -70,18 +70,11 @@ public class AudioEncoderConfig {
         return frameSamples * 1_000_000L / sampleRate;
     }
 
-    private static int deriveFrameSamples(AudioCodecType codecType, int sampleRate) {
-        switch (codecType) {
-            case G711A:
-            case G711U:
-                // 固定 20ms 一帧
-                return sampleRate * 20 / 1000;
-            case AAC:
-                // AAC-LC 标准帧长，固定 1024
-                return 1024;
-            default:
-                throw new IllegalStateException("unknown codec");
-        }
+    /**
+     * 帧样本数派生：G.711 固定 20ms 一帧
+     */
+    private static int deriveFrameSamples(int sampleRate) {
+        return sampleRate * 20 / 1000;
     }
 
     @NonNull
@@ -100,18 +93,13 @@ public class AudioEncoderConfig {
         private int sampleRate = 8000;
         private int channelConfig = AudioFormat.CHANNEL_IN_MONO;
         private int audioFormat = AudioFormat.ENCODING_PCM_16BIT;
-        private AudioCodecType codecType = AudioCodecType.G711A;
+        private AudioCodecType codecType = AudioCodecType.G711U;
 
         /**
-         * 设置采样率。
-         * 注意：必须与 codecType 匹配（G711 仅支持 8000，AAC 支持 16000~48000），
-         * 不匹配会在 build() 抛 IllegalArgumentException。
+         * 设置采样率，G.711 标准固定为 8000
          */
         public Builder setSampleRate(@IntRange(from = 1) int sampleRate) {
-            // 交叉校验：采样率必须被编码格式支持
-            if (!codecType.supportsSampleRate(sampleRate)) {
-                throw new IllegalArgumentException("sampleRate " + sampleRate + " is not supported by codec " + codecType);
-            }
+            checkArgument(sampleRate > 0, "sampleRate must be > 0");
             this.sampleRate = sampleRate;
             return this;
         }

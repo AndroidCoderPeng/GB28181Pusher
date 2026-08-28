@@ -186,9 +186,6 @@ public class AudioEncoder {
                     out[i] = linearToUlaw(pcm[i]);
                 }
                 break;
-            case AAC:
-                // TODO 预留：AAC 编码后续接入 MediaCodec
-                throw new UnsupportedOperationException("AAC not implemented yet");
             default:
                 throw new IllegalStateException("Unknown codec type");
         }
