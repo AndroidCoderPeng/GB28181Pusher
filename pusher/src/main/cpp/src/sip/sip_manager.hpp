@@ -44,10 +44,6 @@ public:
     // ============================================================
     // IEventObserver 接口实现
     // ============================================================
-    void on_login_success() override;
-
-    void on_logout_success() override;
-
     void on_event_error(int code, const std::string &message) override;
 
     // ============================================================
@@ -74,6 +70,16 @@ private:
 
     // 通道编号
     std::atomic<int> _sn_counter{1};
+
+    /**
+     * 登录成功的逻辑（启动心跳、回调 Java）
+     * */
+    void on_login_success();
+
+    /**
+     * 注销成功的逻辑（停流、复位状态、清理注册事务、回调 Java），
+     * */
+    void on_logout_success();
 
     /**
      * sip事件循环

@@ -30,8 +30,14 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     }
 
     _register_mgr_ptr = std::make_unique<RegisterManager>(_sip_context_ptr.get());
-    _register_mgr_ptr->set_state_callback([this](const int error_code) {
-        _java_callback_ptr->on_sip_event_to_java(error_code, state_code::to_string(error_code));
+    _register_mgr_ptr->set_success_callback([this]() {
+        on_login_success();
+    });
+    _register_mgr_ptr->set_logout_callback([this]() {
+        on_logout_success();
+    });
+    _register_mgr_ptr->set_error_callback([this](const int code, const std::string &message) {
+        _java_callback_ptr->on_sip_event_to_java(code, message);
     });
 
     _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(), this);
@@ -151,9 +157,7 @@ SipManager::~SipManager() {
 }
 
 void SipManager::on_login_success() {
-    _register_mgr_ptr->set_state(RegisterState::SUCCESS);
-    _register_mgr_ptr->reset_registering();
-    // ============ 启动心跳线程 ============
+    // 启动心跳线程
     if (_heartbeat_manager_ptr && _heartbeat_manager_ptr->is_running()) {
         Logger::tag(LOG_TAG).i("停止旧的心跳线程");
         _heartbeat_manager_ptr->stop();
@@ -180,8 +184,6 @@ void SipManager::on_logout_success() {
     _stream_manager_ptr->stop_push_stream();
     _stream_manager_ptr->stop_receive_audio();
 
-    // 重置注册状态
-    _register_mgr_ptr->set_state(RegisterState::IDLE);
     _stream_manager_ptr->reset();
 
     // 清理eXosip内部的注册事务

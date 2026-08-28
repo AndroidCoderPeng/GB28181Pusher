@@ -13,11 +13,18 @@
 
 class RegisterManager {
 public:
-    using StateCallback = std::function<void(int error_code)>;
+    // 结果回调：登录成功 / 注销成功 / 失败(code, message)
+    using SuccessCallback = std::function<void()>;
+    using LogoutCallback = std::function<void()>;
+    using ErrorCallback = std::function<void(int code, const std::string &message)>;
 
     explicit RegisterManager(SipContext *context);
 
-    void set_state_callback(StateCallback callback);
+    void set_success_callback(SuccessCallback callback);
+
+    void set_logout_callback(LogoutCallback callback);
+
+    void set_error_callback(ErrorCallback callback);
 
     // 注册
     void start_registration();
@@ -28,6 +35,9 @@ public:
     // 注销（expires=0）
     void stop_registration();
 
+    // 处理 REGISTER 响应
+    void on_registration_response(const eXosip_event_t *event);
+
     bool is_registered() const {
         return _state == RegisterState::SUCCESS;
     }
@@ -36,13 +46,15 @@ public:
         _is_registering = false;
     }
 
-    void set_state(RegisterState new_state);
-
-    RegisterState get_state() const { return _state; }
+    RegisterState get_state() const {
+        return _state;
+    }
 
     std::string to_state_string(RegisterState state);
 
-    int get_register_id() const { return _register_id; }
+    int get_register_id() const {
+        return _register_id;
+    }
 
 private:
     SipContext *_sip_context_ptr;
@@ -52,7 +64,9 @@ private:
     std::atomic<bool> _is_registering{false};
     std::mutex _mutex;
 
-    StateCallback _state_callback;
+    SuccessCallback _success_callback;
+    LogoutCallback _logout_callback;
+    ErrorCallback _error_callback;
 
     void send_register_request(uint16_t expires);
 

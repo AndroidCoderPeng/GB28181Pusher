@@ -11,10 +11,6 @@ class EventObserver {
 public:
     virtual ~EventObserver() = default;
 
-    virtual void on_login_success() = 0;
-
-    virtual void on_logout_success() = 0;
-
     virtual void on_event_error(int code, const std::string &message) = 0;
 };
 

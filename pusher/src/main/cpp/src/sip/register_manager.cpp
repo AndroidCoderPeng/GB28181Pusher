@@ -14,8 +14,16 @@ RegisterManager::RegisterManager(SipContext *context) : _sip_context_ptr(context
     Logger::tag(LOG_TAG).i("RegisterManager created");
 }
 
-void RegisterManager::set_state_callback(StateCallback callback) {
-    _state_callback = std::move(callback);
+void RegisterManager::set_success_callback(SuccessCallback callback) {
+    _success_callback = std::move(callback);
+}
+
+void RegisterManager::set_logout_callback(LogoutCallback callback) {
+    _logout_callback = std::move(callback);
+}
+
+void RegisterManager::set_error_callback(ErrorCallback callback) {
+    _error_callback = std::move(callback);
 }
 
 void RegisterManager::start_registration() {
@@ -146,10 +154,6 @@ void RegisterManager::handle_authentication() {
     Logger::tag(LOG_TAG).i("注册认证请求已发送");
 }
 
-void RegisterManager::set_state(RegisterState new_state) {
-    exchange_state(new_state);
-}
-
 std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
     switch (state) {
         case RegisterState::IDLE:
@@ -172,9 +176,48 @@ void RegisterManager::exchange_state(RegisterState new_state, const int error_co
     Logger::tag(LOG_TAG).d_fmt("状态变更: %d -> %d",
                                static_cast<int>(old_state),
                                static_cast<int>(new_state));
+    if (error_code != 0 && _error_callback) {
+        _error_callback(error_code, state_code::to_string(error_code));
+    }
+}
 
-    // 调用外部回调
-    if (_state_callback && error_code != 0) {
-        _state_callback(error_code);
+void RegisterManager::on_registration_response(const eXosip_event_t *event) {
+    const auto response = event->response;
+    const int status = response ? response->status_code : 0;
+    const auto state = _state.load();
+
+    // 成功：2xx
+    if (status >= 200 && status < 300) {
+        if (state == RegisterState::SENT_AUTH) {
+            Logger::tag(LOG_TAG).d_fmt("注册成功，响应码: %d", status);
+            exchange_state(RegisterState::SUCCESS);
+            reset_registering();
+            if (_success_callback) {
+                _success_callback();
+            }
+        } else {
+            Logger::tag(LOG_TAG).d_fmt("注销成功，响应码: %d", status);
+            exchange_state(RegisterState::IDLE);
+            if (_logout_callback) {
+                _logout_callback();
+            }
+        }
+        return;
+    }
+
+    // 失败
+    Logger::tag(LOG_TAG).w_fmt("注册失败，响应码: %d", status);
+    if ((status == 401 || status == 407) && state == RegisterState::SENT_INITIAL) {
+        // 添加授权再次注册
+        handle_authentication();
+    } else {
+        // 认证失败 / 超时 / 服务器拒绝，统一复位注册状态，否则下次无法再次注册
+        reset_registering();
+        exchange_state(RegisterState::FAILED);
+        if (_error_callback) {
+            // status 为 0 表示超时无响应，映射成 408 更直观
+            const int code = (status != 0) ? status : 408;
+            _error_callback(code, state_code::to_string(code));
+        }
     }
 }

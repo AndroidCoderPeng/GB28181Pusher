@@ -112,43 +112,14 @@ void EventDispatcher::dispatch_event(eXosip_event_t *event) {
 }
 
 void EventDispatcher::handle_registration_success(const eXosip_event_t *event) {
-    const auto response = event->response;
-    const auto status = response ? response->status_code : 0;
-
-    if (_register_mgr_ptr && _register_mgr_ptr->get_state() == RegisterState::SENT_AUTH) {
-        Logger::tag(LOG_TAG).d_fmt("注册成功，响应码: %d", status);
-        if (_event_observer_ptr) {
-            _event_observer_ptr->on_login_success();
-        }
-    } else {
-        Logger::tag(LOG_TAG).d_fmt("注销成功，响应码: %d", status);
-        if (_event_observer_ptr) {
-            _event_observer_ptr->on_logout_success();
-        }
+    if (_register_mgr_ptr) {
+        _register_mgr_ptr->on_registration_response(event);
     }
 }
 
 void EventDispatcher::handle_registration_failure(const eXosip_event_t *event) {
-    const auto response = event->response;
-    const auto status = response ? response->status_code : 0;
-    Logger::tag(LOG_TAG).w_fmt("注册失败，响应码: %d", status);
-
-    if (response && (status == 401 || status == 407)
-            && _register_mgr_ptr && _register_mgr_ptr->get_state() == RegisterState::SENT_INITIAL) {
-        // 添加授权再次注册
-        _register_mgr_ptr->handle_authentication();
-    } else {
-        // 认证失败 / 超时 / 服务器拒绝，统一复位注册状态，否则下次无法再次注册
-        if (_register_mgr_ptr) {
-            _register_mgr_ptr->reset_registering();
-            _register_mgr_ptr->set_state(RegisterState::FAILED);
-        }
-
-        if (_event_observer_ptr) {
-            // status 为 0 表示超时无响应，映射成 408 更直观
-            const int code = (status != 0) ? status : 408;
-            _event_observer_ptr->on_event_error(code, state_code::to_string(code));
-        }
+    if (_register_mgr_ptr) {
+        _register_mgr_ptr->on_registration_response(event);
     }
 }
 

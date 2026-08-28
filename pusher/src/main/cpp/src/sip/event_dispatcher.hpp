@@ -22,8 +22,8 @@ public:
     /**
      * 构造函数
      * @param sip_context
-     * @param register_mgr
-     * @param event_observer 登录/登出/错误结果回调（由门面 SipManager 编排）
+     * @param register_mgr 注册状态机，REGISTER 响应直接转发给它处理
+     * @param event_observer 通用错误上报回调（呼叫/消息流程）
      * @param stream_manager 媒体流处理（推流/接收），事件直接分发，不再绕道门面
      */
     explicit EventDispatcher(SipContext *sip_context, RegisterManager *register_mgr,
