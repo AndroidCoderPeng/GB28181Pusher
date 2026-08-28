@@ -29,6 +29,7 @@ import androidx.annotation.Nullable;
 
 import com.pengxh.encoder.video.gl.EglRenderFilter;
 import com.pengxh.encoder.video.gl.EglRenderLayer;
+import com.pengxh.encoder.video.gl.WatermarkController;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -467,6 +468,13 @@ public class EncoderEngine {
      */
     public EncoderState getEncoderState() {
         return mState;
+    }
+
+    /**
+     * 获取水印控制器
+     */
+    public WatermarkController getWatermarkController() {
+        return mGlLayer.getWatermarkController();
     }
 
     private void closeCameraSession() {

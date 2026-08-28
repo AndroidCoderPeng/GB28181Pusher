@@ -17,6 +17,8 @@ import java.util.concurrent.CountDownLatch;
 public class EglRenderLayer {
     private final TextureView mPreviewTexture;
     private final EglRenderFilter mFilter;
+    private WatermarkFilter mWatermarkFilter;
+    private WatermarkController mWatermarkController;
 
     private HandlerThread mEglThread;
     private Handler mEglHandler;
@@ -26,6 +28,9 @@ public class EglRenderLayer {
     public EglRenderLayer(TextureView previewTexture, EglRenderFilter filter) {
         mPreviewTexture = previewTexture;
         mFilter = filter;
+        if (filter instanceof WatermarkFilter) {
+            mWatermarkFilter = (WatermarkFilter) filter;
+        }
     }
 
     /**
@@ -102,6 +107,13 @@ public class EglRenderLayer {
                 mEglRenderer.setFrameSize(cameraWidth, cameraHeight, encodeWidth, encodeHeight);
             }
         });
+    }
+
+    public WatermarkController getWatermarkController() {
+        if (mWatermarkController == null && mWatermarkFilter != null) {
+            mWatermarkController = new WatermarkController(mWatermarkFilter, mEglHandler);
+        }
+        return mWatermarkController;
     }
 
     public void setEncoderOutputSurface(Surface surface) {

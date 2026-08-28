@@ -123,6 +123,20 @@ public class PassThroughFilter implements EglRenderFilter {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
     }
 
+    /**
+     * 暴露输出纹理，供后续滤镜叠加使用
+     */
+    public int getOutputTexture() {
+        return mOutputTexture;
+    }
+
+    /**
+     * 暴露 FBO，供后续滤镜继续在其上绘制
+     */
+    public int getFrameBuffer() {
+        return mFrameBuffer;
+    }
+
     @Override
     public void release() {
         if (mProgram != 0) {

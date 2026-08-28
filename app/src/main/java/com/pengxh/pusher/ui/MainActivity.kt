@@ -21,6 +21,8 @@ import com.google.gson.reflect.TypeToken
 import com.pengxh.encoder.video.EncoderConfig
 import com.pengxh.encoder.video.EncoderEngine
 import com.pengxh.encoder.video.H264DataCallback
+import com.pengxh.encoder.video.gl.WatermarkController
+import com.pengxh.encoder.video.gl.WatermarkFilter
 import com.pengxh.kt.lite.base.KotlinBaseActivity
 import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.utils.SaveKeyValues
@@ -63,6 +65,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     // 相机 + 编码器
     private var encoderEngine: EncoderEngine? = null
+    private var watermarkController: WatermarkController? = null
 
     // 上行音频
     private var audioRecord: AudioRecord? = null
@@ -120,8 +123,18 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             .setBitrate(2_000_000)
             .setIFrameInterval(1)
             .build()
+        val watermarkFilter = WatermarkFilter().apply {
+            setCompany("北京无线电计量测试研究所")
+            setLocation("北京市海淀区永定路52号")
+            setShowTime(true)
+        }
         encoderEngine =
-            EncoderEngine(this, config, binding.textureView, null, object : H264DataCallback {
+            EncoderEngine(
+                this,
+                config,
+                binding.textureView,
+                watermarkFilter,
+                object : H264DataCallback {
                 override fun onFrameEncoded(
                     buffer: ByteBuffer?,
                     size: Int,
@@ -143,11 +156,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     override fun initEvent() {
         binding.watermarkCheckBox.setOnCheckedChangeListener { _, isChecked ->
-//            if (isChecked) {
-//                binding.watermarkView.visibility = View.VISIBLE
-//            } else {
-//                binding.watermarkView.visibility = View.GONE
-//            }
+            watermarkController?.setEnabled(isChecked)
         }
 
         binding.configButton.setOnClickListener {
