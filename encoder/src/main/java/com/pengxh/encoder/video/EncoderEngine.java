@@ -208,20 +208,20 @@ public class EncoderEngine {
         // 选择预览尺寸
         Size[] sizes = map.getOutputSizes(SurfaceHolder.class);
         Pair<Size, Boolean> result = SizeSelector.choosePreviewSize(sizes, mConfig.getWidth(), mConfig.getHeight());
-        int width;
-        int height;
+
+        // 相机原始输出尺寸，可能是横屏 1280x720
+        Size cameraSize = result.first;
+        int cameraBufferWidth = cameraSize.getWidth();
+        int cameraBufferHeight = cameraSize.getHeight();
+        int width, height;
         if (result.second) {
-            // 横竖反转匹配到（相机原生横屏 1280x720 → 竖屏 720x1280）
-            width = result.first.getHeight();
-            height = result.first.getWidth();
+            width = cameraSize.getHeight();
+            height = cameraSize.getWidth();
         } else {
-            width = result.first.getWidth();
-            height = result.first.getHeight();
+            width = cameraSize.getWidth();
+            height = cameraSize.getHeight();
         }
-        // 同步 GL 层的帧尺寸（SurfaceTexture 的 defaultBufferSize）
-        mGlLayer.setFrameSize(width, height);
-        // 同步编码器的宽高（编码尺寸与相机输出尺寸一致）
-        mConfig.updateSize(width, height);
+        mGlLayer.setFrameSize(cameraBufferWidth, cameraBufferHeight, width, height);
     }
 
     /**

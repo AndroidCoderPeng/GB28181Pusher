@@ -6,6 +6,7 @@ import android.opengl.EGLSurface;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.Matrix;
+import android.util.Log;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
@@ -17,6 +18,7 @@ import java.nio.FloatBuffer;
  * 所有 GL 调用都需在持有 EglCore 上下文的 GL 线程中执行。
  */
 public class FrameEglRenderer {
+    private static final String TAG = "FrameEglRenderer";
     private final EglCore mEglCore;
     private EglRenderFilter mFilter;
 
@@ -42,12 +44,11 @@ public class FrameEglRenderer {
     private int mScreenMvpLoc;
     private final float[] mScreenMvp = new float[16];
 
-    private int mWidth;
-    private int mHeight;
-
     // 预览 surface 的真实尺寸
     private int mPreviewWidth;
     private int mPreviewHeight;
+    private int mEncodeWidth;
+    private int mEncodeHeight;
 
     private static final float[] VERTEX = {
             -1f, -1f,
@@ -65,10 +66,9 @@ public class FrameEglRenderer {
     private static final String SCREEN_VERTEX_SHADER =
             "attribute vec4 aPosition;\n" +
                     "attribute vec2 aTexCoord;\n" +
-                    "uniform mat4 uMvp;\n" +
                     "varying vec2 vTexCoord;\n" +
                     "void main() {\n" +
-                    "  gl_Position = uMvp * aPosition;\n" +
+                    "  gl_Position = aPosition;\n" +
                     "  vTexCoord = aTexCoord;\n" +
                     "}\n";
 
@@ -128,10 +128,12 @@ public class FrameEglRenderer {
     /**
      * 设置相机帧尺寸（由 EncoderEngine 在选好预览尺寸后回调）
      */
-    public void setFrameSize(int width, int height) {
-        mWidth = width;
-        mHeight = height;
-        mCameraTexture.setDefaultBufferSize(width, height);
+    public void setFrameSize(int cameraWidth, int cameraHeight, int encodeWidth, int encodeHeight) {
+        mPreviewWidth = cameraWidth;
+        mPreviewHeight = cameraHeight;
+        mEncodeWidth = encodeWidth;
+        mEncodeHeight = encodeHeight;
+        mCameraTexture.setDefaultBufferSize(cameraWidth, cameraHeight);
     }
 
     /**
@@ -186,19 +188,19 @@ public class FrameEglRenderer {
         mCameraTexture.getTransformMatrix(mTransformMatrix);
 
         // 滤镜处理（输出到离屏 FBO 的纹理）
-        int processedTexture = mFilter.onDraw(mCameraTextureId, mTransformMatrix, mWidth, mHeight, mCameraTexture.getTimestamp());
+        int processedTexture = mFilter.onDraw(mCameraTextureId, mTransformMatrix, mEncodeWidth, mEncodeHeight, mCameraTexture.getTimestamp());
 
         // 渲染到编码器：严格 720x1280，viewport = 帧尺寸，不做缩放
         if (mEncoderSurface != EGL14.EGL_NO_SURFACE) {
             mEglCore.makeCurrent(mEncoderSurface);
-            drawTextureToScreen(processedTexture, mWidth, mHeight, null);
+            drawTextureToScreen(processedTexture, mEncodeWidth, mEncodeHeight, null);
             mEglCore.swapBuffers(mEncoderSurface);
         }
 
         // 渲染到预览：铺满真实 surface，等比缩放居中
         if (mPreviewEglSurface != EGL14.EGL_NO_SURFACE) {
             mEglCore.makeCurrent(mPreviewEglSurface);
-            buildFitMatrix(mScreenMvp, mWidth, mHeight, mPreviewWidth, mPreviewHeight);
+            buildFitMatrix(mScreenMvp, mEncodeWidth, mEncodeHeight, mPreviewWidth, mPreviewHeight);
             drawTextureToScreen(processedTexture, mPreviewWidth, mPreviewHeight, mScreenMvp);
             mEglCore.swapBuffers(mPreviewEglSurface);
         }
@@ -235,25 +237,15 @@ public class FrameEglRenderer {
      * 默认 CENTER_INSIDE（完整显示、留黑边），不改变比例。
      */
     private void buildFitMatrix(float[] mvp, int srcW, int srcH, int dstW, int dstH) {
-        android.opengl.Matrix.setIdentityM(mvp, 0);
+        Matrix.setIdentityM(mvp, 0);
         if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) {
             return;
         }
 
-        float srcRatio = (float) srcW / srcH;
-        float dstRatio = (float) dstW / dstH;
-
-        float scaleX, scaleY;
-        if (srcRatio > dstRatio) {
-            // 源更宽：宽度铺满，高度留黑边
-            scaleY = 1.0f;
-            scaleX = (dstH * srcRatio) / dstW;
-        } else {
-            // 源更高：高度铺满，宽度留黑边
-            scaleX = 1.0f;
-            scaleY = (dstW / srcRatio) / dstH;
-        }
-        Matrix.scaleM(mvp, 0, scaleX, scaleY, 1.0f);
+        // X、Y 使用同一个缩放系数，保证不变形
+        float scale = Math.min((float) dstW / srcW, (float) dstH / srcH);
+        Log.d(TAG, "scale=" + scale);
+        Matrix.scaleM(mvp, 0, scale, scale, 1.0f);
     }
 
     public void release() {

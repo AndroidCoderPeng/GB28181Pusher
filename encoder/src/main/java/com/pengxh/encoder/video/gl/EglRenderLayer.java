@@ -95,11 +95,11 @@ public class EglRenderLayer {
         return mCameraSurface;
     }
 
-    public void setFrameSize(int width, int height) {
+    public void setFrameSize(int cameraWidth, int cameraHeight, int encodeWidth, int encodeHeight) {
         mEglHandler.post(new Runnable() {
             @Override
             public void run() {
-                mEglRenderer.setFrameSize(width, height);
+                mEglRenderer.setFrameSize(cameraWidth, cameraHeight, encodeWidth, encodeHeight);
             }
         });
     }
