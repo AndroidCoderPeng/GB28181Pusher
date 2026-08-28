@@ -71,10 +71,7 @@ set(ALL_SOURCES ${JNI_ENTRY_FUNCTION_SOURCE} ${BASE_SOURCES} ${VIDEO_SOURCES} ${
 add_library(${CMAKE_PROJECT_NAME} SHARED ${ALL_SOURCES})
 
 # 包含头文件路径
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # 链接库
 target_link_libraries(${CMAKE_PROJECT_NAME}
