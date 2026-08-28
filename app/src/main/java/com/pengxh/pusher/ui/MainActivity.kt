@@ -18,9 +18,9 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.pengxh.encoder.video.EncoderConfig
-import com.pengxh.encoder.video.EncoderEngine
 import com.pengxh.encoder.video.H264DataCallback
+import com.pengxh.encoder.video.VideoEncoder
+import com.pengxh.encoder.video.VideoEncoderConfig
 import com.pengxh.encoder.video.gl.WatermarkController
 import com.pengxh.encoder.video.gl.WatermarkFilter
 import com.pengxh.kt.lite.base.KotlinBaseActivity
@@ -64,7 +64,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var isRegistered = false
 
     // 相机 + 编码器
-    private var encoderEngine: EncoderEngine? = null
+    private var videoEncoder: VideoEncoder? = null
     private var watermarkController: WatermarkController? = null
 
     // 上行音频
@@ -115,7 +115,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }.getOrNull()
         }
 
-        val config = EncoderConfig.Builder()
+        val config = VideoEncoderConfig.Builder()
             .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
             .setWidth(720)
             .setHeight(1280)
@@ -128,7 +128,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             setLocation("北京市海淀区永定路52号")
             setShowTime(true)
         }
-        encoderEngine = EncoderEngine(
+        videoEncoder = VideoEncoder(
             this,
             config,
             binding.textureView,
@@ -152,7 +152,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }).apply {
             start()
         }
-        watermarkController = encoderEngine?.watermarkController
+        watermarkController = videoEncoder?.watermarkController
     }
 
     override fun initEvent() {
@@ -242,7 +242,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         isRegistered = false
 
                         // 停止推流相关资源
-                        encoderEngine?.setEncodingEnable(false)
+                        videoEncoder?.setEncodingEnable(false)
                         stopAudioRecording()
                         stopIntercomAudio()
                         receivedPcmChannel.clear()
@@ -252,12 +252,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                     }
 
                     2100 -> { // 开始推流
-                        encoderEngine?.setEncodingEnable(true)
+                        videoEncoder?.setEncodingEnable(true)
                         startRecording()
                     }
 
                     2101 -> { // 停止推流
-                        encoderEngine?.setEncodingEnable(false)
+                        videoEncoder?.setEncodingEnable(false)
                         stopAudioRecording()
                         stopIntercomAudio()
                         receivedPcmChannel.clear()
@@ -540,7 +540,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         super.onDestroy()
         GB28181Pusher.shutdown()
 
-        encoderEngine?.release()
+        videoEncoder?.release()
         stopAudioRecording()
         stopIntercomAudio()
         flushRawAudioFile()

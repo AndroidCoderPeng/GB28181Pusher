@@ -46,7 +46,7 @@ import java.util.Objects;
  *   <li>硬编码 H.264 视频</li>
  *   <li>相机帧经 OpenGL 层处理后再编码，便于后续叠加滤镜/水印/旋转</li>
  *   <li>支持动态启动/停止编码</li>
- *   <li>编码参数通过 {@link EncoderConfig} 注入，可灵活配置分辨率、帧率、码率、关键帧间隔</li>
+ *   <li>编码参数通过 {@link VideoEncoderConfig} 注入，可灵活配置分辨率、帧率、码率、关键帧间隔</li>
  * </ul>
  *
  * <p>使用限制：
@@ -55,8 +55,8 @@ import java.util.Objects;
  *   <li>需要 CAMERA 权限</li>
  * </ul>
  */
-public class EncoderEngine {
-    private static final String TAG = "EncoderEngine";
+public class VideoEncoder {
+    private static final String TAG = "VideoEncoder";
 
     private static final String MIME_TYPE_H264 = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final int BITRATE_MODE_CBR = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
@@ -76,7 +76,7 @@ public class EncoderEngine {
     private HandlerThread mCodecThread;
     private Handler mCodecHandler;
     private final H264DataCallback mH264DataCallback;
-    private final EncoderConfig mConfig;
+    private final VideoEncoderConfig mConfig;
 
     private final Activity mActivity;
     private volatile boolean mCodecReleased = false;
@@ -97,14 +97,14 @@ public class EncoderEngine {
 
     /**
      * @param activity    用于获取 CameraManager 和检查权限
-     * @param config      编码参数配置，传 {@code null} 则使用 {@link EncoderConfig#createDefault()}
+     * @param config      编码参数配置，传 {@code null} 则使用 {@link VideoEncoderConfig#createDefault()}
      * @param textureView 预览用的 TextureView（预览画面由 GL 层渲染输出）
      * @param filter      帧处理滤镜，传 {@code null} 则直通不处理
      * @param callback    H.264 编码数据回调
      */
-    public EncoderEngine(Activity activity, @Nullable EncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull H264DataCallback callback) {
+    public VideoEncoder(Activity activity, @Nullable VideoEncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull H264DataCallback callback) {
         mActivity = activity;
-        mConfig = config != null ? config : EncoderConfig.createDefault();
+        mConfig = config != null ? config : VideoEncoderConfig.createDefault();
         mGlLayer = new EglRenderLayer(textureView, filter);
         mH264DataCallback = Objects.requireNonNull(callback, "H264DataCallback must not be null");
     }

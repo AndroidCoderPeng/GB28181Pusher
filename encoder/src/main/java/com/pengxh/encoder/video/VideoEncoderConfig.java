@@ -14,7 +14,7 @@ import androidx.annotation.NonNull;
  *
  * <p>示例：
  * <pre>{@code
- * EncoderConfig config = new EncoderConfig.Builder()
+ * VideoEncoderConfig config = new VideoEncoderConfig.Builder()
  *         .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
  *         .setWidth(720)
  *         .setHeight(1280)
@@ -23,12 +23,12 @@ import androidx.annotation.NonNull;
  *         .setIFrameInterval(1)
  *         .build();
  *
- * EncoderEngine engine = new EncoderEngine(activity, config, previewTarget, callback);
+ * VideoEncoder engine = new VideoEncoder(activity, config, previewTarget, callback);
  * }</pre>
  * </p>
  */
-public class EncoderConfig {
-    private static final String TAG = "EncoderConfig";
+public class VideoEncoderConfig {
+    private static final String TAG = "VideoEncoderConfig";
     private final int cameraFacing;
     private int width;
     private int height;
@@ -36,7 +36,7 @@ public class EncoderConfig {
     private final int bitrate;
     private final int iFrameInterval;
 
-    private EncoderConfig(Builder b) {
+    private VideoEncoderConfig(Builder b) {
         this.cameraFacing = b.cameraFacing;
         this.width = b.width;
         this.height = b.height;
@@ -45,7 +45,7 @@ public class EncoderConfig {
         this.iFrameInterval = b.iFrameInterval;
     }
 
-    public static EncoderConfig createDefault() {
+    public static VideoEncoderConfig createDefault() {
         return new Builder().build();
     }
 
@@ -153,8 +153,8 @@ public class EncoderConfig {
             return this;
         }
 
-        public EncoderConfig build() {
-            return new EncoderConfig(this);
+        public VideoEncoderConfig build() {
+            return new VideoEncoderConfig(this);
         }
 
         private static void checkArgument(boolean ok, @NonNull String msg) {
