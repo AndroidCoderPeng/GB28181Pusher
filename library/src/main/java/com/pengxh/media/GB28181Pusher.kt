@@ -34,6 +34,7 @@ object GB28181Pusher {
      * @param rotation  旋转角度
      * @param output    旋转后的数据
      */
+    @Deprecated("在 CPU 上逐帧旋转 YUV 数据，性能开销大，建议改用 GPU / 硬件加速处理")
     external fun rotateYuv(
         input: ByteBuffer,
         width: Int,
@@ -53,6 +54,7 @@ object GB28181Pusher {
      * @param y         水印图片的Y坐标
      * @param output    添加水印后的数据
      */
+    @Deprecated("在 CPU 上逐帧添加水印，性能开销大，建议改用 GPU / 硬件加速处理")      // addOverlay
     external fun addOverlay(
         input: ByteArray,
         width: Int,
@@ -67,6 +69,7 @@ object GB28181Pusher {
      * @param bytes 编码后的 H.264 数据，AVCC / AnnexB 均可
      * @param ptsUs 显示时间戳（微秒）
      */
+    @Deprecated("ByteArray 需经 JNI 整体拷贝，比直缓存 ByteBuffer 多一次数据复制，性能较差，请改用 pushVideoFrameBuffer")
     external fun pushVideoFrameBytes(bytes: ByteArray, ptsUs: Long)
 
     /**
@@ -77,12 +80,20 @@ object GB28181Pusher {
     external fun pushVideoFrameBuffer(buffer: ByteBuffer, size: Int, ptsUs: Long)
 
     /**
-     * 音频帧
+     * 音频帧（原始 PCM）
      *
      * @param pcm      音频数据
      * @param ptsUs     时间戳
      */
-    external fun pushAudioFrame(pcm: ShortArray, ptsUs: Long)
+    external fun pushAudioOriginalFrame(pcm: ShortArray, ptsUs: Long)
+
+    /**
+     * 音频帧（编码后）
+     *
+     * @param data      音频数据
+     * @param ptsUs     时间戳
+     */
+    external fun pushAudioEncodedFrame(data: ByteArray, ptsUs: Long)
 
     external fun releaseMuxer()
 

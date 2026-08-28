@@ -301,8 +301,10 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_pengxh_media_GB28181Pusher_pushAudioFrame(JNIEnv *env, jobject thiz, jshortArray pcm,
-                                                   jlong pts_us) {
+Java_com_pengxh_media_GB28181Pusher_pushAudioOriginalFrame(JNIEnv *env,
+                                                           jobject thiz,
+                                                           jshortArray pcm,
+                                                           jlong pts_us) {
     if (!pcm) {
         Logger::tag(TAG).e("pcm buffer is null");
         return;
@@ -331,6 +333,39 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioFrame(JNIEnv *env, jobject thiz, js
 
     // 封装 G.711μ 帧
     PsMuxer::get()->write_audio_frame(g711_buffer.data(), g711_buffer.size(), pts_90kHz);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_pushAudioEncodedFrame(JNIEnv *env,
+                                                          jobject thiz,
+                                                          jbyteArray audio_data,
+                                                          jlong pts_us) {
+    if (!audio_data) {
+        Logger::tag(TAG).e("audio data is null");
+        return;
+    }
+
+    auto length = static_cast<jsize>(env->GetArrayLength(audio_data));
+    if (length <= 0) {
+        Logger::tag(TAG).e("audio data is empty");
+        return;
+    }
+
+    std::vector<uint8_t> audio_buffer(length);
+    env->GetByteArrayRegion(audio_data, 0, length, reinterpret_cast<jbyte *>(audio_buffer.data()));
+
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        Logger::tag(TAG).e("Failed to copy audio data from Java array");
+        return;
+    }
+
+    // 90kHz = 90/1000 μs，先除法避免溢出
+    uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+
+    // 数据已是编码后的 G.711 帧，直接封装
+    PsMuxer::get()->write_audio_frame(audio_buffer.data(), audio_buffer.size(), pts_90kHz);
 }
 
 extern "C"

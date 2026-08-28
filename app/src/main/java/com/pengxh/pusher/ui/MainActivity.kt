@@ -1,23 +1,22 @@
 package com.pengxh.pusher.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioRecord
 import android.media.AudioTrack
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.util.Log
 import android.view.View
-import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.pengxh.encoder.audio.AudioCodecType
+import com.pengxh.encoder.audio.AudioDataCallback
+import com.pengxh.encoder.audio.AudioEncoder
+import com.pengxh.encoder.audio.AudioEncoderConfig
 import com.pengxh.encoder.video.H264DataCallback
 import com.pengxh.encoder.video.VideoEncoder
 import com.pengxh.encoder.video.VideoEncoderConfig
@@ -68,9 +67,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var watermarkController: WatermarkController? = null
 
     // 上行音频
-    private var audioRecord: AudioRecord? = null
-    private var ptsUs = 0L
-    private val pcmDataChannel = Channel<Pair<ShortArray, Long>>(50)
+    private var audioEncoder: AudioEncoder? = null
 
     // 音频对讲播放
     @Volatile
@@ -115,6 +112,11 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }.getOrNull()
         }
 
+        val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
+        pcmAudioFile = createAudioFile(audioDir, "AUD_${timeStamp}.pcm")
+        rawAudioFile = createAudioFile(audioDir, "AUD_${timeStamp}.raw")
+
         val config = VideoEncoderConfig.Builder()
             .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
             .setWidth(720)
@@ -151,6 +153,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             start()
         }
         watermarkController = videoEncoder?.watermarkController
+    }
+
+    private fun createAudioFile(dir: File, name: String): File = File(dir, name).apply {
+        try {
+            if (!exists()) createNewFile()
+        } catch (e: IOException) {
+            Log.e(kTag, "创建音频文件失败: $name", e)
+        }
     }
 
     override fun initEvent() {
@@ -231,7 +241,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         binding.registerButton.isEnabled = true
                         isRegistered = true
                         binding.registerButton.text = "注销流媒体"
-                        initAudioFile()
                     }
 
                     201 -> { // 注销成功
@@ -302,112 +311,30 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         }
     }
 
-    private fun initAudioFile() {
-        val audioDir = File(this.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "")
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
-        pcmAudioFile = File(audioDir.toString() + File.separator + "AUD_" + timeStamp + ".pcm")
-        if (!pcmAudioFile.exists()) {
-            try {
-                pcmAudioFile.createNewFile()
-            } catch (e: IOException) {
-                e.printStackTrace()
-            }
-        }
-
-        rawAudioFile = File(audioDir.toString() + File.separator + "AUD_" + timeStamp + ".raw")
-        if (!rawAudioFile.exists()) {
-            try {
-                rawAudioFile.createNewFile()
-            } catch (e: IOException) {
-                e.printStackTrace()
-            }
-        }
-    }
-
     private fun startRecording() {
-        if (audioRecord != null) {
+        if (audioEncoder != null) {
             Log.w(kTag, "startRecording: 已在录音中")
             return
         }
 
-        val recordPermission = ActivityCompat.checkSelfPermission(
-            this, Manifest.permission.RECORD_AUDIO
-        )
-        if (recordPermission != PackageManager.PERMISSION_GRANTED) {
-            Log.d(kTag, "startRecording: 缺少录音权限")
-            return
-        }
-
-        Log.d(kTag, "startRecording: 打开麦克风开始采集语音")
-        val sampleRate = 8000 // G.711标准采样率
-        val channelConfig = AudioFormat.CHANNEL_IN_MONO // 单声道
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT
-        )
-        audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            channelConfig,
-            AudioFormat.ENCODING_PCM_16BIT,
-            2 * minBufferSize
-        )
-
-        if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-            Log.e(kTag, "AudioRecord initialization failed")
-            audioRecord?.release()
-            audioRecord = null
-            return
-        }
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            audioRecord?.let {
-                try {
-                    it.startRecording()
-                    val pcmBuffer = ShortArray(160) // 每帧 160 样本
-
-                    // 生产者-子协程1
-                    launch {
-                        try {
-                            while (isActive) {
-                                val readSize = it.read(pcmBuffer, 0, pcmBuffer.size)
-                                if (readSize > 0) {
-                                    val ptsUs = (System.nanoTime() - ptsUs) / 1000L
-                                    val pcm = pcmBuffer.copyOf(readSize)
-                                    val packet = Pair(pcm, ptsUs)
-                                    if (pcmDataChannel.trySend(packet).isFailure) {
-                                        Log.w(kTag, "pcm channel full, dropping frame")
-                                    }
-                                }
-                            }
-                        } finally {
-                            if (it.state == AudioRecord.RECORDSTATE_RECORDING) {
-                                it.stop()
-                                it.release()
-                            }
-                        }
-                    }
-
-                    // 消费者-子协程2
-                    launch {
-                        for (packet in pcmDataChannel) {
-                            val (pcm, ptsUs) = packet
-                            GB28181Pusher.pushAudioFrame(pcm, ptsUs)
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(kTag, "音频录制异常: ${e.message}")
-                }
+        val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
+        val encoder = AudioEncoder(this, config, object : AudioDataCallback {
+            override fun onFrameEncoded(data: ByteArray, ptsUs: Long) {
+                GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
             }
-        }
+
+            override fun onError(e: Exception) {
+                e.printStackTrace()
+                e.message?.show(context)
+            }
+        })
+        audioEncoder = encoder
+        encoder.start()
     }
 
     private fun stopAudioRecording() {
-        audioRecord?.let {
-            it.stop()
-            it.release()
-        }
-        audioRecord = null
-        pcmDataChannel.clear()
+        audioEncoder?.stop()
+        audioEncoder = null
     }
 
     private fun initAudioTrack() {
@@ -501,10 +428,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         isIntercomAudio = false
         receivedPcmPlayJob?.cancel()
         receivedPcmPlayJob = null
-        Log.d(
-            kTag,
-            "stopIntercomAudio: 停止语音对讲，不在此处释放 audioTrack，由 playIntercomAudio 的 finally 负责"
-        )
+        Log.d(kTag, "stopIntercomAudio: 停止语音对讲")
     }
 
     private fun saveRawAudioFile() {
@@ -544,7 +468,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         flushRawAudioFile()
 
         // 关闭所有 channel
-        pcmDataChannel.close()
         receivedPcmChannel.close()
         receivedRawChannel.close()
     }
