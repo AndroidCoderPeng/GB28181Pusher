@@ -87,8 +87,8 @@ public class EglCore {
         EGL14.eglMakeCurrent(mDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
     }
 
-    public boolean swapBuffers(EGLSurface surface) {
-        return EGL14.eglSwapBuffers(mDisplay, surface);
+    public void swapBuffers(EGLSurface surface) {
+        EGL14.eglSwapBuffers(mDisplay, surface);
     }
 
     public void releaseSurface(EGLSurface surface) {

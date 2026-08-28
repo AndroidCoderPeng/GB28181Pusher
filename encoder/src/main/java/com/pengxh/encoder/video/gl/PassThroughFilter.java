@@ -3,8 +3,6 @@ package com.pengxh.encoder.video.gl;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 /**
@@ -58,8 +56,8 @@ public class PassThroughFilter implements EglRenderFilter {
     @Override
     public void init() {
         mProgram = ShaderProgram.buildProgram(VERTEX_SHADER, FRAGMENT_SHADER_OES);
-        mVertexBuffer = toFloatBuffer(VERTEX);
-        mTexCoordBuffer = toFloatBuffer(TEX_COORD_VEC4);
+        mVertexBuffer = FloatArray.toFloatBuffer(VERTEX);
+        mTexCoordBuffer = FloatArray.toFloatBuffer(TEX_COORD_VEC4);
         mTransformMatrixLoc = GLES20.glGetUniformLocation(mProgram, "uTransformMatrix");
     }
 
@@ -139,13 +137,5 @@ public class PassThroughFilter implements EglRenderFilter {
             GLES20.glDeleteTextures(1, new int[]{mOutputTexture}, 0);
             mOutputTexture = 0;
         }
-    }
-
-    private static FloatBuffer toFloatBuffer(float[] data) {
-        FloatBuffer buffer = ByteBuffer.allocateDirect(data.length * 4)
-                .order(ByteOrder.nativeOrder())
-                .asFloatBuffer();
-        buffer.put(data).position(0);
-        return buffer;
     }
 }

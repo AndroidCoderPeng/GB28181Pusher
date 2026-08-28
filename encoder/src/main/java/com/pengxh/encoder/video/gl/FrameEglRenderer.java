@@ -8,8 +8,6 @@ import android.opengl.GLES20;
 import android.opengl.Matrix;
 import android.view.Surface;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 /**
@@ -114,8 +112,8 @@ public class FrameEglRenderer {
         mScreenTexLoc = GLES20.glGetAttribLocation(mScreenProgram, "aTexCoord");
         mScreenMvpLoc = GLES20.glGetUniformLocation(mScreenProgram, "uMvp");
         Matrix.setIdentityM(mScreenMvp, 0);
-        mScreenVertexBuffer = toFloatBuffer(VERTEX);
-        mScreenTexCoordBuffer = toFloatBuffer(TEX_COORD);
+        mScreenVertexBuffer = FloatArray.toFloatBuffer(VERTEX);
+        mScreenTexCoordBuffer = FloatArray.toFloatBuffer(TEX_COORD);
     }
 
     /**
@@ -188,7 +186,7 @@ public class FrameEglRenderer {
         // 滤镜处理（输出到离屏 FBO 的纹理）
         int processedTexture = mFilter.onDraw(mCameraTextureId, mTransformMatrix, mEncodeWidth, mEncodeHeight, mCameraTexture.getTimestamp());
 
-        // 渲染到编码器：严格 720x1280，viewport = 帧尺寸，不做缩放
+        // 渲染到编码器：严格按照用户设置的编码尺寸，viewport = 帧尺寸，不做缩放
         if (mEncoderSurface != EGL14.EGL_NO_SURFACE) {
             mEglCore.makeCurrent(mEncoderSurface);
             drawTextureToScreen(processedTexture, mEncodeWidth, mEncodeHeight, null);
@@ -289,11 +287,5 @@ public class FrameEglRenderer {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
         return tex[0];
-    }
-
-    private static FloatBuffer toFloatBuffer(float[] data) {
-        FloatBuffer buffer = ByteBuffer.allocateDirect(data.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
-        buffer.put(data).position(0);
-        return buffer;
     }
 }
