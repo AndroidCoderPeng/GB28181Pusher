@@ -6,7 +6,6 @@ import android.opengl.EGLSurface;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.Matrix;
-import android.util.Log;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
@@ -66,9 +65,10 @@ public class FrameEglRenderer {
     private static final String SCREEN_VERTEX_SHADER =
             "attribute vec4 aPosition;\n" +
                     "attribute vec2 aTexCoord;\n" +
+                    "uniform mat4 uMvp;\n" +
                     "varying vec2 vTexCoord;\n" +
                     "void main() {\n" +
-                    "  gl_Position = aPosition;\n" +
+                    "  gl_Position = uMvp * aPosition;\n" +
                     "  vTexCoord = aTexCoord;\n" +
                     "}\n";
 
@@ -129,8 +129,6 @@ public class FrameEglRenderer {
      * 设置相机帧尺寸（由 EncoderEngine 在选好预览尺寸后回调）
      */
     public void setFrameSize(int cameraWidth, int cameraHeight, int encodeWidth, int encodeHeight) {
-        mPreviewWidth = cameraWidth;
-        mPreviewHeight = cameraHeight;
         mEncodeWidth = encodeWidth;
         mEncodeHeight = encodeHeight;
         mCameraTexture.setDefaultBufferSize(cameraWidth, cameraHeight);
@@ -217,7 +215,7 @@ public class FrameEglRenderer {
         if (mvp != null) {
             GLES20.glUniformMatrix4fv(mScreenMvpLoc, 1, false, mvp, 0);
         } else {
-            android.opengl.Matrix.setIdentityM(mScreenMvp, 0);
+            Matrix.setIdentityM(mScreenMvp, 0);
             GLES20.glUniformMatrix4fv(mScreenMvpLoc, 1, false, mScreenMvp, 0);
         }
 
@@ -242,10 +240,21 @@ public class FrameEglRenderer {
             return;
         }
 
-        // X、Y 使用同一个缩放系数，保证不变形
-        float scale = Math.min((float) dstW / srcW, (float) dstH / srcH);
-        Log.d(TAG, "scale=" + scale);
-        Matrix.scaleM(mvp, 0, scale, scale, 1.0f);
+        float srcRatio = (float) srcW / srcH;   // 内容比例
+        float dstRatio = (float) dstW / dstH;   // 屏幕比例
+
+        float scaleX = 1.0f;
+        float scaleY = 1.0f;
+
+        if (srcRatio > dstRatio) {
+            // 内容更宽：宽度铺满，高度按比例缩小（上下留黑边）
+            scaleY = dstRatio / srcRatio;
+        } else {
+            // 内容更高：高度铺满，宽度按比例缩小（左右留黑边）
+            scaleX = srcRatio / dstRatio;
+        }
+
+        Matrix.scaleM(mvp, 0, scaleX, scaleY, 1.0f);
     }
 
     public void release() {
