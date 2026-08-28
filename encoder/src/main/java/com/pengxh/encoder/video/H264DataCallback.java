@@ -1,5 +1,7 @@
 package com.pengxh.encoder.video;
 
+import androidx.annotation.NonNull;
+
 import java.nio.ByteBuffer;
 
 /**
@@ -15,12 +17,12 @@ public interface H264DataCallback {
      * @param ptsUs      时间戳（微秒）
      * @param isKeyFrame 是否为关键帧（IDR帧）
      */
-    void onFrameEncoded(ByteBuffer buffer, int size, long ptsUs, boolean isKeyFrame);
+    void onFrameEncoded(@NonNull ByteBuffer buffer, int size, long ptsUs, boolean isKeyFrame);
 
     /**
      * 编码器异常回调
      *
      * @param e 异常
      */
-    void onEncoderError(Exception e);
+    void onEncoderError(@NonNull Exception e);
 }

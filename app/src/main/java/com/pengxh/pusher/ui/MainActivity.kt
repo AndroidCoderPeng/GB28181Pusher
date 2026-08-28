@@ -135,14 +135,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             watermarkFilter,
             object : H264DataCallback {
                 override fun onFrameEncoded(
-                    buffer: ByteBuffer?,
+                    buffer: ByteBuffer,
                     size: Int,
                     ptsUs: Long,
                     isKeyFrame: Boolean
                 ) {
-                    buffer?.let {
-                        GB28181Pusher.pushVideoFrameBuffer(it, size, ptsUs)
-                    }
+                    GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
                 }
 
                 override fun onEncoderError(e: Exception) {
