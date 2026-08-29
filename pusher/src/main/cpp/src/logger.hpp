@@ -35,27 +35,27 @@ public:
 
     // ========== 带格式的边框日志 ==========
     template<typename... Args>
-    void d_fmt(const char *fmt, Args... args) {
+    void d_fmt(const char *fmt, Args &&... args) {
         format(LogLevel::DEBUG, fmt, args...);
     }
 
     template<typename... Args>
-    void i_fmt(const char *fmt, Args... args) {
+    void i_fmt(const char *fmt, Args &&... args) {
         format(LogLevel::INFO, fmt, args...);
     }
 
     template<typename... Args>
-    void w_fmt(const char *fmt, Args... args) {
+    void w_fmt(const char *fmt, Args &&... args) {
         format(LogLevel::WARN, fmt, args...);
     }
 
     template<typename... Args>
-    void e_fmt(const char *fmt, Args... args) {
+    void e_fmt(const char *fmt, Args &&... args) {
         format(LogLevel::ERROR, fmt, args...);
     }
 
     // ========== 多行内容边框日志（流式API） ==========
-    // 使用方式: box().add("行1").add("行2").print();
+    // 使用方式: d_box().add("行1").add_fmt("行2: %d", value).print();
     class BoxBuilder {
     public:
         BoxBuilder(const char *tag, LogLevel level) : tag_str(tag), level(level) { }
@@ -69,12 +69,22 @@ public:
         // 添加格式化行
         __attribute__((format(printf, 2, 3)))
         BoxBuilder &add_fmt(const char *fmt, ...) {
-            char buffer[256];
             va_list args;
             va_start(args, fmt);
-            vsnprintf(buffer, sizeof(buffer), fmt, args);
+
+            // 先探测所需长度，再按需分配，避免固定缓冲截断
+            va_list args_copy;
+            va_copy(args_copy, args);
+            const int length = vsnprintf(nullptr, 0, fmt, args_copy);
+            va_end(args_copy);
+            if (length > 0) {
+                std::vector<char> buffer(static_cast<size_t>(length) + 1);
+                vsnprintf(buffer.data(), buffer.size(), fmt, args);
+                add(buffer.data());
+            }
+
             va_end(args);
-            return add(buffer);
+            return *this;
         }
 
         // 打印到logcat
@@ -159,11 +169,22 @@ private:
      */
     void print_styled_log(LogLevel level, const std::string &content);
 
+    /**
+     * 格式化日志行（按实际长度分配缓冲区，避免长内容被截断）
+     * @param level 日志级别
+     * @param fmt printf风格格式串
+     * @param args 可变参数
+     */
     template<typename... Args>
-    void format(const LogLevel level, const char *fmt, Args... args) {
-        char buffer[512];
-        snprintf(buffer, sizeof(buffer), fmt, args...);
-        print_styled_log(level, buffer);
+    void format(const LogLevel level, const char *fmt, Args &&... args) {
+        // 先探测所需长度，再按需分配，避免固定缓冲截断
+        const int length = snprintf(nullptr, 0, fmt, args...);
+        if (length <= 0) {
+            return;
+        }
+        std::vector<char> buffer(static_cast<size_t>(length) + 1);
+        snprintf(buffer.data(), buffer.size(), fmt, args...);
+        print_styled_log(level, buffer.data());
     }
 };
 

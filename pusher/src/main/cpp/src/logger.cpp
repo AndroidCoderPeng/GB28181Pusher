@@ -75,7 +75,7 @@ void Logger::BoxBuilder::print() const {
     __android_log_print(static_cast<int>(level), tag_str, "%s", upper_border.c_str());
 
     // 内容行
-    for (const auto &line : lines) {
+    for (const auto &line: lines) {
         std::string s;
         s += V_LINE;
         s += " ";
