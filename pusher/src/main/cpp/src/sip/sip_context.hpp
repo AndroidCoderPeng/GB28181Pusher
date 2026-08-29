@@ -5,8 +5,6 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
 
-#include <jni.h>
-
 #include <eXosip2/eX_setup.h>
 
 #include "src/global_definition.hpp"
@@ -18,10 +16,9 @@ public:
     ~SipContext();
 
     /**
-     * 读取 Java 参数并写入 _parameter
-     * @return 解析且校验通过返回 true
+     * 写入参数（纯 C++ 参数入口，不感知 JNI）。
      */
-    bool apply_parameter(JNIEnv *env, jobject obj);
+    void apply_parameter(const SipParameter &parameter);
 
     bool initialize();
 
@@ -56,9 +53,6 @@ public:
 private:
     SipParameter _parameter;
     eXosip_t *_ex_context_ptr = nullptr;
-
-    // 把 Java 对象解析到 out，不依赖、不修改成员
-    bool read_parameter_to(JNIEnv *env, jobject obj, SipParameter &out);
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_

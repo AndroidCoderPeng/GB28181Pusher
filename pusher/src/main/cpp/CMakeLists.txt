@@ -53,9 +53,10 @@ set(MUXER_SOURCES
 
 # SIP模块源文件
 set(SIP_SOURCES
-        src/sip/utils/sdp_parser.cpp
-        src/sip/utils/xml_builder.cpp
         src/sip/utils/response_sender.cpp
+        src/sip/utils/sdp_parser.cpp
+        src/sip/utils/parameter_parser.cpp
+        src/sip/utils/xml_builder.cpp
         src/sip/utils/worker_thread.cpp
         src/sip/handlers/call_handler.cpp
         src/sip/handlers/default_handler.cpp

@@ -13,6 +13,7 @@
 #include "src/sip/handlers/message_handler.hpp"
 #include "src/sip/handlers/registration_handler.hpp"
 #include "src/sip/utils/response_sender.hpp"
+#include "src/sip/utils/parameter_parser.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/logger.hpp"
 
@@ -88,11 +89,15 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
  * - 符合GB28181标准注册流程
  */
 void SipManager::login(JNIEnv *env, jobject parameter) {
-    // 每次注册前重新应用参数，确保 serverHost / serverPort 等变更生效
-    if (!_sip_context_ptr->apply_parameter(env, parameter)) {
+    // 解析 Java 参数（独立于 SipContext）
+    SipParameter parsed;
+    if (!parameter_parser::parse(env, parameter, parsed)) {
         _java_callback_ptr->on_sip_event_to_java(3005, state_code::to_string(3005));
         return;
     }
+
+    // 应用参数
+    _sip_context_ptr->apply_parameter(parsed);
 
     // User-Agent 依赖 deviceName，参数应用后再设置
     const auto version = "GB28181-Device/1.0 ";
