@@ -52,6 +52,14 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(),
                                                           _java_callback_ptr.get());
 
+    // 初始化心跳管理器（提前创建，回调在此一次性绑定）
+    _heartbeat_manager_ptr = std::make_unique<HeartbeatManager>(HEARTBEAT_INTERVAL);
+    _heartbeat_manager_ptr->set_callback([this]() -> void {
+        const auto rid = _register_mgr_ptr->get_register_id();
+        const auto sn = _sn_counter.fetch_add(1);
+        response_sender::send_heartbeat(_sip_context_ptr.get(), rid, sn);
+    });
+
     // 初始化事件分发器
     std::vector<std::shared_ptr<ISipEventHandler>> handlers;
     auto error_callback = [this](const int code, const std::string &message) {
@@ -146,6 +154,11 @@ void SipManager::shutdown() {
     // 先注销
     logout();
 
+    // 停止心跳线程（必须先于上下文销毁，避免回调引用已析构对象）
+    if (_heartbeat_manager_ptr) {
+        _heartbeat_manager_ptr->stop();
+    }
+
     // 停止事件循环
     stop();
 
@@ -177,28 +190,12 @@ SipManager::~SipManager() {
 
 void SipManager::on_login_success() {
     // 启动心跳线程
-    if (_heartbeat_manager_ptr && _heartbeat_manager_ptr->is_running()) {
-        Logger::tag(LOG_TAG).i("停止旧的心跳线程");
-        _heartbeat_manager_ptr->stop();
-    }
-
-    if (!_heartbeat_manager_ptr) {
-        _heartbeat_manager_ptr = std::make_unique<HeartbeatManager>(HEARTBEAT_INTERVAL);
-        _heartbeat_manager_ptr->set_callback([this]() -> void {
-            const auto rid = _register_mgr_ptr->get_register_id();
-            const auto sn = _sn_counter.fetch_add(1);
-            response_sender::send_heartbeat(_sip_context_ptr.get(), rid, sn);
-        });
-    }
     _heartbeat_manager_ptr->start();
-
     _java_callback_ptr->on_sip_event_to_java(1000, state_code::to_string(1000));
 }
 
 void SipManager::on_logout_success() {
-    if (_heartbeat_manager_ptr) {
-        _heartbeat_manager_ptr->stop();
-    }
+    _heartbeat_manager_ptr->stop();
 
     // 唯一清理入口：停止推流 + 停止音频 + 复位会话状态
     _stream_manager_ptr->reset();
