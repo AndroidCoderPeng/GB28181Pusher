@@ -56,6 +56,12 @@ public:
         return _register_id;
     }
 
+    /**
+     * 清理 eXosip 内部的注册事务（注销成功后调用）。
+     * 由 RegisterManager 自持 eXosip 注册记录的清理职责。
+     */
+    void clear_registration();
+
 private:
     SipContext *_sip_context_ptr;
 

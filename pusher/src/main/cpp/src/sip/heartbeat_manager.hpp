@@ -8,7 +8,7 @@
 #include <functional>
 #include <mutex>
 
-#include "src/sip/worker_thread.hpp"
+#include "src/sip/utils/worker_thread.hpp"
 
 class HeartbeatManager : public WorkerThread {
 public:

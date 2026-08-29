@@ -4,6 +4,8 @@
 
 #include "register_manager.hpp"
 
+#include <eXosip2/eX_register.h>
+
 #include "src/sip/utils/state_code.hpp"
 #include "src/global_definition.hpp"
 #include "src/logger.hpp"
@@ -172,6 +174,18 @@ std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
         default:
             return "unknown";
     }
+}
+
+void RegisterManager::clear_registration() {
+    if (!_sip_context_ptr->is_valid() || _register_id.load() <= 0) {
+        return;
+    }
+
+    _sip_context_ptr->lock();
+    eXosip_register_remove(_sip_context_ptr->get_context_ptr(), _register_id.load());
+    _sip_context_ptr->unlock();
+    _register_id = -1;
+    Logger::tag(LOG_TAG).i("已移除 eXosip 注册记录");
 }
 
 void RegisterManager::exchange_state(RegisterState new_state) {

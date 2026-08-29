@@ -8,8 +8,6 @@
 #include <chrono>
 #include <thread>
 
-#include <eXosip2/eX_register.h>
-
 #include "src/sip/handlers/call_handler.hpp"
 #include "src/sip/handlers/default_handler.hpp"
 #include "src/sip/handlers/message_handler.hpp"
@@ -203,16 +201,10 @@ void SipManager::on_logout_success() {
     _stream_manager_ptr->reset();
 
     // 清理eXosip内部的注册事务
-    if (_sip_context_ptr->is_valid() && _register_mgr_ptr->get_register_id() > 0) {
-        _sip_context_ptr->lock();
-        eXosip_register_remove(_sip_context_ptr->get_context_ptr(),
-                               _register_mgr_ptr->get_register_id());
-        _sip_context_ptr->unlock();
-        Logger::tag(LOG_TAG).i("已移除eXosip注册记录");
-    }
+    _register_mgr_ptr->clear_registration();
 
     _java_callback_ptr->on_sip_event_to_java(201, state_code::to_string(201));
-    Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
+    Logger::tag(LOG_TAG).i_box().add("注销成功，保留 eXosip 资源，可再次注册").print();
 }
 
 // ----------------------------- 事件循环主循环体 ----------------------------- //

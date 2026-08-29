@@ -10,12 +10,12 @@
 #include <eXosip2/eX_setup.h>
 
 #include "src/sip/utils/sdp_parser.hpp"
+#include "src/sip/utils/worker_thread.hpp"
 #include "src/sip/event_dispatcher.hpp"
 #include "src/sip/heartbeat_manager.hpp"
 #include "src/sip/register_manager.hpp"
 #include "src/sip/sip_context.hpp"
 #include "src/sip/stream_manager.hpp"
-#include "src/sip/worker_thread.hpp"
 #include "src/global_definition.hpp"
 #include "java_callback.hpp"
 
