@@ -54,11 +54,6 @@ private:
 
     std::mutex _audio_mutex;
     std::unique_ptr<AudioReceiver> _audio_receiver_ptr;
-
-    // ============================================================
-    // 给平台发送消息的相关函数
-    // ============================================================
-    bool send_sip_call_error_response(int tid, int code, const std::string &reason) const;
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_STREAM_MANAGER_HPP_

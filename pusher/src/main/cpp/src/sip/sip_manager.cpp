@@ -13,7 +13,7 @@
 #include "src/sip/handlers/message_handler.hpp"
 #include "src/sip/handlers/registration_handler.hpp"
 #include "src/sip/utils/state_code.hpp"
-#include "src/sip/response_sender.hpp"
+#include "src/sip/utils/response_sender.hpp"
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-SipManager"
@@ -186,7 +186,7 @@ void SipManager::on_login_success() {
         _heartbeat_manager_ptr->set_callback([this]() -> void {
             const auto rid = _register_mgr_ptr->get_register_id();
             const auto sn = _sn_counter.fetch_add(1);
-            ResponseSender::get()->send_heartbeat_response(_sip_context_ptr.get(), rid, sn);
+            response_sender::send_heartbeat_response(_sip_context_ptr.get(), rid, sn);
         });
     }
     _heartbeat_manager_ptr->start();

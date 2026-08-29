@@ -9,7 +9,7 @@
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/xml_builder.hpp"
-#include "src/sip/response_sender.hpp"
+#include "src/sip/utils/response_sender.hpp"
 #include "src/sip/sip_context.hpp"
 #include "src/sip/stream_manager.hpp"
 #include "src/logger.hpp"
@@ -246,7 +246,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
     }
 
     if (!response_xml.empty()) {
-        if (ResponseSender::get()->send_event_response(_sip_context_ptr, response_xml)) {
+        if (response_sender::send_event_response(_sip_context_ptr, response_xml)) {
             Logger::tag(LOG_TAG).d_box()
                     .add("查询响应已发送")
                     .add_fmt("CmdType: %s", cmd_type.c_str())
@@ -326,5 +326,5 @@ void MessageHandler::process_notify_message(const pugi::xml_document &xml) {
 
 void MessageHandler::send_event_error_response(const int tid, const int code,
                                                const std::string &reason) const {
-    ResponseSender::get()->send_event_error_response(_sip_context_ptr, tid, code, reason);
+    response_sender::send_event_error_response(_sip_context_ptr, tid, code, reason);
 }

@@ -4,9 +4,9 @@
 
 #include "stream_manager.hpp"
 
+#include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/audio/audio_processor.hpp"
-#include "src/sip/response_sender.hpp"
 #include "src/logger.hpp"
 #include "src/rtp_sender.hpp"
 
@@ -45,7 +45,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     }
     if (!body || !body->body || body->length == 0) {
         Logger::tag(LOG_TAG).e("INVITE 消息体为空");
-        send_sip_call_error_response(event->tid, 488, "INVITE 消息体为空");
+        response_sender::send_call_error_response(_sip_context_ptr, event->tid, 488,
+                                                  "INVITE 消息体为空");
         return;
     }
     std::string sdp_offer(body->body, body->length);
@@ -59,7 +60,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                 .add_fmt("Remote Host: %s", sdp_struct.remote_host.c_str())
                 .add_fmt("Remote Port: %d", sdp_struct.remote_port)
                 .print();
-        send_sip_call_error_response(event->tid, 488, "SDP 解析失败：IP 或端口无效");
+        response_sender::send_call_error_response(_sip_context_ptr, event->tid, 488,
+                                                  "SDP 解析失败：IP 或端口无效");
         return;
     }
 
@@ -72,7 +74,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     }
     if (!init_socket_success) {
         _java_callback_ptr->on_sip_event_to_java(2109, state_code::to_string(2109));
-        send_sip_call_error_response(event->tid, 500, state_code::to_string(2109));
+        response_sender::send_call_error_response(_sip_context_ptr, event->tid, 500,
+                                                  state_code::to_string(2109));
         return;
     }
 
@@ -83,18 +86,15 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                                                             sdp_struct.ssrc);
     if (sdp_answer.empty()) {
         _java_callback_ptr->on_sip_event_to_java(2103, state_code::to_string(2103));
-        send_sip_call_error_response(event->tid, 500, state_code::to_string(2103));
+        response_sender::send_call_error_response(_sip_context_ptr, event->tid, 500,
+                                                  state_code::to_string(2103));
         return;
     }
-    _sip_context_ptr->lock();
-
-    // 构建 200 OK 响应
-    osip_message_t *answer = nullptr;
-    eXosip_call_build_answer(_sip_context_ptr->get_context_ptr(), event->tid, 200, &answer);
-    osip_message_set_body(answer, sdp_answer.c_str(), sdp_answer.length());
-    osip_message_set_content_type(answer, "application/sdp");
-    eXosip_call_send_answer(_sip_context_ptr->get_context_ptr(), event->tid, 200, answer);
-    _sip_context_ptr->unlock();
+    // 构建并发送 200 OK 响应（带 SDP）
+    if (!response_sender::send_call_ok_with_sdp(_sip_context_ptr, event->tid, sdp_answer)) {
+        _java_callback_ptr->on_sip_event_to_java(2103, state_code::to_string(2103));
+        return;
+    }
 
     _video_call_id = event->cid;
     _video_dialog_id = event->did;
@@ -120,19 +120,7 @@ bool StreamManager::stop_push_stream() {
 
     // 发送 BYE 请求
     if (_sip_context_ptr->is_valid() && _video_dialog_id > 0) {
-        _sip_context_ptr->lock();
-
-        osip_message_t *bye = nullptr;
-        eXosip_call_build_request(_sip_context_ptr->get_context_ptr(),
-                                  _video_dialog_id,
-                                  "BYE",
-                                  &bye);
-        if (bye) {
-            eXosip_call_send_request(_sip_context_ptr->get_context_ptr(), _video_dialog_id, bye);
-            Logger::tag(LOG_TAG).i("BYE 请求已发送");
-        }
-
-        _sip_context_ptr->unlock();
+        response_sender::send_bye(_sip_context_ptr, _video_dialog_id);
     }
 
     // 重置会话信息
@@ -168,7 +156,7 @@ void StreamManager::init_audio_receiver(const std::string &source_id,
     }
 
     // 发送 INVITE
-    _audio_call_id = ResponseSender::get()->send_audio_invite(
+    _audio_call_id = response_sender::send_audio_invite(
             _sip_context_ptr, source_id, target_id, local_port,
             [this](const int code, const std::string &message) {
                 _java_callback_ptr->on_sip_event_to_java(code, message);
@@ -269,15 +257,7 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
         Logger::tag(LOG_TAG).e("eXosip 上下文为空");
         return;
     }
-    _sip_context_ptr->lock();
-
-    osip_message_t *ack = nullptr;
-    eXosip_call_build_ack(_sip_context_ptr->get_context_ptr(), event->did, &ack);
-    if (ack) {
-        eXosip_call_send_ack(_sip_context_ptr->get_context_ptr(), event->did, ack);
-        Logger::tag(LOG_TAG).i("ACK 已发送");
-    }
-    _sip_context_ptr->unlock();
+    response_sender::send_ack(_sip_context_ptr, event->did);
 
     Logger::tag(LOG_TAG).i("等待平台发送音频流...");
     thread_local std::vector<int16_t> pcm_buffer;
@@ -317,25 +297,7 @@ bool StreamManager::stop_receive_audio() {
     // 发送 BYE 请求
     if (_sip_context_ptr->is_valid() && _audio_dialog_id.load() > 0) {
         Logger::tag(LOG_TAG).i("发送 BYE 请求...");
-
-        _sip_context_ptr->lock();
-
-        osip_message_t *bye = nullptr;
-        eXosip_call_build_request(_sip_context_ptr->get_context_ptr(),
-                                  _audio_dialog_id.load(),
-                                  "BYE",
-                                  &bye);
-        if (bye) {
-            const int ret = eXosip_call_send_request(_sip_context_ptr->get_context_ptr(),
-                                                     _audio_dialog_id.load(),
-                                                     bye);
-            if (ret == OSIP_SUCCESS) {
-                Logger::tag(LOG_TAG).i("BYE 请求已发送");
-            } else {
-                Logger::tag(LOG_TAG).e_fmt("发送 BYE 失败: %d", ret);
-            }
-        }
-        _sip_context_ptr->unlock();
+        response_sender::send_bye(_sip_context_ptr, _audio_dialog_id.load());
     }
 
     // 重置会话信息
@@ -362,12 +324,4 @@ void StreamManager::reset() {
     _video_dialog_id = -1;
     _audio_call_id = -1;
     _audio_dialog_id = -1;
-}
-
-// ============================================================
-// 给平台发送消息的相关函数具体实现
-// ============================================================
-bool StreamManager::send_sip_call_error_response(const int tid, const int code,
-                                                 const std::string &reason) const {
-    return ResponseSender::get()->send_call_error_response(_sip_context_ptr, tid, code, reason);
 }
