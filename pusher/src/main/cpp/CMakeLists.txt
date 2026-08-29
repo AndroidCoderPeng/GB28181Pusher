@@ -55,6 +55,10 @@ set(MUXER_SOURCES
 set(SIP_SOURCES
         src/sip/utils/sdp_parser.cpp
         src/sip/utils/xml_builder.cpp
+        src/sip/handlers/call_handler.cpp
+        src/sip/handlers/default_handler.cpp
+        src/sip/handlers/message_handler.cpp
+        src/sip/handlers/registration_handler.cpp
         src/sip/event_dispatcher.cpp
         src/sip/heartbeat_manager.cpp
         src/sip/register_manager.cpp

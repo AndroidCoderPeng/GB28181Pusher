@@ -8,6 +8,10 @@
 
 #include <eXosip2/eX_register.h>
 
+#include "src/sip/handlers/call_handler.hpp"
+#include "src/sip/handlers/default_handler.hpp"
+#include "src/sip/handlers/message_handler.hpp"
+#include "src/sip/handlers/registration_handler.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/sip/response_sender.hpp"
 #include "src/logger.hpp"
@@ -42,10 +46,19 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
 
     _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(), this);
 
-    _event_dispatcher_ptr = std::make_unique<EventDispatcher>(_sip_context_ptr.get(),
-                                                              _register_mgr_ptr.get(),
-                                                              this,
-                                                              _stream_manager_ptr.get());
+    // 初始化事件分发器
+    std::vector<std::shared_ptr<ISipEventHandler>> handlers;
+    auto error_callback = [this](const int code, const std::string &message) {
+        _java_callback_ptr->on_sip_event_to_java(code, message);
+    };
+    handlers.emplace_back(std::make_shared<RegistrationHandler>(_register_mgr_ptr.get()));
+    handlers.emplace_back(std::make_shared<MessageHandler>(_sip_context_ptr.get(),
+                                                           _stream_manager_ptr.get(),
+                                                           error_callback));
+    handlers.emplace_back(std::make_shared<CallHandler>(_stream_manager_ptr.get(),
+                                                        error_callback));
+    handlers.emplace_back(std::make_shared<DefaultHandler>());
+    _event_dispatcher_ptr = std::make_unique<EventDispatcher>(std::move(handlers));
 
     // sip事件循环
     try {
@@ -197,10 +210,6 @@ void SipManager::on_logout_success() {
 
     _java_callback_ptr->on_sip_event_to_java(201, state_code::to_string(201));
     Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
-}
-
-void SipManager::on_event_error(const int code, const std::string &message) {
-    _java_callback_ptr->on_sip_event_to_java(code, message);
 }
 
 void SipManager::on_g711_data_received(uint8_t *g711, const size_t len, int type) {
