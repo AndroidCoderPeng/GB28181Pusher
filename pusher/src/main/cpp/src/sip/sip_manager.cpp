@@ -21,11 +21,13 @@
 using namespace std::chrono;
 
 SipManager::SipManager(JNIEnv *env, jobject callback) {
+    // 初始化 eXosip 上下文
     _sip_context_ptr = std::make_unique<SipContext>();
     if (!_sip_context_ptr->initialize()) {
         return;
     }
 
+    // 初始化 JNI 回调
     _java_callback_ptr = std::make_unique<JavaCallback>();
     if (!_java_callback_ptr->initialize(env, callback)) {
         Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
@@ -33,6 +35,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
         return;
     }
 
+    // 初始化注册管理器
     _register_mgr_ptr = std::make_unique<RegisterManager>(_sip_context_ptr.get());
     _register_mgr_ptr->set_success_callback([this]() {
         on_login_success();
@@ -44,7 +47,9 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
         _java_callback_ptr->on_sip_event_to_java(code, message);
     });
 
-    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(), this);
+    // 初始化流管理器
+    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(),
+                                                          _java_callback_ptr.get());
 
     // 初始化事件分发器
     std::vector<std::shared_ptr<ISipEventHandler>> handlers;
@@ -60,7 +65,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     handlers.emplace_back(std::make_shared<DefaultHandler>());
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(std::move(handlers));
 
-    // sip事件循环
+    // 初始化SIP事件循环
     try {
         _is_sip_loop_running = true;
         _sip_event_thread_ptr = std::make_unique<std::thread>(&SipManager::sip_event_loop, this);
@@ -210,18 +215,6 @@ void SipManager::on_logout_success() {
 
     _java_callback_ptr->on_sip_event_to_java(201, state_code::to_string(201));
     Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
-}
-
-void SipManager::on_g711_data_received(uint8_t *g711, const size_t len, int type) {
-    _java_callback_ptr->on_g711_data_to_java(g711, len, type);
-}
-
-void SipManager::on_pcm_data_received(int16_t *pcm, const size_t samples) {
-    _java_callback_ptr->on_pcm_data_to_java(pcm, samples);
-}
-
-void SipManager::on_stream_state_changed(const int code, const std::string &message) {
-    _java_callback_ptr->on_sip_event_to_java(code, message);
 }
 
 // ----------------------------- 私有函数 ----------------------------- //

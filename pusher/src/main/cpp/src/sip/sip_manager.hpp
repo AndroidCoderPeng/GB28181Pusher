@@ -10,7 +10,6 @@
 
 #include <eXosip2/eX_setup.h>
 
-#include "src/sip/observer/stream_observer.hpp"
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/sip/event_dispatcher.hpp"
 #include "src/sip/heartbeat_manager.hpp"
@@ -20,7 +19,7 @@
 #include "src/global_definition.hpp"
 #include "java_callback.hpp"
 
-class SipManager : public StreamObserver {
+class SipManager {
 public:
     /**
      * 初始化 eXosip 栈
@@ -40,16 +39,7 @@ public:
 
     bool is_registered() const;
 
-    ~SipManager() override;
-
-    // ============================================================
-    // IStreamObserver 接口实现
-    // ============================================================
-    void on_pcm_data_received(int16_t *pcm, size_t samples) override;
-
-    void on_g711_data_received(uint8_t *g711, size_t len, int type) override;
-
-    void on_stream_state_changed(int code, const std::string &message) override;
+    ~SipManager();
 
 private:
     std::unique_ptr<SipContext> _sip_context_ptr = nullptr;
