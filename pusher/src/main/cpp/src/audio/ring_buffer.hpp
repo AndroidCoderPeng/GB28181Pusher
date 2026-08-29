@@ -49,6 +49,8 @@ public:
      */
     size_t peek(void *data, size_t len, size_t offset = 0);
 
+    size_t find(const uint8_t *data, size_t len, size_t offset = 0);
+
     /**
      * @brief 获取可读数据长度
      * @return 可读数据长度
