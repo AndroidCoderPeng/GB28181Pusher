@@ -16,7 +16,6 @@ public:
     // 结果回调：登录成功 / 注销成功 / 失败(code, message)
     using SuccessCallback = std::function<void()>;
     using LogoutCallback = std::function<void()>;
-    using ErrorCallback = std::function<void(int code, const std::string &message)>;
 
     explicit RegisterManager(SipContext *context);
 
@@ -24,7 +23,7 @@ public:
 
     void set_logout_callback(LogoutCallback callback);
 
-    void set_error_callback(ErrorCallback callback);
+    void set_error_callback(SipEventCallback callback);
 
     // 注册
     void start_registration();
@@ -72,7 +71,7 @@ private:
 
     SuccessCallback _success_callback;
     LogoutCallback _logout_callback;
-    ErrorCallback _error_callback;
+    SipEventCallback _error_callback;
 
     void send_register_request(uint16_t expires);
 

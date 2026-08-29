@@ -5,8 +5,12 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_GLOBAL_DEFINITION_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_GLOBAL_DEFINITION_HPP_
 
+#include <functional>
 #include <map>
 #include <string>
+
+// 统一的上层事件/错误回调：code = 状态码或业务错误码，message = 可读描述
+using SipEventCallback = std::function<void(int code, const std::string &message)>;
 
 /**
  * @brief NALU 结构体，用于存储单个 NALU 数据

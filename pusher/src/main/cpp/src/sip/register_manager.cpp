@@ -24,7 +24,7 @@ void RegisterManager::set_logout_callback(LogoutCallback callback) {
     _logout_callback = std::move(callback);
 }
 
-void RegisterManager::set_error_callback(ErrorCallback callback) {
+void RegisterManager::set_error_callback(SipEventCallback callback) {
     _error_callback = std::move(callback);
 }
 

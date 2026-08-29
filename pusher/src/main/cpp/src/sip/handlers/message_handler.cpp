@@ -18,9 +18,9 @@
 
 MessageHandler::MessageHandler(SipContext *sip_context,
                                StreamManager *stream_manager,
-                               ErrorCallback error_callback)
+                               SipEventCallback callback)
         : _sip_context_ptr(sip_context), _stream_manager_ptr(stream_manager),
-          _error_callback(std::move(error_callback)) {
+          _callback(std::move(callback)) {
     Logger::tag(LOG_TAG).i("MessageHandler created");
 }
 
@@ -45,9 +45,9 @@ void MessageHandler::handle(eXosip_event_t *event) {
                 Logger::tag(LOG_TAG).e_fmt("响应事件但 response 为空，type=%d", event->type);
                 return;
             }
-            if (_error_callback) {
-                _error_callback(event->response->status_code,
-                                state_code::to_string(event->response->status_code));
+            if (_callback) {
+                _callback(event->response->status_code,
+                          state_code::to_string(event->response->status_code));
             }
             break;
         default:

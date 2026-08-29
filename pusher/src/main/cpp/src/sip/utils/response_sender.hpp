@@ -10,8 +10,6 @@
 
 #include "src/sip/sip_context.hpp"
 
-using AudioInviteCallback = std::function<void(int code, const std::string &message)>;
-
 namespace response_sender {
     /**
      * 主动向平台发送 MESSAGE 请求（事件域数据上报，如 Query/Notify 的应答体）。
@@ -54,7 +52,7 @@ namespace response_sender {
                           const std::string &sid,
                           const std::string &tid,
                           uint16_t port,
-                          const AudioInviteCallback &callback);
+                          const SipEventCallback &callback);
 
     /**
      * 向平台发送呼叫相关的错误响应

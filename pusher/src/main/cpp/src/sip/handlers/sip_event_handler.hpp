@@ -10,9 +10,6 @@
 
 #include <eXosip2/eXosip.h>
 
-// 通用错误上报回调：供 MessageHandler / CallHandler 等事件域上报错误到上层
-using ErrorCallback = std::function<void(int code, const std::string &message)>;
-
 class ISipEventHandler {
 public:
     virtual ~ISipEventHandler() = default;

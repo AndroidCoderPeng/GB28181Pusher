@@ -123,7 +123,7 @@ namespace response_sender {
                           const std::string &sid,
                           const std::string &tid,
                           const uint16_t port,
-                          const AudioInviteCallback &callback) {
+                          const SipEventCallback &callback) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空");
             return -1;

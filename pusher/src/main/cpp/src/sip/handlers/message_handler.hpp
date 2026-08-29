@@ -8,6 +8,7 @@
 #include <string>
 
 #include "src/sip/handlers/sip_event_handler.hpp"
+#include "src/global_definition.hpp"
 #include "src/pugixml.hpp"
 
 class SipContext;
@@ -19,7 +20,7 @@ class StreamManager;
 class MessageHandler : public ISipEventHandler {
 public:
     MessageHandler(SipContext *sip_context, StreamManager *stream_manager,
-                   ErrorCallback error_callback);
+                   SipEventCallback callback);
 
     std::vector<int> handled_event_types() const override;
 
@@ -28,7 +29,7 @@ public:
 private:
     SipContext *_sip_context_ptr;
     StreamManager *_stream_manager_ptr;
-    ErrorCallback _error_callback;
+    SipEventCallback _callback;
 
     // 消息处理
     void process_message_event(const eXosip_event_t *event);
