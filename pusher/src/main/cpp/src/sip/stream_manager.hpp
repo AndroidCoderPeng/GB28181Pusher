@@ -32,7 +32,7 @@ public:
     // 会话管理
     void call_closed(int cid);
 
-    // 重置
+    // 重置，唯一完整的清理入口（静默释放所有媒体资源并复位会话状态）
     void reset();
 
 private:
@@ -46,6 +46,9 @@ private:
 
     std::mutex _audio_mutex;
     std::unique_ptr<AudioReceiver> _audio_receiver_ptr;
+
+    // 纯资源释放：停止 RTP + 释放 AudioReceiver，不发 BYE、不回调 Java
+    void release_media_resources();
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_STREAM_MANAGER_HPP_

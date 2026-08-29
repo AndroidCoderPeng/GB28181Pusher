@@ -115,13 +115,13 @@ bool StreamManager::stop_push_stream() {
 
     Logger::tag(LOG_TAG).i("停止推流....");
 
-    // 停止 RTP 发送器
-    RtpSender::get()->stop();
-
-    // 发送 BYE 请求
+    // 发送 BYE 请求（先发信令，再释放资源）
     if (_sip_context_ptr->is_valid() && _video_dialog_id > 0) {
         response_sender::send_bye(_sip_context_ptr, _video_dialog_id);
     }
+
+    // 停止 RTP（release_media_resources 会一并处理 RTP 与音频）
+    release_media_resources();
 
     // 重置会话信息
     _video_call_id = -1;
@@ -283,15 +283,12 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
 bool StreamManager::stop_receive_audio() {
     Logger::tag(LOG_TAG).i("停止音频接收....");
 
-    std::lock_guard<std::mutex> lock(_audio_mutex);
-
-    // 停止音频接收器
-    if (_audio_receiver_ptr) {
-        _audio_receiver_ptr->stop();
-        _audio_receiver_ptr.reset();
-        Logger::tag(LOG_TAG).i("音频接收器已停止");
-    } else {
-        return false;
+    // 只有确实存在音频接收器时，才走完整停止流程
+    {
+        std::lock_guard<std::mutex> lock(_audio_mutex);
+        if (!_audio_receiver_ptr) {
+            return false;
+        }
     }
 
     // 发送 BYE 请求
@@ -299,6 +296,9 @@ bool StreamManager::stop_receive_audio() {
         Logger::tag(LOG_TAG).i("发送 BYE 请求...");
         response_sender::send_bye(_sip_context_ptr, _audio_dialog_id.load());
     }
+
+    // 释放资源
+    release_media_resources();
 
     // 重置会话信息
     _audio_call_id = -1;
@@ -320,8 +320,24 @@ void StreamManager::call_closed(int cid) {
 }
 
 void StreamManager::reset() {
+    // 静默释放所有媒体资源（不发 BYE、不回调 Java）
+    release_media_resources();
+
     _video_call_id = -1;
     _video_dialog_id = -1;
     _audio_call_id = -1;
     _audio_dialog_id = -1;
+}
+
+void StreamManager::release_media_resources() {
+    // 停止 RTP 推流发送器
+    RtpSender::get()->stop();
+
+    // 停止并释放音频接收器
+    std::lock_guard<std::mutex> lock(_audio_mutex);
+    if (_audio_receiver_ptr) {
+        _audio_receiver_ptr->stop();
+        _audio_receiver_ptr.reset();
+        Logger::tag(LOG_TAG).i("音频接收器已停止");
+    }
 }

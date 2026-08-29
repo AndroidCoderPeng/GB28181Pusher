@@ -200,9 +200,7 @@ void SipManager::on_logout_success() {
         _heartbeat_manager_ptr->stop();
     }
 
-    _stream_manager_ptr->stop_push_stream();
-    _stream_manager_ptr->stop_receive_audio();
-
+    // 唯一清理入口：停止推流 + 停止音频 + 复位会话状态
     _stream_manager_ptr->reset();
 
     // 清理eXosip内部的注册事务
