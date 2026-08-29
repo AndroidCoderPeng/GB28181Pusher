@@ -22,20 +22,12 @@ public:
 
     bool stop_push_stream();
 
-    bool is_pushing() const {
-        return _video_call_id > 0;
-    };
-
     // 音频接收相关
     void init_audio_receiver(const std::string &source_id, const std::string &target_id);
 
     void handle_audio_answer(const eXosip_event_t *event);
 
     bool stop_receive_audio();
-
-    bool is_receiving() const {
-        return _audio_call_id > 0;
-    };
 
     // 会话管理
     void call_closed(int cid);
