@@ -28,9 +28,51 @@ namespace {
         xml.save(oss, "  ", pugi::format_default, pugi::encoding_utf8);
         return oss.str();
     }
+
+    std::string get_device_time() {
+        std::time_t now = std::time(nullptr);
+        std::tm tm_buf{ };
+        localtime_r(&now, &tm_buf);
+        std::ostringstream oss;
+        oss << std::put_time(&tm_buf, "%Y-%m-%dT%H:%M:%S");
+        return oss.str();
+    }
 } // namespace
 
 namespace xml_builder {
+    std::string build_device_status(const std::string &sn,
+                                    const std::string &device_code,
+                                    const std::string &device_name,
+                                    const std::string &serial_number) {
+        pugi::xml_document xml;
+        add_xml_declaration(xml);
+
+        pugi::xml_node root = xml.append_child("Response");
+        root.append_child("CmdType").text() = "DeviceStatus";
+        root.append_child("SN").text() = sn.c_str();
+        root.append_child("DeviceID").text() = device_code.c_str();
+        root.append_child("Result").text() = "OK";
+        root.append_child("Online").text() = "ONLINE";
+        root.append_child("Status").text() = "OK";
+
+        // DeviceTime 格式: YYYY-MM-DDTHH:mm:ss
+        root.append_child("DeviceTime").text() = get_device_time().c_str();
+
+        // Info -> AlarmStatus -> Item
+        pugi::xml_node info = root.append_child("Info");
+        pugi::xml_node alarm_status = info.append_child("AlarmStatus");
+        pugi::xml_node item = alarm_status.append_child("Item");
+        item.append_child("DeviceID").text() = device_code.c_str();
+        item.append_child("DutyStatus").text() = "ON DUTY";
+
+        std::string result = serialize(xml);
+        Logger::tag(LOG_TAG).d_box()
+                .add("构建 DeviceStatus 响应 XML")
+                .add_block(result)
+                .print();
+        return result;
+    }
+
     std::string build_device_info(const std::string &sn,
                                   const std::string &device_code,
                                   const std::string &device_name,
