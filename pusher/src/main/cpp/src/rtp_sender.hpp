@@ -40,8 +40,8 @@ private:
 
     std::mutex _buffer_mutex{ };
     uint8_t _rtp_buffer[MAX_RTP_PACKET]{ };
-    uint32_t _ssrc = 0x12345678;
-    uint16_t _seq = 0;
+    std::atomic<uint32_t> _ssrc{0x12345678};
+    std::atomic<uint16_t> _seq{0};
     uint8_t _payload_type = 96; // PS流的 payload type
 
     /**

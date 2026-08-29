@@ -182,31 +182,34 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
     }
 
     // 在 GB28181 里通常是十进制 32 位 SSRC，所以应按十进制解析
+    uint32_t ssrc_val = 0;
     try {
         size_t pos = 0;
-        unsigned long ssrc_val = std::stoul(ssrc_str, &pos, 10);
-        // 验证整个字符串都被成功解析
+        unsigned long parsed = std::stoul(ssrc_str, &pos, 10);
         if (pos != ssrc_str.length()) {
             Logger::tag(LOG_TAG).w_fmt("SSRC 格式无效: %s，改用随机值", ssrc_str.c_str());
-            _ssrc = static_cast<uint32_t>(std::stoul(sdp_parser::random_ssrc(), nullptr, 10));
+            ssrc_val = static_cast<uint32_t>(std::stoul(sdp_parser::random_ssrc(), nullptr, 10));
         } else {
-            _ssrc = static_cast<uint32_t>(ssrc_val);
+            ssrc_val = static_cast<uint32_t>(parsed);
         }
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).w_fmt("SSRC 解析失败: %s，改用随机值", e.what());
-        _ssrc = static_cast<uint32_t>(std::stoul(sdp_parser::random_ssrc(), nullptr, 10));
+        ssrc_val = static_cast<uint32_t>(std::stoul(sdp_parser::random_ssrc(), nullptr, 10));
     }
+
+    // 原子级写入
+    _ssrc.store(ssrc_val, std::memory_order_relaxed);
 
     // 初始化 seq 为随机值
     std::random_device rd;
     std::mt19937 gen(rd());
     std::uniform_int_distribution<uint16_t> dis16(0, 0xFFFF);
-    _seq = dis16(gen);
+    _seq.store(dis16(gen), std::memory_order_relaxed);
 
     Logger::tag(LOG_TAG).d_box()
             .add_fmt("str: %s", ssrc_str.c_str())
-            .add_fmt("ssrc: 0x%08X", _ssrc)
-            .add_fmt("seq: %u", _seq)
+            .add_fmt("ssrc: 0x%08X", ssrc_val)
+            .add_fmt("seq: %u", _seq.load(std::memory_order_relaxed))
             .print();
 }
 
@@ -224,27 +227,31 @@ void RtpSender::send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end
         return;
     }
 
+    // 读取当前 seq 与 ssrc（原子，无需锁）
+    uint16_t seq = _seq.load(std::memory_order_relaxed);
+    uint32_t ssrc = _ssrc.load(std::memory_order_relaxed);
+
     std::lock_guard<std::mutex> lock(_buffer_mutex);
 
     // 填充 RTP 头 (12 bytes)
     _rtp_buffer[0] = 0x80;
     _rtp_buffer[1] = (is_end ? 0x80 : 0x00) | (_payload_type & 0x7F);
-    _rtp_buffer[2] = (_seq >> 8) & 0xFF;
-    _rtp_buffer[3] = _seq & 0xFF;
+    _rtp_buffer[2] = (seq >> 8) & 0xFF;
+    _rtp_buffer[3] = seq & 0xFF;
     _rtp_buffer[4] = (ts >> 24) & 0xFF;
     _rtp_buffer[5] = (ts >> 16) & 0xFF;
     _rtp_buffer[6] = (ts >> 8) & 0xFF;
     _rtp_buffer[7] = ts & 0xFF;
-    _rtp_buffer[8] = (_ssrc >> 24) & 0xFF;
-    _rtp_buffer[9] = (_ssrc >> 16) & 0xFF;
-    _rtp_buffer[10] = (_ssrc >> 8) & 0xFF;
-    _rtp_buffer[11] = _ssrc & 0xFF;
+    _rtp_buffer[8] = (ssrc >> 24) & 0xFF;
+    _rtp_buffer[9] = (ssrc >> 16) & 0xFF;
+    _rtp_buffer[10] = (ssrc >> 8) & 0xFF;
+    _rtp_buffer[11] = ssrc & 0xFF;
 
     // 填充负载
     memcpy(_rtp_buffer + 12, pkt, pkt_len);
 
     if (send_packet(_rtp_buffer, 12 + pkt_len)) {
-        ++_seq;
+        _seq.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
