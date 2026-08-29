@@ -101,7 +101,8 @@ void RegisterManager::send_register_request(uint16_t expires) {
         if (is_register) {
             _register_id = -1;
             _is_registering = false;
-            exchange_state(RegisterState::FAILED, 2001);
+            exchange_state(RegisterState::FAILED);
+            report_error(2001);
         }
         // 失败就不要再打"已发送"日志
         return;
@@ -116,7 +117,8 @@ void RegisterManager::handle_authentication() {
     Logger::tag(LOG_TAG).i("开始注册认证流程");
 
     if (_register_id <= 0) {
-        exchange_state(RegisterState::FAILED, 2007);
+        exchange_state(RegisterState::FAILED);
+        report_error(2007);
         return;
     }
 
@@ -147,7 +149,8 @@ void RegisterManager::handle_authentication() {
 
     if (result != OSIP_SUCCESS) {
         Logger::tag(LOG_TAG).e_fmt("发送认证注册消息失败: %d", result);
-        exchange_state(RegisterState::FAILED, 2003);  // 设置失败状态
+        exchange_state(RegisterState::FAILED);
+        report_error(2003);
         return;
     }
     exchange_state(RegisterState::SENT_AUTH);
@@ -171,12 +174,15 @@ std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
     }
 }
 
-void RegisterManager::exchange_state(RegisterState new_state, const int error_code) {
+void RegisterManager::exchange_state(RegisterState new_state) {
     RegisterState old_state = _state.exchange(new_state);
     Logger::tag(LOG_TAG).d_fmt("状态变更: %d -> %d",
                                static_cast<int>(old_state),
                                static_cast<int>(new_state));
-    if (error_code != 0 && _error_callback) {
+}
+
+void RegisterManager::report_error(const int error_code) {
+    if (_error_callback) {
         _error_callback(error_code, state_code::to_string(error_code));
     }
 }

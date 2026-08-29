@@ -10,7 +10,7 @@
 #include "src/logger.hpp"
 #include "src/rtp_sender.hpp"
 
-#define LOG_TAG "JNI-SdpParser"
+#define LOG_TAG "JNI-StreamManager"
 
 StreamManager::StreamManager(SipContext *context, JavaCallback *callback)
         : _sip_context_ptr(context), _java_callback_ptr(callback) {

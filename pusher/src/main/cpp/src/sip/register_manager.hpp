@@ -39,7 +39,7 @@ public:
     void on_registration_response(const eXosip_event_t *event);
 
     bool is_registered() const {
-        return _state == RegisterState::SUCCESS;
+        return _register_id.load() > 0 && _state == RegisterState::SUCCESS;
     }
 
     void reset_registering() {
@@ -70,7 +70,9 @@ private:
 
     void send_register_request(uint16_t expires);
 
-    void exchange_state(RegisterState new_state, int error_code = 0);
+    void exchange_state(RegisterState new_state);
+
+    void report_error(int error_code);
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_REGISTER_MANAGER_HPP_

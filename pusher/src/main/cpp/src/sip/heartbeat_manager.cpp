@@ -98,8 +98,15 @@ void HeartbeatManager::heartbeat_loop() {
         // ============ 发送心跳 ============
         heartbeat_count++;
         Logger::tag(LOG_TAG).d_fmt("发送第 %d 次心跳", heartbeat_count);
-        if (_callback) {
-            _callback();
+
+        // 加锁拷贝回调快照，避免与 set_callback 并发读写 std::function 产生竞态
+        HeartbeatSendCallback callback;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            callback = _callback;
+        }
+        if (callback) {
+            callback();
         }
     }
     Logger::tag(LOG_TAG).d_box()
