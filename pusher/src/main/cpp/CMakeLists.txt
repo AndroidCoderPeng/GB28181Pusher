@@ -55,6 +55,7 @@ set(MUXER_SOURCES
 set(SIP_SOURCES
         src/sip/utils/response_sender.cpp
         src/sip/utils/sdp_parser.cpp
+        src/sip/utils/state_code.cpp
         src/sip/utils/parameter_parser.cpp
         src/sip/utils/xml_builder.cpp
         src/sip/utils/worker_thread.cpp
