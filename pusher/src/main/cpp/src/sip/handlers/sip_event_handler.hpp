@@ -10,9 +10,9 @@
 
 #include <eXosip2/eXosip.h>
 
-class ISipEventHandler {
+class SipEventHandler {
 public:
-    virtual ~ISipEventHandler() = default;
+    virtual ~SipEventHandler() = default;
 
     // 本 handler 负责的 eXosip 事件类型集合
     virtual std::vector<int> handled_event_types() const = 0;

@@ -15,7 +15,7 @@
 
 #define LOG_TAG "JNI-EventDispatcher"
 
-EventDispatcher::EventDispatcher(const std::vector<std::shared_ptr<ISipEventHandler>> &handlers) {
+EventDispatcher::EventDispatcher(const std::vector<std::shared_ptr<SipEventHandler>> &handlers) {
     // 每个 handler 自述负责的事件类型，据此建立查表映射
     for (const auto &handler: handlers) {
         for (const int type: handler->handled_event_types()) {

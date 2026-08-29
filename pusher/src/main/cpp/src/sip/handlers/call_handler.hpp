@@ -11,7 +11,7 @@
 class StreamManager;
 
 // 呼叫事件域：处理平台的 INVITE（推流/语音广播）及呼叫生命周期事件。
-class CallHandler : public ISipEventHandler {
+class CallHandler : public SipEventHandler {
 public:
     CallHandler(StreamManager *stream_manager, SipEventCallback callback);
 

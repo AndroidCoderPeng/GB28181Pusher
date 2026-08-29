@@ -62,7 +62,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     });
 
     // 初始化事件分发器
-    std::vector<std::shared_ptr<ISipEventHandler>> handlers;
+    std::vector<std::shared_ptr<SipEventHandler>> handlers;
     auto error_callback = [this](const int code, const std::string &message) {
         _java_callback_ptr->on_sip_event_to_java(code, message);
     };

@@ -8,7 +8,7 @@
 #include "src/sip/handlers/sip_event_handler.hpp"
 
 // 兜底事件域：订阅/通知/未知事件，当前仅记录日志。
-class DefaultHandler : public ISipEventHandler {
+class DefaultHandler : public SipEventHandler {
 public:
     DefaultHandler() = default;
 

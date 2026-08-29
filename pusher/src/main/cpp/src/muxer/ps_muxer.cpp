@@ -167,7 +167,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
     NALU *pps_ptr = nullptr;
 
     // 解析NALUs并识别SPS/PPS/IDR
-    for (auto &nalu : nalu_vector) {
+    for (auto &nalu: nalu_vector) {
         if (!nalu.data)
             continue;
         switch (nalu.type) {
@@ -252,7 +252,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
         pes_payload.insert(pes_payload.end(), pps_data, pps_data + pps_size);
 
         // 添加所有IDR帧（带起始码）
-        for (const auto &idr : idr_frames) {
+        for (const auto &idr: idr_frames) {
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), idr.data, idr.data + idr.size);
         }
@@ -263,13 +263,13 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
                          pes_payload.size(),
                          pts_90k,
                          true,
-                         _px_muxer_callback);
+                         _muxer_callback);
         _is_idr_sent = true;
     } else if (!other_frames.empty()) {
         // 处理非IDR帧（P/B帧）
         std::vector<uint8_t> pes_payload;
 
-        for (const auto &nalu : other_frames) {
+        for (const auto &nalu: other_frames) {
             // 添加起始码 + NALU payload
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), nalu.data, nalu.data + nalu.size);
@@ -282,7 +282,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
                              pes_payload.size(),
                              pts_90k,
                              false,
-                             _px_muxer_callback);
+                             _muxer_callback);
         }
     } else {
         Logger::tag(LOG_TAG).w("没有IDR帧也没有P帧");
@@ -299,7 +299,7 @@ void PsMuxer::write_audio_frame(const uint8_t *g711, size_t len, uint64_t pts_90
         return;
     }
     // 封装 PES 包
-    build_pes_packet(AUDIO_STREAM_ID, g711, len, pts_90k, false, _px_muxer_callback);
+    build_pes_packet(AUDIO_STREAM_ID, g711, len, pts_90k, false, _muxer_callback);
 }
 
 void PsMuxer::release() {
@@ -309,7 +309,7 @@ void PsMuxer::release() {
     _pps_cache.clear();
     _is_waiting_for_idr = true;
     _is_idr_sent = false;
-    _px_muxer_callback = nullptr;
+    _muxer_callback = nullptr;
 
     Logger::tag(LOG_TAG).i("PsMuxer released");
 }

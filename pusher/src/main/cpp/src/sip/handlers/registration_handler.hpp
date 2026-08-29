@@ -11,7 +11,7 @@ class RegisterManager;
 
 // 注册事件域：将 REGISTER 的响应转发给 RegisterManager，
 // 注册状态机与结果回调已内聚在 RegisterManager 内部。
-class RegistrationHandler : public ISipEventHandler {
+class RegistrationHandler : public SipEventHandler {
 public:
     explicit RegistrationHandler(RegisterManager *register_mgr);
 

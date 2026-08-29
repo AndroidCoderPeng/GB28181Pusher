@@ -47,7 +47,7 @@ public:
      * */
     void set_ps_muxer_callback(PsMuxerCallback callback) {
         std::lock_guard<std::mutex> lock(_muxer_mutex);
-        _px_muxer_callback = std::move(callback);
+        _muxer_callback = std::move(callback);
     }
 
     void write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90k);
@@ -62,7 +62,7 @@ private:
     bool _is_waiting_for_idr = true; // 等待接收IDR帧
     bool _is_idr_sent = false;
     std::mutex _muxer_mutex{ };
-    PsMuxerCallback _px_muxer_callback;
+    PsMuxerCallback _muxer_callback;
 
     std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 };

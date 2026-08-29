@@ -17,7 +17,7 @@ class StreamManager;
 
 // MESSAGE 事件域：处理平台下发的 MESSAGE 消息（Query/Notify），
 // 以及 MESSAGE 的应答与失败上报。
-class MessageHandler : public ISipEventHandler {
+class MessageHandler : public SipEventHandler {
 public:
     MessageHandler(SipContext *sip_context, StreamManager *stream_manager,
                    SipEventCallback callback);

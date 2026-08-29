@@ -30,7 +30,7 @@ public:
     /**
     * @param handlers 已组装好的事件处理器列表
     */
-    explicit EventDispatcher(const std::vector<std::shared_ptr<ISipEventHandler>> &handlers);
+    explicit EventDispatcher(const std::vector<std::shared_ptr<SipEventHandler>> &handlers);
 
     ~EventDispatcher() = default;
 
@@ -46,7 +46,7 @@ public:
 
 private:
     // 事件类型 → 处理器（同一 handler 实例可注册到多个事件类型）
-    std::unordered_map<int, std::shared_ptr<ISipEventHandler>> _handlers;
+    std::unordered_map<int, std::shared_ptr<SipEventHandler>> _handlers;
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
