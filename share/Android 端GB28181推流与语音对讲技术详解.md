@@ -55,11 +55,21 @@ GB/T 28181 推流解决方案，目标如下：
 * 设备回复 `200 OK`，并在响应 SDP 中声明自身支持的媒体参数，完成会话协商；
 * 双方建立 RTP 通道，设备开始向指定地址推送 PS 封装的视频流。
 
-2.2.3 语音对讲（INVITE - 音频数据）
+2.2.3 语音对讲（Broadcast → INVITE 音频数据）
 
-* 平台发起音频 `INVITE` 请求，SDP 中指定音频编码格式（如 `audio/G711U` 或 `G711A`）及接收端口；
-* 设备响应 `200 OK` 后，启动音频 RTP 接收线程，并连接平台指定端口；
-* 接收到 G.711 音频流后，设备将其解码为 PCM 数据，并通过 `AudioTrack` 实时播放，实现下行语音播放。
+语音对讲的下行采用 **TCP 回传**（`StreamManager` + `AudioReceiver`）方案：
+
+* 平台先下发 `Notify`（`CmdType=Broadcast`），携带 `SourceID` / `TargetID`；`MessageHandler` 解析后回复
+  200 OK；
+* 设备 `AudioReceiver` 初始化本地 TCP 监听端口，构造下行 SDP（`PCMA/8000` 或 `PCMU/8000`，
+  `setup:active`）并发起音频 `INVITE`；
+* 平台回复 SDP（含平台 TCP 地址端口）后，设备连接该地址，开始接收 G.711 音频流（事件码 `2200`）；
+* 接收到 G.711 数据后，Native 层通过**独立接收线程 + 256KB 环形缓冲**接收，解码为 PCM；
+* 通过 `SipEventCallback` 回调到 Java/Kotlin 层：
+    * `onAudioReceived(pcm: ShortArray)`：已解码 PCM，可直接 `AudioTrack` 播放；
+    * `onRawAudioReceived(g711, type)`：原始裸流（`type`：0 = PCMU，8 = PCMA），供落盘排查；
+* 示例应用用协程 + `Channel` 缓冲投递到 `AudioTrack`（8kHz / 单声道 / 16bit / MODE_STREAM）播放，
+  并将 PCM 与裸流分别落盘为 `.pcm` / `.raw` 文件。
 
 2.2.4 会话终止（BYE）
 
@@ -75,6 +85,44 @@ GB/T 28181 推流解决方案，目标如下：
 ![整体流程图](整体流程图.jpg)
 
 ## 3、Android端整体架构
+
+本项目由三个 Gradle 模块构成，职责清晰、可独立复用：
+
+| 模块        | 语言           | 职责                                                                     |
+|-----------|--------------|------------------------------------------------------------------------|
+| `app`     | Kotlin       | 示例应用：权限申请、参数配置、预览/推流/对讲的业务调度                                           |
+| `encoder` | Java         | 采集与编码：Camera2 + OpenGL ES 渲染 + MediaCodec 硬编 H.264；AudioRecord + G.711 |
+| `pusher`  | Kotlin + C++ | 国标协议：SIP 信令（eXosip2）、PS 封装、RTP 收发、G.711 编解码                            |
+
+核心链路：
+
+* **视频**：Camera2 采集 → OpenGL ES 渲染（旋转 / 水印）→ MediaCodec 硬件 H.264 编码 → PS 封装 → RTP
+  分片发送
+* **音频**：AudioRecord 采集 PCM → G.711 μ/A 律编码 → PS 封装 → RTP 发送
+* **对讲**：接收平台 G.711 → 环形缓冲 → Native 解码 PCM → AudioTrack 播放（同时回调原始裸流落盘）
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│  ① 应用层（app 模块 · Kotlin）                                │
+│   PermissionActivity / MainActivity / ParameterConfigDialog  │
+│   NetworkHelper / PusherApplication                         │
+└───────────────┬─────────────────────────────────────────────┘
+                │ 编码器控制
+┌───────────────▼─────────────────────────────────────────────┐
+│  ② 采集与编码层（encoder 模块 · Java）                         │
+│   VideoEncoder(Camera2+GL+MediaCodec)   AudioEncoder(G.711)  │
+└───────────────┬─────────────────────────────────────────────┘
+                │ ByteBuffer 视频帧 / G.711 音频帧 / ShortArray PCM
+┌───────────────▼─────────────────────────────────────────────┐
+│  ③ 国标协议与媒体封装层（pusher 模块 · Kotlin + C++）            │
+│   Kotlin API / JNI / SIP 子系统 / 媒体子系统                  │
+└───────────────┬─────────────────────────────────────────────┘
+                │ SIP 信令 / RTP 媒体流（eXosip2 / osip2）
+┌───────────────▼─────────────────────────────────────────────┐
+│  ④ 第三方 Native 依赖（jniLibs）                              │
+│   libeXosip2.so / libosip2.so / libosipparser2.so            │
+└─────────────────────────────────────────────────────────────┘
+```
 
 ![整体架构](整体架构.jpg)
 
@@ -97,9 +145,15 @@ MPEG-TS/PS（Program Stream） 流，并通过 RTP/RTCP 协议实时发送至平
 SIP（Session Initiation Protocol）是 GB/T 28181 标准中用于会话控制的核心信令协议。所有前端设备必须首先向中心平台完成
 SIP 注册，才能被平台识别、管理和调用。注册过程基于 Digest 认证机制，确保设备身份合法性。
 
+本项目在 Native 层通过 `SipContext` 初始化 eXosip 上下文，并以 **TCP 5060** 端口建立监听（
+`sip_context.cpp`），
+由 `RegisterManager` 基于状态机（`IDLE → SENT_INITIAL → SENT_AUTH`）完成注册。注册有效期（
+`REGISTER_EXPIRED_TIME`）
+为 7200 秒，心跳间隔（`HEARTBEAT_INTERVAL`）为 30 秒。
+
 #### 5.1.1 首次 REGISTER 请求
 
-设备向平台的 SIP 服务器（默认监听 UDP 5060 端口）发送初始 REGISTER 请求，典型消息结构如下：
+设备向平台的 SIP 服务器发送初始 REGISTER 请求，典型消息结构如下：
 
 ```text
 REGISTER sip:34020000002000000001@3402000000 SIP/2.0 
@@ -154,7 +208,7 @@ Content-Length: 0
 
 #### 5.1.3 注册成功
 
-平台验证 Digest 认证通过后，返回 `200 OK` 响应，设备正式进入 “已注册”状态，具备被平台发现和调用的资格。此时，设备可正常接收平台发起的
+平台验证 Digest 认证通过后，返回 `200 OK` 响应，设备正式进入 "已注册"状态，具备被平台发现和调用的资格。此时，设备可正常接收平台发起的
 `INVITE` 请求（如实时视频、语音对讲等）。
 
 在多数主流 GB/T 28181 平台（如海康、大华、宇视等）的实际部署中，注册成功后平台通常会立即下发两条关键信令，用于初始化设备状态并建立上下行通道：
@@ -224,12 +278,15 @@ Content-Length: 0
 </Response>
 ```
 
-#### 5.1.4 心跳保活（Catalog 心跳）
+#### 5.1.4 心跳保活（Keepalive）
 
 注册成功后，设备必须定期向平台发送心跳消息，以维持在线状态。若平台在指定时间内未收到心跳，将判定设备离线并从目录中移除，导致无法被调用。
 
-* 设备周期性（如每 60 秒）向平台发送 MESSAGE 请求，携带 XML 格式的设备状态信息（即“目录心跳”）；
-* 消息体通常包含设备 ID、状态（ONLINE）、时间戳等，符合 GA/T 1400 或平台私有规范；
+本项目由 `HeartbeatManager`（继承自 `WorkerThread`）每 **30 秒**发送一次心跳：
+
+* 通过 `response_sender::send_heartbeat()` 发送 MESSAGE 请求，`Content-Type` 为
+  `Application/MANSCDP+xml`；
+* 消息体由 `xml_builder::build_heartbeat()` 生成，包含设备 ID、SN 与心跳状态；
 * 平台回复 200 OK 表示接收成功。
 
 ```xml
@@ -242,130 +299,228 @@ Content-Length: 0
 </Notify>
 ```
 
+> 平台在注册后通常还会下发 `DeviceInfo` / `Catalog` 等查询。`MessageHandler` 解析 `CmdType` 后，
+> 通过 `xml_builder::build_device_info()` / `build_catalog()` 构造响应并回传平台。
+
 ### 5.2 视频采集与编码
 
-在 Android 平台上，系统提供了三代相机 API：
+本项目视频链路统一收敛到 `encoder` 模块的 `VideoEncoder`（`com.pengxh.encoder.video`），
+采用 **Camera2 + OpenGL ES 渲染 + MediaCodec 硬编码** 的方案，全程不经过 CPU 的 YUV 拷贝：
 
-* `android.hardware.Camera`（Legacy，自 Android 1.0 起支持）
-* `android.hardware.camera2`（Modern，Android 5.0 引入）
-* `androidx.camera.core.CameraX`（Jetpack 封装，稳定版于 Android 10 推出）
+* **Camera2**（`android.hardware.camera2`）负责打开摄像头并建立预览 / 编码会话；
+* **OpenGL ES 渲染管线**（`gl/` 包：`EglCore` / `EglRenderLayer` / `FrameEglRenderer` /
+  `WatermarkFilter`）将画面送显到 `TextureView`，同时完成**旋转、缩放与水印叠加**；
+* **MediaCodec** 硬件编码器通过**输入 Surface** 直接消费渲染后的画面，输出 H.264 码流。
 
-尽管 CameraX 提供了更简洁的高层抽象，Camera2 具备更强的控制能力，但考虑到 GB/T 28181
-推流对兼容性、稳定性和底层控制精度的高要求，本项目选择采用 android.hardware.Camera 配合 MediaCodec
-硬件编码器 实现视频采集与 H.264 编码。
+该方案的优势：
 
-该方案具有以下优势：
+* 零拷贝：Camera → GL 渲染 → MediaCodec 全程基于 GPU Surface 流转，避免 YUV420 数据的 CPU 拷贝与格式转换；
+* 低 CPU 占用、低延迟：GL 渲染与硬编均由硬件加速；
+* 水印灵活：水印在 GL 阶段实时叠加，支持运行时开关（`WatermarkController`）；
+* 统一封装：预览与编码共用同一渲染管线，天然支持编码时才开启（`setEncodingEnable()`）。
 
-* 广泛兼容：支持 Android 4.4 及以上设备，覆盖绝大多数执法记录仪、工业手持终端等存量硬件；
-* 低延迟、高效率：直接调用系统级 Camera 接口，结合 MediaCodec 硬编，显著降低 CPU 占用与编码延迟；
-* 精细控制：可灵活配置分辨率、帧率、对焦模式、曝光参数等，便于适配不同光照与运动场景；
-* 成熟稳定：经过长期工程验证，在嵌入式 Android 设备上表现可靠，减少因 API 抽象层带来的不确定性。
+#### 5.2.1 视频采集与渲染
 
-#### 5.2.1 视频采集
+`VideoEncoder` 关键步骤：
 
-使用 `android.hardware.Camera` API 初始化摄像头，配置预览尺寸、帧率及对焦模式。关键步骤包括：
+* 通过 `CameraManager` 打开摄像头（默认后置，`LENS_FACING_BACK`）；
+* 配置渲染会话，将 `TextureView` 绑定到 OpenGL 上下文；
+* 创建 `WatermarkFilter` 并设置公司名称 / 位置 / 时间，叠加到画面（示例见 `MainActivity`）；
+* 预览会话构建完成后，即可在 UI 上看到相机画面（此时默认**不编码**）。
 
-* 打开指定摄像头（通常为后置）；
-* 设置 `Camera.Parameters`：分辨率（如 1280×720）、帧率（25+ fps）、对焦模式（continuous-video）；
-* 通过 `setPreviewCallbackWithBuffer()` 注册回调，以高效获取原始 YUV420（NV21）图像数据；
-  > ⚠️ `android.hardware.Camera` API 获取到的画面数据为NV21格式，但是 `MediaCodec` 硬编码需要输入
-  NV12
-  数据，所以此步骤需要手动将 NV21 -> NV12
-* 复用缓冲区（ByteBuffer pool）减少内存分配开销，提升采集稳定性。
-
-关于 YUV420
-格式的博客地址：[YUV420格式初探——Android Camera NV21数据](https://blog.csdn.net/DoraemonCat520/article/details/148625554?spm=1011.2124.3001.6209)
+> 编码参数由 `VideoEncoderConfig.Builder` 配置（默认 720×1280@30fps / 2Mbps / 1s 关键帧）。
 
 #### 5.2.2 视频编码（硬编码）
 
-采用 Android 系统级硬件编码器 `MediaCodec` 对采集的 YUV 帧进行 H.264 编码：
+`MediaCodec` 编码器通过输入 Surface 消费 GL 渲染后的画面，输出 H.264 码流：
 
-* 创建 `MediaCodec` 实例，指定 MIME 类型为 `video/avc`；
-* 配置编码参数：Profile（Baseline）、Level、码率（如 1–2 Mbps）、帧率、关键帧间隔（IDR 周期，通常 1s）；
-* 将 YUV 数据送入 `inputBuffers`，从 `outputBuffers` 读取 Annex-B 格式的 H.264 NAL 单元（含 SPS/PPS）；
-* 缓存 SPS/PPS 信息，用于后续 PS 封装中的流描述。
+* 创建 `MediaCodec`，MIME 类型为 `video/avc`；
+* 配置编码参数：Profile / Level、码率、帧率、关键帧间隔（IDR 周期，默认 1s）；
+* 编码输出通过 `H264DataCallback.onFrameEncoded()` 以 *
+  *`ByteBuffer` + `size` + `ptsUs` + `isKeyFrame`**
+  的形式零拷贝回调给业务层；
+  > ⚠️ 该 `ByteBuffer` 与 MediaCodec 输出缓冲区共享内存，**必须在回调返回前完成投递**，
+  > 否则后续帧可能覆盖数据。
+* 业务层（`MainActivity`）将 `buffer` 直接传给
+  `GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)`。
 
-### 5.3 音频采集
+### 5.3 音频采集与编码
 
-音频采集通过 `AudioRecord` 实现，满足 GB/T 28181 对 G.711 编码的输入要求：
+音频上行统一收敛到 `encoder` 模块的 `AudioEncoder`（`com.pengxh.encoder.audio`）：
 
 * 采样率：8 kHz（G.711 标准）；
 * 通道数：单声道（Mono）；
 * 采样格式：PCM 16-bit；
-* 缓冲区大小：根据帧长（通常 20ms → 160 samples）合理设置，兼顾延迟与 CPU 开销；
-* 启动后台线程持续读取 PCM 数据。
+* 帧长：每帧 160 样本（20ms），与 Native 侧 `G711_FRAME_SIZE = 160` 对齐；
+* 编码格式：`AudioCodecType` 支持 `G711A`（A 律）与 `G711U`（μ 律）；
+* 编码结果通过 `AudioDataCallback.onFrameEncoded(g711, ptsUs)` 回调，业务层传给
+  `GB28181Pusher.pushAudioEncodedFrame(g711, ptsUs)`。
+
+> Native 侧还提供 `pushAudioOriginalFrame(pcm, ptsUs)`，将原始 PCM 传入 Native 层，
+> 由 `audio_processor::pcm_to_ulaw()` 在 C++ 侧完成 G.711 编码。两条路径二选一。
 
 ### 5.4 PS流封装
 
-GB/T 28181 标准明确规定：音视频媒体流必须以 MPEG-2 Program Stream（PS） 格式进行封装，再通过 RTP/UDP
+GB/T 28181 标准明确规定：音视频媒体流必须以 MPEG-2 Program Stream（PS） 格式进行封装，再通过 RTP
 协议传输至平台。PS 封装的核心目标是将 H.264 视频与 G.711 音频按标准格式复用，确保平台能正确解析与播放。
+
+PS 封装全部在 **Native 层**（`muxer/ps_muxer.cpp` + `header_builder.cpp`）完成。JNI 入口
+`pushVideoFrameBuffer` / `pushVideoFrameBytes` 负责格式归一化，`PsMuxer`（单例）负责封包。
 
 封装流程如下（⚠️很重要也有很多的坑！！！）：
 
-1. PES 包封装
-    * 视频 PES（流 ID: 0xE0）：
-        * NALU 分割：从硬编码器（`MediaCodec`）输出的 Annex-B 格式码流中，按起始码 `0x00000001` 或
-          `0x000001` 切分出单个 NALU；
-        * 关键帧缓存：识别并缓存 SPS、PPS、SEI 等非 VCL NALU，确保每个 IDR 帧前可插入完整参数集
-        * 起始码标准化：为每个 NALU 重新添加 4 字节起始码 `0x00000001`（GB/T 28181 推荐使用 4
-          字节格式，提升兼容性）
-        * 时间戳转换：将编码器返回的 PTS（通常基于微秒或系统时钟）统一转换为 90 kHz 时基（即
-          `pts_90k = pts_us * 9 / 100`）；
-        * PES 构建：以流 ID `0xE0` 构造视频 PES 包，包含 PTS、NALU 载荷及标准 PES 头部。
-      > ⚠️ 若单个 NALU 长度超过 **1400 字节**（接近以太网 MTU），需切片，否则会造成画面花屏或卡顿
-    * 音频 PES（流 ID: 0xC0）：
-        * 音频编码：将 `AudioRecord` 采集的 PCM 数据（8 kHz, 16-bit, Mono）实时编码为 G.711（PCMU/μ-law
-          或 PCMA/A-law），每帧 160 字节（对应 20ms）；
-        * 时间戳处理：音频 PTS 同样需映射到 90 kHz 时基，并与视频 PTS 保持逻辑同步；
-        * PES 构建：以流 ID `0xC0`（标准 MPEG 音频流 ID）封装 G.711 帧为音频 PES 包。
-2. 将视频 PES 与音频 PES 按 **MPEG-2 Program Stream 标准（ISO/IEC 13818-1）** 复用为完整的 PS 流，包含：
-    * PS 包头（Pack Header）：含系统时钟参考（SCR）、多路复用速率等；
-    * 系统头（System Header，可选）：描述流类型与缓冲区需求；
-    * PES 包序列：按时间顺序交织写入视频与音频 PES。
-    * 最终生成的 PS 流将作为 RTP 载荷单元，再通过 RTP 包发送。
+1. H.264 格式归一化（`h264_splitter`）
+    * 调用 `detect_format()` 探测帧格式：
+        * **AnnexB**（起始码 `00 00 00 01` / `00 00 01`）：直接使用；
+        * **AVCC**（4 字节大端长度前缀）：调用 `avcc_to_annex_b()` 转为 AnnexB；
+        * 其他：丢弃该帧。
+    * 因此**业务层无需关心**编码器输出的是 AnnexB 还是 AVCC，Native 侧已统一处理。
+
+2. 时间戳转换（90 kHz）
+    ```cpp
+    uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+    ```
+   > ⚠️ **强制要求**：GB/T 28181 规定必须使用 90 kHz 时间基准，否则收流端无法解码。
+   > 先除法再乘法，避免大时间戳溢出。
+
+3. NALU 拆分与关键帧处理（`ps_muxer.cpp`）
+    * 按起始码拆分 NALU，缓存 SPS / PPS（`_sps_cache` / `_pps_cache`）；
+    * 未收到首个 IDR 帧前（`_is_waiting_for_idr`）不发送任何非关键帧；
+    * 收到 IDR 帧后组帧顺序：`[SPS] + [PPS] + [IDR]`；
+   > ⚠️ **传输顺序强制要求**：IDR 帧必须先于任何其他帧发送，SPS/PPS 缺失会导致平台无法解析画面。
+
+4. PES 包封装
+    * 视频 PES（流 ID `0xE0`，`VIDEO_STREAM_ID`）：以 NALU 载荷构造 PES 包；
+    * 音频 PES（流 ID `0xC0`，`AUDIO_STREAM_ID`）：以 G.711 帧为载荷构造 PES 包；
+    * 时间戳统一使用 90 kHz；同一视频帧的所有分片使用相同 PTS。
+    * 若载荷超过 `MAX_PES_PAYLOAD_PER_PACKET` 阈值，会拆分为多个 PES 包分片。
+
+5. MPEG-2 PS 流复用（ISO/IEC 13818-1）
+    * 视频关键帧（IDR）时：额外添加**系统头（System Header）** 与 **PSM（Program Stream Map）**；
+    * 视频 `Stream Type` 为 `0x1B`（H.264），音频为 G.711；
+    * 音频 / 非 IDR 视频帧：直接封装，**不添加**系统头与 PSM；
+    * 封装完成后通过 `PsMuxerCallback` 回调给 `RtpSender` 发送。
+
+> ⚠️ **字节级精度要求**：系统头与 PSM 的封装涉及复杂的字节与 Bit 位操作，每个字节必须严格符合
+> MPEG-2 PS 规范，任何偏差都会导致封装失败。
 
 ### 5.5 网络传输
 
-完成 PS 流封装后，需将其通过 **RTP（Real-time Transport Protocol） over UDP或者TCP** 发送至平台在
-`INVITE` SDP 中指定的目标地址（IP + 端口）。该过程是推流链路的最后环节，直接影响视频流畅性与平台兼容性。
+完成 PS 流封装后，`RtpSender`（`rtp_sender.cpp`）将其通过 **RTP over UDP 或 TCP** 发送至平台在
+`INVITE` SDP 中指定的目标地址（IP + 端口）。传输协议由 SDP 协商结果动态决定（`sdp.transport`）。
 
 #### 5.5.1. RTP 包构造
 
-每个 RTP 包由 12 字节固定头部 + 载荷（PS 片段） 构成，
+每个 RTP 包由 12 字节固定头部 + 载荷（PS 片段） 构成，在 `send_data_packet()` 中填充：
 
-* 版本与标志位：首字节设为 0x80，表示 RTP 版本 2（V=2），无填充（P=0）、无扩展头（X=0）、无 CSRC 列表（CC=0）；
-* 负载类型（PT）与 Marker 位：第二字节高 1 位为 Marker（M）标志，用于标识当前分片是否为同一媒体帧的最后一个
-  RTP 包（如一帧 H.264 的末尾分片），低 7 位为动态分配的负载类型（通常为 96）；
-* 序列号（Sequence Number）：每发送一个 RTP 包递增 1，用于接收端检测丢包与乱序；
-* 时间戳（Timestamp）：采用 90 kHz 时基，同一视频帧的所有 RTP 分片必须使用相同的 timestamp，确保平台能正确同步与重组；
-* 同步源标识（SSRC）：32 位随机生成的唯一标识符，用于区分不同设备的媒体流。
+* 首字节 `0x80`：RTP 版本 2（V=2），无填充（P=0）、无扩展头（X=0）、无 CSRC 列表（CC=0）；
+* 第二字节：高 1 位为 Marker（M）标志（`is_end` 时为 1，标识该媒体帧最后一个分片），低 7 位为动态负载类型
+  （`_payload_type`）；
+* 序列号（Sequence Number）：每成功发送一个 RTP 包后 `_seq` 原子自增 1（初值为随机），用于接收端检测丢包与乱序；
+* 时间戳（Timestamp）：采用 90 kHz 时基，同一视频帧的所有分片使用相同 timestamp；
+* 同步源标识（SSRC）：优先解析 SDP 中的 `ssrc`（十进制 32 位），为空则随机生成；以原子变量读写，保证线程安全。
 
 #### 5.5.2. 网络传输
 
 GB/T 28181 标准支持两种 RTP 传输模式：RTP over UDP 和 RTP over TCP。两者底层均基于 Socket
 通信，但在数据封装格式和连接管理上存在显著差异。
 
-1. RTP over UDP（默认）
-    * 使用无连接的 UDP Socket 发送 RTP 包；
+1. RTP over UDP（`init_udp_socket()`）
+    * 创建无连接 UDP Socket（`SOCK_DGRAM`），发送缓冲区设为 512KB；
     * 每个 RTP 包独立传输，头部为标准 12 字节 RTP 头；
-    * 优点：低延迟、开销小，适合实时视频流；
-    * 缺点：无重传机制，弱网环境下易丢包；
-    * 适用场景：局域网、专网或网络质量稳定的环境，为当前主流平台（如海康、大华）的默认模式。
+    * 通过 `sendto()` 发送至平台地址；
+    * 优点：低延迟、开销小；缺点：无重传机制，弱网易丢包；
+    * 适用场景：局域网、专网或网络质量稳定的环境。
 
-2. RTP over TCP（穿透 NAT/防火墙场景）
-    * 使用面向连接的 TCP Socket，通常复用 SIP 信令通道（或单独建立数据连接）；
-    * 关键区别：每个 RTP 包前需添加 4 字节固定报文头，格式如下：
+2. RTP over TCP（`init_tcp_socket()`）
+    * 创建面向连接的 TCP Socket，非阻塞 + `select` 5 秒超时连接平台；
+    * 关键区别：每个 RTP 包前需添加 4 字节固定报文头：
     ```text
     [0x24][channel_id][length_high][length_low]
     ```
-   > * 0x24：Magic 字节（ASCII ' $ '），标识 RTP over TCP 数据帧；
-   > * channel_id：通道标识（通常视频为 0x00，音频为 0x01，由 SDP 中 interleaved 参数指定）；
-   > * length：后续 RTP 包的字节长度（大端序），不含此 4 字节头。
-    * 优点：可穿越严格防火墙/NAT，连接可靠；
-    * 缺点：引入 TCP 拥塞控制与重传机制，可能增加延迟或突发卡顿；
-    * 适用场景：公网部署、跨运营商网络、或设备位于对称 NAT 后无法建立 UDP 通道时。
+   > * `0x24`：Magic 字节（ASCII `$`），标识 RTP over TCP 数据帧；
+   > * `channel_id`：通道标识（本实现视频为 `0x00`）；
+   > * `length`：后续 RTP 包的字节长度（大端序），不含此 4 字节头。
+    * 发送时使用 `send_all()` 处理 EINTR / EAGAIN（poll 等待可写）等场景，保证整包发送完整；
+    * 优点：可穿越严格防火墙/NAT，连接可靠；缺点：引入拥塞控制与重传，可能增加延迟；
+    * 适用场景：公网部署、跨运营商网络或设备位于对称 NAT 后无法建立 UDP 通道时。
 
-## 6、扩展和延申
+## 6、对外 API
+
+### 6.1 国标库（`com.pengxh.media.GB28181Pusher`）
+
+Kotlin 单例对象，通过 JNI 调用 Native 层：
+
+| 方法                                          | 说明                                                 |
+|---------------------------------------------|----------------------------------------------------|
+| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                             |
+| `unregister()`                              | 注销                                                 |
+| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送 H.264 帧（推荐，直传 MediaCodec 输出 `ByteBuffer`，少一次拷贝） |
+| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送 H.264 帧（`ByteArray`，已废弃，JNI 需整体拷贝）              |
+| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM，Native 侧编码为 G.711μ                        |
+| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码 G.711 数据，直接封装                                |
+| `releaseMuxer()`                            | 释放 PS 封装器（停止推流时调用）                                 |
+| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                               |
+
+> `.so` 加载顺序不可调整：`osipparser2` → `osip2` → `eXosip2` → `GB28181Pusher`。
+
+### 6.2 事件回调（`com.pengxh.media.SipEventCallback`）
+
+```kotlin
+interface SipEventCallback {
+    fun onEventReceived(code: Int, content: String?)   // SIP / 媒体事件
+    fun onAudioReceived(pcm: ShortArray)               // 下行音频（已解码 PCM，可 AudioTrack 播放）
+    fun onRawAudioReceived(g711: ByteArray, type: Int) // 下行音频原始裸流，type: 0=PCMU, 8=PCMA
+}
+```
+
+主要事件码（完整码表见 `pusher/src/main/cpp/src/sip/utils/state_code.cpp`）：
+
+| 码值                         | 含义                        |
+|----------------------------|---------------------------|
+| `1000`                     | 注册成功                      |
+| `201`                      | 注销成功                      |
+| `2100`                     | 开始推流                      |
+| `2101`                     | 停止推流                      |
+| `2107`                     | 收到 BYE，停止推流               |
+| `2200`                     | 开始接收音频（对讲）                |
+| `2201`                     | 停止接收音频                    |
+| `408 / 2001 / 2003 / 2007` | 注册超时 / 发送失败 / 认证失败 / 注册过期 |
+
+### 6.3 视频编码（`com.pengxh.encoder.video`）
+
+```kotlin
+val config = VideoEncoderConfig.Builder()
+    .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
+    .setWidth(720).setHeight(1280)
+    .setFrameRate(25).setBitrate(2_000_000).setIFrameInterval(1)
+    .build()
+val watermark = WatermarkFilter().apply {
+    setCompany("公司名称"); setLocation("位置信息"); setShowTime(true)
+}
+val encoder = VideoEncoder(activity, config, textureView, watermark, object : H264DataCallback {
+    override fun onFrameEncoded(buffer: ByteBuffer, size: Int, ptsUs: Long, isKeyFrame: Boolean) {
+        GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
+    }
+    override fun onEncoderError(e: Exception) = e.printStackTrace()
+})
+encoder.start() // 默认只预览不编码；收到 2100 后 setEncodingEnable(true)
+```
+
+### 6.4 音频编码（`com.pengxh.encoder.audio`）
+
+```kotlin
+val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
+val encoder = AudioEncoder(activity, config, object : AudioDataCallback {
+    override fun onFrameEncoded(g711: ByteArray, ptsUs: Long) {
+        GB28181Pusher.pushAudioEncodedFrame(g711, ptsUs)
+    }
+    override fun onError(e: Exception) = e.printStackTrace()
+})
+encoder.start() // 收到 2100 启动，2101 停止
+```
+
+## 7、扩展和延申
 
 为提升 GB/T 28181 推流能力的复用性与适用范围，我正在将原本面向 Android
 移动端的实现方案，系统性地移植至多种终端平台。目标是赋予各类不具备原生 GB/T 28181 能力的摄像头设备（如普通
@@ -373,7 +528,7 @@ USB 摄像头、工业相机、嵌入式模组等）标准化的推流接入能�
 
 该策略不仅显著增强了设备生态的兼容性与平台接入灵活性，大幅简化了视频监控系统的规模化部署与运维管理，同时也通过代码复用有效降低了自研产品的开发周期与集成成本。
 
-### 6.1 抽离为独立 SDK
+### 7.1 抽离为独立 SDK
 
 首先，将核心协议栈（SIP 注册、信令交互、PS 封装、RTP 传输）与媒体处理逻辑（采集、编码、打包）解耦，封装为跨平台、无
 UI 依赖的 C++ 核心库。
@@ -386,9 +541,7 @@ UI 依赖的 C++ 核心库。
 
 此设计为后续向 Linux、Windows、嵌入式系统等平台迁移奠定基础。
 
-依赖库 SDK：[GB28181Pusher-library.aar](GB28181Pusher-library.aar)
-
-### 6.2 Linux 平台移植
+### 7.2 Linux 平台移植
 
 将 Android 平台的 GB28181 推流功能完整移植到 Linux 系统，需基于 Qt5 进行开发，并集成以下关键组件：
 
@@ -398,9 +551,9 @@ UI 依赖的 C++ 核心库。
 
 该版本适用于 NVR 边缘节点、PC 推流代理、开发调试等场景。
 
-源码地址：[GB28181](https://github.com/AndroidCoderPeng/GB28181)
+源码地址：[GB28181Client](https://gitee.com/AndroidCoderPeng/GB28181Client)
 
-### 6.3 ARM 开发板
+### 7.3 ARM 开发板
 
 针对资源受限的 ARM 架构嵌入式平台（如 RK3568、Hi3516、树莓派等），采用 纯 C++14 实现，最大限度减少运行时依赖：
 
@@ -410,4 +563,4 @@ UI 依赖的 C++ 核心库。
 
 该版本适用于低功耗、高稳定性的边缘推流需求。
 
-源码地址：[GB28181Console](https://github.com/AndroidCoderPeng/GB28181Console)
+源码地址：[GB28181Console](https://gitee.com/AndroidCoderPeng/GB28181Console)
