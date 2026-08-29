@@ -5,8 +5,7 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_
 
-#include <mutex>
-#include <thread>
+#include <atomic>
 
 #include <eXosip2/eX_setup.h>
 
@@ -16,10 +15,11 @@
 #include "src/sip/register_manager.hpp"
 #include "src/sip/sip_context.hpp"
 #include "src/sip/stream_manager.hpp"
+#include "src/sip/worker_thread.hpp"
 #include "src/global_definition.hpp"
 #include "java_callback.hpp"
 
-class SipManager {
+class SipManager : public WorkerThread {
 public:
     /**
      * 初始化 eXosip 栈
@@ -39,7 +39,7 @@ public:
 
     bool is_registered() const;
 
-    ~SipManager();
+    ~SipManager() override;
 
 private:
     std::unique_ptr<SipContext> _sip_context_ptr = nullptr;
@@ -48,11 +48,6 @@ private:
     std::unique_ptr<EventDispatcher> _event_dispatcher_ptr = nullptr;
     std::unique_ptr<StreamManager> _stream_manager_ptr = nullptr;
     std::unique_ptr<JavaCallback> _java_callback_ptr = nullptr;
-
-    // sip事件循环
-    std::atomic<bool> _is_sip_loop_running{false};
-    std::unique_ptr<std::thread> _sip_event_thread_ptr = nullptr;
-    std::mutex _event_loop_mutex;
 
     // 通道编号
     std::atomic<int> _sn_counter{1};
@@ -67,15 +62,11 @@ private:
      * */
     void on_logout_success();
 
+protected:
     /**
-     * sip事件循环
+     * sip事件循环主循环体（由 WorkerThread 调用）
      * */
-    void sip_event_loop();
-
-    /**
-     * 停止sip事件循环
-     * */
-    void stop_sip_event_loop();
+    void run_loop() override;
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_MANAGER_HPP_

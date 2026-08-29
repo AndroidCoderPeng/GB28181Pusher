@@ -66,6 +66,7 @@ set(SIP_SOURCES
         src/sip/sip_context.cpp
         src/sip/sip_manager.cpp
         src/sip/stream_manager.cpp
+        src/sip/worker_thread.cpp
 )
 
 # 合并所有源文件

@@ -35,8 +35,6 @@ namespace xml_builder {
                                   const std::string &device_code,
                                   const std::string &device_name,
                                   const std::string &serial_number) {
-        Logger::tag(LOG_TAG).i("构建设备信息 XML");
-
         pugi::xml_document xml;
         add_xml_declaration(xml);
 
@@ -61,8 +59,6 @@ namespace xml_builder {
                               const std::string &server_domain,
                               double longitude,
                               double latitude) {
-        Logger::tag(LOG_TAG).i("构建设备目录 XML");
-
         pugi::xml_document xml;
         add_xml_declaration(xml);
 
@@ -103,8 +99,6 @@ namespace xml_builder {
     }
 
     std::string build_heartbeat(const std::string &sn, const std::string &device_code) {
-        Logger::tag(LOG_TAG).i("构建心跳 XML");
-
         pugi::xml_document xml;
         add_xml_declaration(xml);
 

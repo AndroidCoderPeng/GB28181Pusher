@@ -5,6 +5,8 @@
 #include "sip_manager.hpp"
 
 #include <arpa/inet.h>
+#include <chrono>
+#include <thread>
 
 #include <eXosip2/eX_register.h>
 
@@ -12,8 +14,8 @@
 #include "src/sip/handlers/default_handler.hpp"
 #include "src/sip/handlers/message_handler.hpp"
 #include "src/sip/handlers/registration_handler.hpp"
-#include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/response_sender.hpp"
+#include "src/sip/utils/state_code.hpp"
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-SipManager"
@@ -66,14 +68,10 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(std::move(handlers));
 
     // 初始化SIP事件循环
-    try {
-        _is_sip_loop_running = true;
-        _sip_event_thread_ptr = std::make_unique<std::thread>(&SipManager::sip_event_loop, this);
-    } catch (const std::exception &e) {
+    if (!start()) {
         _java_callback_ptr->on_sip_event_to_java(3003, state_code::to_string(3003));
-        _is_sip_loop_running = false;
         _sip_context_ptr->destroy();
-        throw;
+        throw std::runtime_error("SIP 事件循环线程创建失败");
     }
     Logger::tag(LOG_TAG).i("SipManager initialized successfully");
 }
@@ -99,8 +97,8 @@ void SipManager::login(JNIEnv *env, jobject parameter) {
     }
 
     // User-Agent 依赖 deviceName，参数应用后再设置
-    const std::string
-            user_agent = "GB28181-Device/1.0 " + _sip_context_ptr->get_sip_parameter().deviceName;
+    const auto version = "GB28181-Device/1.0 ";
+    const std::string user_agent = version + _sip_context_ptr->get_sip_parameter().deviceName;
     eXosip_set_user_agent(_sip_context_ptr->get_context_ptr(), user_agent.c_str());
 
     _register_mgr_ptr->start_registration();
@@ -146,7 +144,7 @@ void SipManager::shutdown() {
     logout();
 
     // 停止事件循环
-    stop_sip_event_loop();
+    stop();
 
     // 销毁 eXosip 上下文
     if (_sip_context_ptr) {
@@ -217,8 +215,8 @@ void SipManager::on_logout_success() {
     Logger::tag(LOG_TAG).i_box().add("注销成功").add("保留eXosip资源，可再次注册").print();
 }
 
-// ----------------------------- 私有函数 ----------------------------- //
-void SipManager::sip_event_loop() {
+// ----------------------------- 事件循环主循环体 ----------------------------- //
+void SipManager::run_loop() {
     Logger::tag(LOG_TAG).d_box()
             .add("SIP 事件循环线程已启动")
             .add_fmt("线程ID: %zu", std::hash<std::thread::id>{ }(std::this_thread::get_id()))
@@ -230,7 +228,7 @@ void SipManager::sip_event_loop() {
     auto last_heartbeat_log_time = steady_clock::now();
 
     // 主循环：持续运行直到收到停止信号
-    while (_is_sip_loop_running.load()) {
+    while (keep_running()) {
         if (!_sip_context_ptr->is_valid()) {
             _java_callback_ptr->on_sip_event_to_java(1107, state_code::to_string(1107));
             break;
@@ -281,23 +279,4 @@ void SipManager::sip_event_loop() {
             .add("SIP 事件循环线程正常退出")
             .add_fmt("总空闲循环次数: %d", idle_cycle_count)
             .print();
-}
-
-void SipManager::stop_sip_event_loop() {
-    std::lock_guard<std::mutex> lock(_event_loop_mutex);
-
-    if (!_is_sip_loop_running.load()) {
-        return;
-    }
-
-    Logger::tag(LOG_TAG).i("正在停止 SIP 事件循环...");
-
-    _is_sip_loop_running = false;
-
-    if (_sip_event_thread_ptr && _sip_event_thread_ptr->joinable()) {
-        _sip_event_thread_ptr->join();
-    }
-    _sip_event_thread_ptr.reset();
-
-    Logger::tag(LOG_TAG).i("SIP 事件循环已停止");
 }

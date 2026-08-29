@@ -5,16 +5,16 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HEARTBEAT_MANAGER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HEARTBEAT_MANAGER_HPP_
 
-#include <atomic>
 #include <functional>
 #include <mutex>
-#include <thread>
 
-class HeartbeatManager {
+#include "src/sip/worker_thread.hpp"
+
+class HeartbeatManager : public WorkerThread {
 public:
     explicit HeartbeatManager(int interval = 60);
 
-    ~HeartbeatManager();
+    ~HeartbeatManager() override = default;
 
     /**
      * 心跳发送回调函数类型
@@ -28,38 +28,18 @@ public:
      */
     void set_callback(HeartbeatSendCallback callback);
 
+protected:
     /**
-     * 启动心跳线程
-     * @return true=启动成功, false=启动失败（可能已运行）
+     * 心跳线程主循环体（由 WorkerThread 调用）
      */
-    bool start();
-
-    /**
-     * 停止心跳线程
-     * 会等待线程完全退出
-     */
-    void stop();
-
-    /**
-     * 检查心跳线程是否正在运行
-     */
-    bool is_running() const;
+    void run_loop() override;
 
 private:
     const int _interval_seconds;
 
-    // 线程控制
-    std::atomic<bool> _is_running{false};
-    std::unique_ptr<std::thread> _thread_ptr;
-    std::mutex _mutex;
-
     // 心跳发送回调
     HeartbeatSendCallback _callback;
-
-    /**
-     * 心跳线程主函数
-     */
-    void heartbeat_loop();
+    std::mutex _callback_mutex;
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HEARTBEAT_MANAGER_HPP_
