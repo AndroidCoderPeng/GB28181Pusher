@@ -86,8 +86,7 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
 
     if (strcmp(method, "MESSAGE") != 0) {
         Logger::tag(LOG_TAG).w_fmt(
-                "非 MESSAGE 请求，跳过处理 (方法: %s)，此类请求应由其他事件类型处理",
-                method);
+                "非 MESSAGE 请求，跳过处理 (方法: %s)，此类请求应由其他事件类型处理", method);
         return;
     }
 
@@ -97,17 +96,20 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
      */
     const auto content_type = osip_message_get_content_type(event->request);
     if (!content_type) {
-        Logger::tag(LOG_TAG).w("Content-Type缺失");
-        send_event_error_response(event->tid, 415, "Unsupported Media Type");
+        response_sender::send_message_error_response(_sip_context_ptr,
+                                                     event->tid,
+                                                     415,
+                                                     "Unsupported Media Type");
         return;
     }
 
-    if (osip_strcasecmp(content_type->type, "Application") != 0 ||
-            osip_strcasecmp(content_type->subtype, "MANSCDP+xml") != 0) {
-        Logger::tag(LOG_TAG).w_fmt("不支持的 Content-Type: %s/%s",
-                                   content_type->type ? content_type->type : "null",
-                                   content_type->subtype ? content_type->subtype : "null");
-        send_event_error_response(event->tid, 415, "Unsupported Media Type");
+    const auto ret = osip_strcasecmp(content_type->type, "Application");
+    const auto sub_ret = osip_strcasecmp(content_type->subtype, "MANSCDP+xml");
+    if (ret != 0 || sub_ret != 0) {
+        response_sender::send_message_error_response(_sip_context_ptr,
+                                                     event->tid,
+                                                     415,
+                                                     "Unsupported Media Type");
         return;
     }
 
@@ -118,14 +120,15 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
     }
 
     if (!body || !body->body || body->length == 0) {
-        Logger::tag(LOG_TAG).w("消息体为空");
-        send_event_error_response(event->tid, 400, "Empty Body");
+        response_sender::send_message_error_response(_sip_context_ptr,
+                                                     event->tid,
+                                                     400,
+                                                     "Empty Body");
         return;
     }
 
     const std::string body_content(body->body, body->length);
-    Logger::tag(LOG_TAG).i("MESSAGE Body");
-    Logger::tag(LOG_TAG).d_box().add_block(body_content).print();
+    Logger::tag(LOG_TAG).d_box().add("MESSAGE Body").add_block(body_content).print();
 
     // 解析XML
     pugi::xml_document xml;
@@ -134,12 +137,12 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
                                                                 pugi::parse_default,
                                                                 pugi::encoding_auto);
     if (!parse_result) {
-        Logger::tag(LOG_TAG).e_fmt("XML 解析失败: %s (offset: %td)", parse_result.description(),
-                                   parse_result.offset);
-        send_event_error_response(event->tid, 400, "Invalid XML");
+        response_sender::send_message_error_response(_sip_context_ptr,
+                                                     event->tid,
+                                                     400,
+                                                     "Invalid XML");
         return;
     }
-    Logger::tag(LOG_TAG).i("XML 解析成功");
 
     /**
      * 重要：必须先回复 200 OK，告诉平台消息已收到
@@ -165,15 +168,12 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
 
     const std::string root_name = root.name();
     if (root_name == "Query") {
-        Logger::tag(LOG_TAG).i("处理查询类消息");
         process_query_message(xml);
     } else if (root_name == "Notify") {
-        Logger::tag(LOG_TAG).i("处理通知类消息");
         process_notify_message(xml);
     } else {
         Logger::tag(LOG_TAG).w_fmt("未知的消息类型: %s", root_name.c_str());
     }
-    Logger::tag(LOG_TAG).i("平台消息处理完成");
 }
 
 void MessageHandler::process_query_message(const pugi::xml_document &xml) {
@@ -246,7 +246,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
     }
 
     if (!response_xml.empty()) {
-        if (response_sender::send_event_response(_sip_context_ptr, response_xml)) {
+        if (response_sender::send_message(_sip_context_ptr, response_xml)) {
             Logger::tag(LOG_TAG).d_box()
                     .add("查询响应已发送")
                     .add_fmt("CmdType: %s", cmd_type.c_str())
@@ -322,9 +322,4 @@ void MessageHandler::process_notify_message(const pugi::xml_document &xml) {
     } else {
         Logger::tag(LOG_TAG).w_fmt("不支持的通知类型: %s", cmd_type.c_str());
     }
-}
-
-void MessageHandler::send_event_error_response(const int tid, const int code,
-                                               const std::string &reason) const {
-    response_sender::send_event_error_response(_sip_context_ptr, tid, code, reason);
 }

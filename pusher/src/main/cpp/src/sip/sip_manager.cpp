@@ -186,7 +186,7 @@ void SipManager::on_login_success() {
         _heartbeat_manager_ptr->set_callback([this]() -> void {
             const auto rid = _register_mgr_ptr->get_register_id();
             const auto sn = _sn_counter.fetch_add(1);
-            response_sender::send_heartbeat_response(_sip_context_ptr.get(), rid, sn);
+            response_sender::send_heartbeat(_sip_context_ptr.get(), rid, sn);
         });
     }
     _heartbeat_manager_ptr->start();

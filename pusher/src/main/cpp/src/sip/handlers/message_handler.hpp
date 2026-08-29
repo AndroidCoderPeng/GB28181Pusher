@@ -36,9 +36,6 @@ private:
     void process_query_message(const pugi::xml_document &xml);
 
     void process_notify_message(const pugi::xml_document &xml);
-
-    // 发送错误响应
-    void send_event_error_response(int tid, int code, const std::string &reason) const;
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP_

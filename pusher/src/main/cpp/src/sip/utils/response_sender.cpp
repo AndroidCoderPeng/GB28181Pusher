@@ -11,8 +11,8 @@
 #define LOG_TAG "JNI-ResponseSender"
 
 namespace response_sender {
-    bool send_event_response(SipContext *context, const std::string &response) {
-        if (response.empty()) {
+    bool send_message(SipContext *context, const std::string &body) {
+        if (body.empty()) {
             Logger::tag(LOG_TAG).e("消息体为空");
             return false;
         }
@@ -37,15 +37,17 @@ namespace response_sender {
          * 注意大小写：Application (首字母大写)
          */
         osip_message_set_content_type(msg, "Application/MANSCDP+xml");
-        osip_message_set_body(msg, response.c_str(), response.length());
+        osip_message_set_body(msg, body.c_str(), body.length());
         eXosip_message_send_request(context->get_context_ptr(), msg);
         context->unlock();
         Logger::tag(LOG_TAG).i("MESSAGE 已发送");
         return true;
     }
 
-    void send_event_error_response(SipContext *context, const int tid, const int code,
-                                   const std::string &reason) {
+    void send_message_error_response(SipContext *context,
+                                     const int tid,
+                                     const int code,
+                                     const std::string &reason) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空");
             return;
@@ -79,7 +81,7 @@ namespace response_sender {
         Logger::tag(LOG_TAG).d_fmt("事件错误响应已发送: %d %s", code, reason.c_str());
     }
 
-    bool send_heartbeat_response(SipContext *context, const int rid, const int sn) {
+    bool send_heartbeat(SipContext *context, const int rid, const int sn) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空，无法发送心跳");
             return false;
@@ -117,8 +119,10 @@ namespace response_sender {
         return true;
     }
 
-    int send_audio_invite(SipContext *context, const std::string &sid,
-                          const std::string &tid, const uint16_t port,
+    int send_audio_invite(SipContext *context,
+                          const std::string &sid,
+                          const std::string &tid,
+                          const uint16_t port,
                           const AudioInviteCallback &callback) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空");
@@ -131,7 +135,6 @@ namespace response_sender {
                 .add_fmt("To (平台):   %s", sid.c_str())
                 .print();
 
-        Logger::tag(LOG_TAG).i("构建音频 SDP...");
         if (sid.empty() || tid.empty()) {
             Logger::tag(LOG_TAG).e("SourceID 或 TargetID 为空");
             return -1;
@@ -160,7 +163,6 @@ namespace response_sender {
             context->unlock();
             return -1;
         }
-        Logger::tag(LOG_TAG).i("INVITE 请求已构建");
 
         /**
          * Subject 格式：SourceID:发送方序列号,TargetID:接收方序列号
@@ -195,7 +197,9 @@ namespace response_sender {
         return call_id;
     }
 
-    bool send_call_error_response(SipContext *context, const int tid, const int code,
+    bool send_call_error_response(SipContext *context,
+                                  const int tid,
+                                  const int code,
                                   const std::string &reason) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空");
@@ -239,8 +243,7 @@ namespace response_sender {
         return true;
     }
 
-    bool send_call_ok_with_sdp(SipContext *context, const int tid,
-                               const std::string &sdp_answer) {
+    bool send_call_ok_with_sdp(SipContext *context, const int tid, const std::string &sdp_answer) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空");
             return false;
@@ -297,7 +300,6 @@ namespace response_sender {
         osip_message_t *bye = nullptr;
         eXosip_call_build_request(context->get_context_ptr(), dialog_id, "BYE", &bye);
         if (!bye) {
-            Logger::tag(LOG_TAG).e("构建 BYE 请求失败");
             context->unlock();
             return false;
         }
