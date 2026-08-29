@@ -68,7 +68,8 @@ namespace {
         if (callback) {
             callback(ps_pkt.data(), ps_pkt.size(), is_key_frame, pts_90k, is_last);
         } else {
-            Logger::tag(LOG_TAG).e("callback is null");
+            // 未设置输出回调时包被丢弃，通常是还没建立会话就推流
+            Logger::tag(LOG_TAG).w("callback is null, ps packet dropped");
         }
     }
 
@@ -156,7 +157,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
     std::vector<NALU> nalu_vector{ };
     const size_t nalu_count = h264_splitter::split_frame(h264, len, nalu_vector);
     if (nalu_count == 0) {
-        Logger::tag(LOG_TAG).e("H.264 frame is empty");
+        Logger::tag(LOG_TAG).w("H.264 frame is empty, frame dropped");
         return;
     }
 
@@ -238,7 +239,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
         }
 
         if (!sps_data || !pps_data) {
-            Logger::tag(LOG_TAG).e("No SPS/PPS available, dropping IDR frame");
+            Logger::tag(LOG_TAG).w("No SPS/PPS available, dropping IDR frame");
             return;
         }
 

@@ -15,7 +15,7 @@
 #include "src/video/h264_splitter.hpp"
 #include "src/logger.hpp"
 
-#define TAG "JNI-GB28181Pusher"
+#define LOG_TAG "JNI-GB28181Pusher"
 
 static std::unique_ptr<SipManager> sip_manager_ptr;
 static std::mutex sip_manager_mutex;
@@ -47,13 +47,13 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thiz, jbyteArray bytes,
                                                         jlong pts_us) {
     if (!bytes) {
-        Logger::tag(TAG).e("H.264 data is null");
+        Logger::tag(LOG_TAG).w("H.264 data is null, frame dropped");
         return;
     }
 
     auto len = static_cast<jsize>(env->GetArrayLength(bytes));
     if (len <= 0) {
-        Logger::tag(TAG).e("H.264 data is empty");
+        Logger::tag(LOG_TAG).w("H.264 data is empty, frame dropped");
         return;
     }
 
@@ -63,7 +63,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        Logger::tag(TAG).e("Failed to copy H264 data from Java array");
+        Logger::tag(LOG_TAG).e("Failed to copy H264 data from Java array");
         return;
     }
 
@@ -79,14 +79,14 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
     if (format == h264_splitter::H264Format::Avcc) {
         std::vector<uint8_t> annex_b;
         if (!h264_splitter::avcc_to_annex_b(h264_buffer.data(), len, annex_b)) {
-            Logger::tag(TAG).e("Failed to convert AVCC to Annex B");
+            Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }
         PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
         return;
     }
 
-    Logger::tag(TAG).e("Unknown H.264 format");
+    Logger::tag(LOG_TAG).w("Unknown H.264 format, frame dropped");
 }
 
 extern "C"
@@ -94,7 +94,7 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject thiz, jobject buffer,
                                                          jint size, jlong pts_us) {
     if (!buffer) {
-        Logger::tag(TAG).e("H.264 data is null");
+        Logger::tag(LOG_TAG).w("H.264 direct buffer is null, frame dropped");
         return;
     }
 
@@ -105,7 +105,8 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
     auto *src = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
     const auto data_size = static_cast<size_t>(size);
     if (src == nullptr || data_size <= 4) {
-        Logger::tag(TAG).e_fmt("Invalid direct buffer (addr=%p, size=%zu)", src, data_size);
+        Logger::tag(LOG_TAG).w_fmt("Invalid direct buffer (addr=%p, size=%zu), frame dropped",
+                                   src, data_size);
         return;
     }
 
@@ -121,14 +122,14 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
     if (format == h264_splitter::H264Format::Avcc) {
         std::vector<uint8_t> annex_b;
         if (!h264_splitter::avcc_to_annex_b(h264_buffer.data(), length, annex_b)) {
-            Logger::tag(TAG).e("Failed to convert AVCC to Annex B");
+            Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }
         PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
         return;
     }
 
-    Logger::tag(TAG).e("Unknown H.264 format");
+    Logger::tag(LOG_TAG).w("Unknown H.264 format, frame dropped");
 }
 
 extern "C"
@@ -138,12 +139,12 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioOriginalFrame(JNIEnv *env,
                                                            jshortArray pcm,
                                                            jlong pts_us) {
     if (!pcm) {
-        Logger::tag(TAG).e("pcm buffer is null");
+        Logger::tag(LOG_TAG).w("pcm buffer is null, frame dropped");
         return;
     }
     auto samples = static_cast<jsize>(env->GetArrayLength(pcm));
     if (samples <= 0) {
-        Logger::tag(TAG).e("pcm buffer is empty");
+        Logger::tag(LOG_TAG).w("pcm buffer is empty, frame dropped");
         return;
     }
 
@@ -152,7 +153,7 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioOriginalFrame(JNIEnv *env,
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        Logger::tag(TAG).e("Failed to copy H264 data from Java array");
+        Logger::tag(LOG_TAG).e("Failed to copy PCM data from Java array");
         return;
     }
 
@@ -174,13 +175,13 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioEncodedFrame(JNIEnv *env,
                                                           jbyteArray audio_data,
                                                           jlong pts_us) {
     if (!audio_data) {
-        Logger::tag(TAG).e("audio data is null");
+        Logger::tag(LOG_TAG).w("audio data is null, frame dropped");
         return;
     }
 
     auto length = static_cast<jsize>(env->GetArrayLength(audio_data));
     if (length <= 0) {
-        Logger::tag(TAG).e("audio data is empty");
+        Logger::tag(LOG_TAG).w("audio data is empty, frame dropped");
         return;
     }
 
@@ -189,7 +190,7 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioEncodedFrame(JNIEnv *env,
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
-        Logger::tag(TAG).e("Failed to copy audio data from Java array");
+        Logger::tag(LOG_TAG).e("Failed to copy audio data from Java array");
         return;
     }
 

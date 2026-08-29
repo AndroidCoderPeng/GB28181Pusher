@@ -11,7 +11,7 @@
 namespace parameter_parser {
     bool parse(JNIEnv *env, jobject obj, SipParameter &out) {
         if (!obj) {
-            Logger::tag(LOG_TAG).e("SipParameter is null");
+            Logger::tag(LOG_TAG).w("SipParameter is null");
             return false;
         }
 
@@ -57,12 +57,12 @@ namespace parameter_parser {
         }
 
         Logger::tag(LOG_TAG).i("开始解析 SipParameter 参数");
-        auto box = Logger::tag(LOG_TAG).d_box();
+        auto box = Logger::tag(LOG_TAG).d_box().add("SipParameter 解析结果");
 
         auto read_string = [&](int index, std::string &dest) -> bool {
             auto jstr = (jstring) env->GetObjectField(obj, fieldIds[index]);
             if (!jstr) {
-                Logger::tag(LOG_TAG).e_fmt("String field is null: %s", fieldInfos[index].name);
+                Logger::tag(LOG_TAG).w_fmt("String field is null: %s", fieldInfos[index].name);
                 return false;
             }
             const char *cstr = env->GetStringUTFChars(jstr, nullptr);
@@ -114,52 +114,53 @@ namespace parameter_parser {
         box.print();
 
         // 验证数值字段范围
+        // 以下均为调用方传入的参数不合法，直接拒绝注册，不需要上报为模块错误
         if (out.serverPort <= 0 || out.serverPort > 65535) {
-            Logger::tag(LOG_TAG).e_fmt("Invalid serverPort: %d (must be 1-65535)", out.serverPort);
+            Logger::tag(LOG_TAG).w_fmt("Invalid serverPort: %d (must be 1-65535)", out.serverPort);
             return false;
         }
 
         if (out.longitude < -180.0 || out.longitude > 180.0) {
-            Logger::tag(LOG_TAG).e_fmt("Invalid longitude: %f (must be -180~180)", out.longitude);
+            Logger::tag(LOG_TAG).w_fmt("Invalid longitude: %f (must be -180~180)", out.longitude);
             return false;
         }
 
         if (out.latitude < -90.0 || out.latitude > 90.0) {
-            Logger::tag(LOG_TAG).e_fmt("Invalid latitude: %f (must be -90~90)", out.latitude);
+            Logger::tag(LOG_TAG).w_fmt("Invalid latitude: %f (must be -90~90)", out.latitude);
             return false;
         }
 
         // 验证字符串非空
         if (out.localHost.empty()) {
-            Logger::tag(LOG_TAG).e("localHost is empty string");
+            Logger::tag(LOG_TAG).w("localHost is empty string");
             return false;
         }
         if (out.serverHost.empty()) {
-            Logger::tag(LOG_TAG).e("serverHost is empty string");
+            Logger::tag(LOG_TAG).w("serverHost is empty string");
             return false;
         }
         if (out.serverCode.empty()) {
-            Logger::tag(LOG_TAG).e("serverCode is empty string");
+            Logger::tag(LOG_TAG).w("serverCode is empty string");
             return false;
         }
         if (out.serverDomain.empty()) {
-            Logger::tag(LOG_TAG).e("serverDomain is empty string");
+            Logger::tag(LOG_TAG).w("serverDomain is empty string");
             return false;
         }
         if (out.deviceCode.empty()) {
-            Logger::tag(LOG_TAG).e("deviceCode is empty string");
+            Logger::tag(LOG_TAG).w("deviceCode is empty string");
             return false;
         }
         if (out.serialNumber.empty()) {
-            Logger::tag(LOG_TAG).e("serialNumber is empty string");
+            Logger::tag(LOG_TAG).w("serialNumber is empty string");
             return false;
         }
         if (out.deviceName.empty()) {
-            Logger::tag(LOG_TAG).e("deviceName is empty string");
+            Logger::tag(LOG_TAG).w("deviceName is empty string");
             return false;
         }
         if (out.password.empty()) {
-            Logger::tag(LOG_TAG).e("password is empty string");
+            Logger::tag(LOG_TAG).w("password is empty string");
             return false;
         }
 

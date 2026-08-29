@@ -12,7 +12,7 @@
 
 CallHandler::CallHandler(StreamManager *stream_manager, SipEventCallback callback)
         : _stream_manager_ptr(stream_manager), _callback(std::move(callback)) {
-    Logger::tag(LOG_TAG).d("CallHandler created");
+    Logger::tag(LOG_TAG).i("CallHandler created");
 }
 
 std::vector<int> CallHandler::handled_event_types() const {
@@ -122,7 +122,7 @@ void CallHandler::handle_call_released(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_no_answer(const eXosip_event_t *event) {
-    Logger::tag(LOG_TAG).d_box()
+    Logger::tag(LOG_TAG).w_box()
             .add("呼叫超时无应答")
             .add_fmt("Call ID: %d", event->cid)
             .print();
@@ -132,7 +132,7 @@ void CallHandler::handle_call_no_answer(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_cancelled(const eXosip_event_t *event) {
-    Logger::tag(LOG_TAG).d_box()
+    Logger::tag(LOG_TAG).w_box()
             .add("呼叫被取消")
             .add_fmt("Call ID: %d", event->cid)
             .print();
@@ -150,7 +150,7 @@ void CallHandler::handle_call_request_failure(const eXosip_event_t *event) {
     if (_callback) {
         _callback(status_code, state_code::to_string(status_code));
     }
-    Logger::tag(LOG_TAG).d_box()
+    Logger::tag(LOG_TAG).w_box()
             .add_fmt("呼叫请求失败，响应码: %d", status_code)
             .add_fmt("Call ID: %d", event->cid)
             .print();
@@ -161,7 +161,10 @@ void CallHandler::handle_call_server_failure(const eXosip_event_t *event) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
         return;
     }
-    Logger::tag(LOG_TAG).e_fmt("服务器错误，响应码: %d", event->response->status_code);
+    Logger::tag(LOG_TAG).e_box()
+            .add_fmt("服务器错误，响应码: %d", event->response->status_code)
+            .add_fmt("Call ID: %d", event->cid)
+            .print();
 }
 
 void CallHandler::handle_call_global_failure(const eXosip_event_t *event) {
@@ -169,5 +172,8 @@ void CallHandler::handle_call_global_failure(const eXosip_event_t *event) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
         return;
     }
-    Logger::tag(LOG_TAG).e_fmt("全局失败，响应码: %d", event->response->status_code);
+    Logger::tag(LOG_TAG).e_box()
+            .add_fmt("全局失败，响应码: %d", event->response->status_code)
+            .add_fmt("Call ID: %d", event->cid)
+            .print();
 }

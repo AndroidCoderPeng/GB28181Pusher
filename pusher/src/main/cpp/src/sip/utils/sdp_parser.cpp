@@ -98,8 +98,10 @@ namespace sdp_parser {
             << "y=" << ssrc << "\r\n";
 
         std::string result = oss.str();
-        Logger::tag(LOG_TAG).i("Upstream SDP");
-        Logger::tag(LOG_TAG).d_box().add_block(result).print();
+        Logger::tag(LOG_TAG).d_box()
+                .add("上行 SDP（设备 -> 平台）")
+                .add_block(result)
+                .print();
         return result;
     }
 
@@ -129,8 +131,10 @@ namespace sdp_parser {
             << "y=" << ssrc << "\r\n";
 
         std::string result = oss.str();
-        Logger::tag(LOG_TAG).i("Downstream SDP");
-        Logger::tag(LOG_TAG).d_box().add_block(result).print();
+        Logger::tag(LOG_TAG).d_box()
+                .add("下行 SDP（平台 -> 设备）")
+                .add_block(result)
+                .print();
         return result;
     }
 } // namespace sdp_parser

@@ -65,7 +65,7 @@ void RegisterManager::send_register_request(uint16_t expires) {
     std::lock_guard<std::mutex> lock(_mutex);
 
     const bool is_register = (expires != 0);
-    Logger::tag(LOG_TAG).i_fmt("%s中...", is_register ? "注册" : "注销");
+    Logger::tag(LOG_TAG).d_fmt("%s中...", is_register ? "注册" : "注销");
 
     _sip_context_ptr->lock();
 
@@ -112,7 +112,7 @@ void RegisterManager::send_register_request(uint16_t expires) {
         // 初始注册请求发送成功，设置状态为 SENT_INITIAL
         exchange_state(RegisterState::SENT_INITIAL);
     }
-    Logger::tag(LOG_TAG).i_fmt("%s请求已发送，等待服务器响应...", is_register ? "注册" : "注销");
+    Logger::tag(LOG_TAG).d_fmt("%s请求已发送，等待服务器响应...", is_register ? "注册" : "注销");
 }
 
 void RegisterManager::handle_authentication() {
@@ -159,7 +159,7 @@ void RegisterManager::handle_authentication() {
     Logger::tag(LOG_TAG).i("注册认证请求已发送");
 }
 
-std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
+std::string RegisterManager::to_state_string(RegisterState state) {
     switch (state) {
         case RegisterState::IDLE:
             return "idle";
@@ -189,10 +189,13 @@ void RegisterManager::clear_registration() {
 }
 
 void RegisterManager::exchange_state(RegisterState new_state) {
-    RegisterState old_state = _state.exchange(new_state);
-    Logger::tag(LOG_TAG).d_fmt("状态变更: %d -> %d",
-                               static_cast<int>(old_state),
-                               static_cast<int>(new_state));
+    const RegisterState old_state = _state.exchange(new_state);
+    if (old_state == new_state) {
+        return;
+    }
+    Logger::tag(LOG_TAG).d_fmt("注册状态变更: %s -> %s",
+                               to_state_string(old_state).c_str(),
+                               to_state_string(new_state).c_str());
 }
 
 void RegisterManager::report_error(const int error_code) {
@@ -225,12 +228,12 @@ void RegisterManager::on_registration_response(const eXosip_event_t *event) {
         return;
     }
 
-    // 失败
-    Logger::tag(LOG_TAG).w_fmt("注册失败，响应码: %d", status);
     if ((status == 401 || status == 407) && state == RegisterState::SENT_INITIAL) {
-        // 添加授权再次注册
+        // 401/407 属于注册流程中的正常鉴权请求，不是失败
+        Logger::tag(LOG_TAG).d_fmt("收到鉴权请求，响应码: %d", status);
         handle_authentication();
     } else {
+        Logger::tag(LOG_TAG).w_fmt("注册失败，响应码: %d", status);
         // 认证失败 / 超时 / 服务器拒绝，统一复位注册状态，否则下次无法再次注册
         reset_registering();
         exchange_state(RegisterState::FAILED);

@@ -28,7 +28,7 @@ bool SipContext::initialize() {
 
     int ret = eXosip_init(_ex_context_ptr);
     if (ret != OSIP_SUCCESS) {
-        Logger::tag(LOG_TAG).e("eXosip_init 失败");
+        Logger::tag(LOG_TAG).e_fmt("eXosip_init 失败: %d", ret);
         osip_free(_ex_context_ptr)
         _ex_context_ptr = nullptr;
         return false;
@@ -44,6 +44,7 @@ bool SipContext::initialize() {
                              AF_INET,
                              0);
     if (ret != OSIP_SUCCESS) {
+        Logger::tag(LOG_TAG).e_fmt("eXosip_listen_addr 失败: %d (端口 5060 可能被占用)", ret);
         eXosip_quit(_ex_context_ptr);
         osip_free(_ex_context_ptr)
         _ex_context_ptr = nullptr;

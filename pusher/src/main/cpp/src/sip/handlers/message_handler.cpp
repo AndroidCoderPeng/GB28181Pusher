@@ -58,7 +58,7 @@ void MessageHandler::handle(eXosip_event_t *event) {
 
 void MessageHandler::process_message_event(const eXosip_event_t *event) {
     if (!event->request) {
-        Logger::tag(LOG_TAG).e("请求消息为空");
+        Logger::tag(LOG_TAG).w("请求消息为空，事件已忽略");
         return;
     }
 
@@ -80,7 +80,7 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
 
     const char *method = event->request->sip_method;
     if (!method) {
-        Logger::tag(LOG_TAG).e("请求方法为空");
+        Logger::tag(LOG_TAG).w("请求方法为空，事件已忽略");
         return;
     }
 
@@ -162,7 +162,7 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
     // 处理消息内容
     const pugi::xml_node root = xml.first_child();
     if (!root) {
-        Logger::tag(LOG_TAG).e("XML 根节点不存在");
+        Logger::tag(LOG_TAG).w("XML 根节点不存在，消息已忽略");
         return;
     }
 
@@ -179,7 +179,7 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
 void MessageHandler::process_query_message(const pugi::xml_document &xml) {
     pugi::xml_node query_node = xml.child("Query");
     if (!query_node) {
-        Logger::tag(LOG_TAG).e("XML 中未找到 Query 节点");
+        Logger::tag(LOG_TAG).w("XML 中未找到 Query 节点");
         return;
     }
 
@@ -187,7 +187,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
     pugi::xml_node sn_node = query_node.child("SN");
     pugi::xml_node device_id_node = query_node.child("DeviceID");
     if (!cmd_type_node || !sn_node) {
-        Logger::tag(LOG_TAG).e("缺少必要字段 (CmdType 或 SN)");
+        Logger::tag(LOG_TAG).w("缺少必要字段 (CmdType 或 SN)");
         return;
     }
 
@@ -195,7 +195,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
     std::string sn = sn_node.text().as_string();
     std::string device_id = device_id_node ? device_id_node.text().as_string() : "";
     if (cmd_type.empty() || sn.empty()) {
-        Logger::tag(LOG_TAG).e("CmdType 或 SN 为空");
+        Logger::tag(LOG_TAG).w("CmdType 或 SN 为空");
         return;
     }
 
@@ -231,17 +231,9 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
             Logger::tag(LOG_TAG).e("构建 DeviceInfo 响应失败");
             return;
         }
-    } else if (cmd_type == "ConfigDownload") {
-        Logger::tag(LOG_TAG).i("ConfigDownload");
-        return;
-    } else if (cmd_type == "DeviceStatus") {
-        Logger::tag(LOG_TAG).i("DeviceStatus");
-        return;
-    } else if (cmd_type == "DeviceControl") {
-        Logger::tag(LOG_TAG).i("DeviceControl");
-        return;
     } else {
-        Logger::tag(LOG_TAG).w_fmt("不支持的查询类型: %s", cmd_type.c_str());
+        // ConfigDownload / DeviceStatus / DeviceControl 等暂未实现的查询，统一走不支持分支
+        Logger::tag(LOG_TAG).w_fmt("暂不支持的查询类型: %s (SN=%s)", cmd_type.c_str(), sn.c_str());
         return;
     }
 
@@ -264,21 +256,21 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
 void MessageHandler::process_notify_message(const pugi::xml_document &xml) {
     const pugi::xml_node notify_node = xml.child("Notify");
     if (!notify_node) {
-        Logger::tag(LOG_TAG).e("XML 中未找到 Notify 节点");
+        Logger::tag(LOG_TAG).w("XML 中未找到 Notify 节点");
         return;
     }
 
     const pugi::xml_node cmd_type_node = notify_node.child("CmdType");
     const pugi::xml_node sn_node = notify_node.child("SN");
     if (!cmd_type_node || !sn_node) {
-        Logger::tag(LOG_TAG).e("缺少必要字段 (CmdType 或 SN)");
+        Logger::tag(LOG_TAG).w("缺少必要字段 (CmdType 或 SN)");
         return;
     }
 
     const std::string cmd_type = cmd_type_node.text().as_string();
     const std::string sn = sn_node.text().as_string();
     if (cmd_type.empty() || sn.empty()) {
-        Logger::tag(LOG_TAG).e("CmdType 或 SN 为空");
+        Logger::tag(LOG_TAG).w("CmdType 或 SN 为空");
         return;
     }
 
@@ -304,14 +296,14 @@ void MessageHandler::process_notify_message(const pugi::xml_document &xml) {
         const pugi::xml_node source_id_node = notify_node.child("SourceID");
         const pugi::xml_node target_id_node = notify_node.child("TargetID");
         if (!source_id_node || !target_id_node) {
-            Logger::tag(LOG_TAG).e("缺少 SourceID 或 TargetID");
+            Logger::tag(LOG_TAG).w("缺少 SourceID 或 TargetID");
             return;
         }
 
         const std::string source_id = source_id_node.text().as_string();
         const std::string target_id = target_id_node.text().as_string();
         if (source_id.empty() || target_id.empty()) {
-            Logger::tag(LOG_TAG).e("SourceID 或 TargetID 为空");
+            Logger::tag(LOG_TAG).w("SourceID 或 TargetID 为空");
             return;
         }
 

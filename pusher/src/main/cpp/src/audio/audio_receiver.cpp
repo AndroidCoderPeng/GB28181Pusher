@@ -68,7 +68,8 @@ int AudioReceiver::initialize() {
     int rcv_buf_size = 256 * 1024;  // 256KB
     if (setsockopt(_receive_socket_fd, SOL_SOCKET, SO_RCVBUF, &rcv_buf_size,
                    sizeof(rcv_buf_size)) < 0) {
-        Logger::tag(LOG_TAG).e_fmt("设置接收缓冲区失败: %s", strerror(errno));
+        // 缓冲区大小仅影响性能，设置失败可以继续
+        Logger::tag(LOG_TAG).w_fmt("设置接收缓冲区失败: %s", strerror(errno));
     }
 
     Logger::tag(LOG_TAG).d_box()
@@ -81,7 +82,7 @@ int AudioReceiver::initialize() {
 
 bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) const {
     if (_receive_socket_fd <= 0) {
-        Logger::tag(LOG_TAG).e("socket 未初始化");
+        Logger::tag(LOG_TAG).w("socket 未初始化，请先调用 initialize()");
         return false;
     }
 
@@ -89,7 +90,7 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
     server_addr.sin_family = AF_INET;
     server_addr.sin_port = htons(server_port);
     if (inet_pton(AF_INET, server_ip.c_str(), &server_addr.sin_addr) != 1) {
-        Logger::tag(LOG_TAG).e_fmt("无效的服务器地址: %s", server_ip.c_str());
+        Logger::tag(LOG_TAG).w_fmt("无效的服务器地址: %s", server_ip.c_str());
         return false;
     }
 
@@ -134,7 +135,7 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
 
 void AudioReceiver::start(AudioDataCallback callback) {
     if (_receive_socket_fd <= 0) {
-        Logger::tag(LOG_TAG).e("socket 未初始化");
+        Logger::tag(LOG_TAG).w("socket 未初始化，请先调用 initialize()");
         return;
     }
 
@@ -158,14 +159,15 @@ void AudioReceiver::data_receive_loop() {
 
     while (_is_thread_running.load()) {
         if (_receive_socket_fd <= 0) {
-            Logger::tag(LOG_TAG).e("socket已关闭，退出接收循环");
+            // stop() 会主动关闭 socket 触发此处退出，属于正常停止路径
+            Logger::tag(LOG_TAG).i("socket 已关闭，退出接收循环");
             break;
         }
 
         // 直接读取到环形缓冲区
         size_t writable = _ring_buffer.writable_size();
         if (writable < 2048) {
-            Logger::tag(LOG_TAG).w_fmt("环形缓冲区使用率过高(%d%%)，丢弃旧数据",
+            Logger::tag(LOG_TAG).w_fmt("环形缓冲区使用率过高(%zu%%)，丢弃旧数据",
                                        100 - (writable * 100 / RING_BUFFER_SIZE));
             _ring_buffer.discard(RING_BUFFER_SIZE / 4);  // 丢弃25%
             writable = _ring_buffer.writable_size();
@@ -178,14 +180,14 @@ void AudioReceiver::data_receive_loop() {
 
         if (received > 0) {
             // 写入环形缓冲区
-            size_t written = _ring_buffer.write(temp_buffer.data(), received);
-            if (written != received) {
-                Logger::tag(LOG_TAG).e_fmt("环形缓冲区写入不完整: %d/%d", written, received);
+            const auto written = _ring_buffer.write(temp_buffer.data(), received);
+            if (written != static_cast<size_t>(received)) {
+                Logger::tag(LOG_TAG).w_fmt("环形缓冲区写入不完整: %zu/%zd", written, received);
             }
             // 处理积累的音频帧
             handle_audio_frames();
         } else if (received == 0) {
-            Logger::tag(LOG_TAG).i("连接被平台关闭，退出接收循环");
+            Logger::tag(LOG_TAG).w("连接被平台关闭，退出接收循环");
             break;
         } else {
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
@@ -195,20 +197,19 @@ void AudioReceiver::data_receive_loop() {
             }
 
             if (_is_thread_running.load()) {
-                Logger::tag(LOG_TAG).e_fmt("接收错误: %s (fd=%d)",
-                                           strerror(errno),
-                                           _receive_socket_fd);
+                Logger::tag(LOG_TAG).w_fmt("接收错误: %s (fd=%d)",
+                                           strerror(errno), _receive_socket_fd);
             }
 
             // 如果是致命错误，退出循环
             if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK) {
-                Logger::tag(LOG_TAG).e("socket 已关闭或无效，退出接收循环");
+                Logger::tag(LOG_TAG).w("socket 已关闭或无效，退出接收循环");
                 break;
             }
 
             // 连接相关错误：立即退出
             if (errno == ECONNRESET || errno == ENOTCONN || errno == EPIPE) {
-                Logger::tag(LOG_TAG).e("连接已断开，退出接收循环");
+                Logger::tag(LOG_TAG).w("连接已断开，退出接收循环");
                 break;
             }
 
@@ -248,7 +249,8 @@ void AudioReceiver::handle_audio_frames() {
         if (!found) {
             size_t readable = _ring_buffer.readable_size();
             if (readable > 2048) {
-                Logger::tag(LOG_TAG).w_fmt("未找到RTP头，缓冲区堆积%d字节，丢弃前1024字节", readable);
+                Logger::tag(LOG_TAG).w_fmt("未找到RTP头，缓冲区堆积%zu字节，丢弃前1024字节",
+                                           readable);
                 _ring_buffer.discard(1024);
             }
             break;

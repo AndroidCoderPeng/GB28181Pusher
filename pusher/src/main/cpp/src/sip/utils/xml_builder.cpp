@@ -50,7 +50,10 @@ namespace xml_builder {
         root.append_child("Status").text() = "ON";
 
         std::string result = serialize(xml);
-        Logger::tag(LOG_TAG).d_box().add_block(result).print();
+        Logger::tag(LOG_TAG).d_box()
+                .add("构建 DeviceInfo 响应 XML")
+                .add_block(result)
+                .print();
         return result;
     }
 
@@ -94,7 +97,10 @@ namespace xml_builder {
         item.append_child("Altitude").text() = "0";
 
         std::string result = serialize(xml);
-        Logger::tag(LOG_TAG).d_box().add_block(result).print();
+        Logger::tag(LOG_TAG).d_box()
+                .add("构建 Catalog 响应 XML")
+                .add_block(result)
+                .print();
         return result;
     }
 
@@ -109,7 +115,10 @@ namespace xml_builder {
         root.append_child("Status").text() = "OK";
 
         std::string result = serialize(xml);
-        Logger::tag(LOG_TAG).d_box().add_block(result).print();
+        Logger::tag(LOG_TAG).d_box()
+                .add("构建心跳 XML")
+                .add_block(result)
+                .print();
         return result;
     }
 } // namespace xml_builder

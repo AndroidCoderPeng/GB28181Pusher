@@ -19,12 +19,12 @@ StreamManager::StreamManager(SipContext *context, JavaCallback *callback)
 
 void StreamManager::handle_video_invite(eXosip_event_t *event) {
     if (!event) {
-        Logger::tag(LOG_TAG).e("事件对象为空");
+        Logger::tag(LOG_TAG).w("事件对象为空");
         return;
     }
 
     if (!event->request) {
-        Logger::tag(LOG_TAG).e("INVITE 请求为空");
+        Logger::tag(LOG_TAG).w("INVITE 请求为空");
         return;
     }
 
@@ -44,19 +44,21 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
         body = static_cast<osip_body_t *>(osip_list_get(&event->request->bodies, 0));
     }
     if (!body || !body->body || body->length == 0) {
-        Logger::tag(LOG_TAG).e("INVITE 消息体为空");
+        Logger::tag(LOG_TAG).w("INVITE 消息体为空，已回复 488");
         response_sender::send_call_error_response(_sip_context_ptr, event->tid, 488,
                                                   "INVITE 消息体为空");
         return;
     }
-    std::string sdp_offer(body->body, body->length);
-    Logger::tag(LOG_TAG).i("平台 SDP Offer");
-    Logger::tag(LOG_TAG).d_box().add_block(sdp_offer).print();
+    const std::string sdp_offer(body->body, body->length);
+    Logger::tag(LOG_TAG).d_box()
+            .add("平台 SDP Offer")
+            .add_block(sdp_offer)
+            .print();
 
     auto sdp_struct = sdp_parser::parse(sdp_offer);
     if (sdp_struct.remote_host.empty() || sdp_struct.remote_port == 0) {
-        Logger::tag(LOG_TAG).e_box()
-                .add("SDP 解析失败：IP 或端口无效")
+        Logger::tag(LOG_TAG).w_box()
+                .add("SDP 解析失败：IP 或端口无效，已回复 488")
                 .add_fmt("Remote Host: %s", sdp_struct.remote_host.c_str())
                 .add_fmt("Remote Port: %d", sdp_struct.remote_port)
                 .print();
@@ -172,12 +174,12 @@ void StreamManager::init_audio_receiver(const std::string &source_id,
 
 void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     if (!event) {
-        Logger::tag(LOG_TAG).e("事件对象为空");
+        Logger::tag(LOG_TAG).w("事件对象为空");
         return;
     }
 
     if (!event->response) {
-        Logger::tag(LOG_TAG).e("音频 INVITE 响应为空");
+        Logger::tag(LOG_TAG).w("音频 INVITE 响应为空");
         return;
     }
 
@@ -192,8 +194,9 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
      * 检查响应是否对应我们发送的音频 INVITE
      */
     if (event->cid != _audio_call_id.load()) {
-        Logger::tag(LOG_TAG).e_box()
-                .add("Call ID 不匹配:")
+        // 可能是上一条已结束会话的迟到响应，忽略即可
+        Logger::tag(LOG_TAG).w_box()
+                .add("Call ID 不匹配，音频响应已忽略:")
                 .add_fmt("期望: %d", _audio_call_id.load())
                 .add_fmt("实际: %d", event->cid)
                 .print();
@@ -207,14 +210,16 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
         body = static_cast<osip_body_t *>(osip_list_get(&event->response->bodies, 0));
     }
     if (!body || !body->body || body->length == 0) {
-        Logger::tag(LOG_TAG).e("音频响应消息体为空");
+        Logger::tag(LOG_TAG).w("音频响应消息体为空");
         return;
     }
 
     // 转换为字符串
     const std::string sdp_answer(body->body, body->length);
-    Logger::tag(LOG_TAG).i("平台 SDP Answer");
-    Logger::tag(LOG_TAG).d_box().add_block(sdp_answer).print();
+    Logger::tag(LOG_TAG).d_box()
+            .add("平台 SDP Answer")
+            .add_block(sdp_answer)
+            .print();
 
     const auto audio_sdp_struct = sdp_parser::parse(sdp_answer);
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,

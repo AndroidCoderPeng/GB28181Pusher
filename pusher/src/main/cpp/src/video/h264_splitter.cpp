@@ -50,7 +50,7 @@ namespace h264_splitter {
 
         // 如果没找到起始码
         if (start_positions.empty()) {
-            Logger::tag(LOG_TAG).e("未找到任何起始码");
+            Logger::tag(LOG_TAG).w("未找到任何起始码");
             return 0;
         }
 
@@ -135,7 +135,7 @@ namespace h264_splitter {
 
             // 长度合理性校验：避免解析错误导致后续帧全部错位
             if (nalu_len == 0 || offset + nalu_len > avcc_size) {
-                Logger::tag(LOG_TAG).e_fmt(
+                Logger::tag(LOG_TAG).w_fmt(
                         "Invalid AVCC NALU length=%u at offset=%zu (remaining=%zu)",
                         nalu_len,
                         offset - 4,

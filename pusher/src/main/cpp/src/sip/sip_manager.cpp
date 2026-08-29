@@ -25,6 +25,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     // 初始化 eXosip 上下文
     _sip_context_ptr = std::make_unique<SipContext>();
     if (!_sip_context_ptr->initialize()) {
+        Logger::tag(LOG_TAG).e("eXosip 上下文初始化失败，SipManager 终止构建");
         return;
     }
 
@@ -76,6 +77,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
 
     // 初始化SIP事件循环
     if (!start()) {
+        Logger::tag(LOG_TAG).e("SIP 事件循环线程创建失败");
         _java_callback_ptr->on_sip_event_to_java(3003, state_code::to_string(3003));
         _sip_context_ptr->destroy();
         throw std::runtime_error("SIP 事件循环线程创建失败");
@@ -100,6 +102,7 @@ void SipManager::login(JNIEnv *env, jobject parameter) {
     // 解析 Java 参数（独立于 SipContext）
     SipParameter parsed;
     if (!parameter_parser::parse(env, parameter, parsed)) {
+        Logger::tag(LOG_TAG).w("SipParameter 解析失败，注册中止");
         _java_callback_ptr->on_sip_event_to_java(3005, state_code::to_string(3005));
         return;
     }

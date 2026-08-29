@@ -13,7 +13,7 @@
 namespace response_sender {
     bool send_message(SipContext *context, const std::string &body) {
         if (body.empty()) {
-            Logger::tag(LOG_TAG).e("消息体为空");
+            Logger::tag(LOG_TAG).w("消息体为空，MESSAGE 未发送");
             return false;
         }
 
@@ -31,6 +31,12 @@ namespace response_sender {
                                      context->get_to_uri().c_str(),
                                      context->get_from_uri().c_str(),
                                      context->get_proxy_uri().c_str());
+        if (!msg) {
+            context->unlock();
+            Logger::tag(LOG_TAG).e("构建 MESSAGE 请求失败");
+            return false;
+        }
+
         /**
          * GB28181 规定：
          * Content-Type 必须为 "Application/MANSCDP+xml"
@@ -54,7 +60,7 @@ namespace response_sender {
         }
 
         if (tid <= 0) {
-            Logger::tag(LOG_TAG).e_fmt("无效的事务ID: %d", tid);
+            Logger::tag(LOG_TAG).w_fmt("无效的事务ID: %d", tid);
             return;
         }
 
@@ -101,6 +107,12 @@ namespace response_sender {
                                      context->get_to_uri().c_str(),
                                      context->get_from_uri().c_str(),
                                      context->get_proxy_uri().c_str());
+        if (!msg) {
+            context->unlock();
+            Logger::tag(LOG_TAG).e("构建心跳 MESSAGE 请求失败");
+            return false;
+        }
+
         osip_message_set_content_type(msg, "Application/MANSCDP+xml");
 
         const std::string heartbeat_xml = xml_builder::build_heartbeat(std::to_string(sn),
@@ -136,7 +148,7 @@ namespace response_sender {
                 .print();
 
         if (sid.empty() || tid.empty()) {
-            Logger::tag(LOG_TAG).e("SourceID 或 TargetID 为空");
+            Logger::tag(LOG_TAG).w("SourceID 或 TargetID 为空");
             return -1;
         }
         const std::string audio_sdp = sdp_parser::build_downstream_sdp(tid,
@@ -207,7 +219,7 @@ namespace response_sender {
         }
 
         if (tid <= 0) {
-            Logger::tag(LOG_TAG).e_fmt("无效的事务ID: %d", tid);
+            Logger::tag(LOG_TAG).w_fmt("无效的事务ID: %d", tid);
             return false;
         }
 
@@ -250,12 +262,12 @@ namespace response_sender {
         }
 
         if (tid <= 0) {
-            Logger::tag(LOG_TAG).e_fmt("无效的事务ID: %d", tid);
+            Logger::tag(LOG_TAG).w_fmt("无效的事务ID: %d", tid);
             return false;
         }
 
         if (sdp_answer.empty()) {
-            Logger::tag(LOG_TAG).e("SDP 应答体为空");
+            Logger::tag(LOG_TAG).w("SDP 应答体为空");
             return false;
         }
 
@@ -291,7 +303,7 @@ namespace response_sender {
         }
 
         if (dialog_id <= 0) {
-            Logger::tag(LOG_TAG).e_fmt("无效的对话ID: %d", dialog_id);
+            Logger::tag(LOG_TAG).w_fmt("无效的对话ID: %d", dialog_id);
             return false;
         }
 
@@ -301,6 +313,7 @@ namespace response_sender {
         eXosip_call_build_request(context->get_context_ptr(), dialog_id, "BYE", &bye);
         if (!bye) {
             context->unlock();
+            Logger::tag(LOG_TAG).e("构建 BYE 请求失败");
             return false;
         }
 
@@ -323,7 +336,7 @@ namespace response_sender {
         }
 
         if (dialog_id <= 0) {
-            Logger::tag(LOG_TAG).e_fmt("无效的对话ID: %d", dialog_id);
+            Logger::tag(LOG_TAG).w_fmt("无效的对话ID: %d", dialog_id);
             return false;
         }
 

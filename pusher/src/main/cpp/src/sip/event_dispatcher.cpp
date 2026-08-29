@@ -27,7 +27,7 @@ EventDispatcher::EventDispatcher(const std::vector<std::shared_ptr<ISipEventHand
 
 void EventDispatcher::dispatch_event(eXosip_event_t *event) {
     if (!event) {
-        Logger::tag(LOG_TAG).e("event is null");
+        Logger::tag(LOG_TAG).w("event is null, dispatch skipped");
         return;
     }
 
