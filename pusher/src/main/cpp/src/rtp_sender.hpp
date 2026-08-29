@@ -5,6 +5,7 @@
 #ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_RTP_SENDER_HPP_
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_RTP_SENDER_HPP_
 
+#include <atomic>
 #include <mutex>
 #include <netinet/in.h>
 
@@ -66,6 +67,13 @@ private:
      * @param rtp_len RTP 包长度
      */
     bool send_packet(const uint8_t *rtp_packet, size_t rtp_len);
+
+    /**
+     * @brief 关闭 socket（调用方必须已持有 _buffer_mutex）。
+     *        在锁内先取出 fd 并置 -1，再 close，保证 fd 只被 close 一次，
+     *        避免 double-close / fd-reuse 竞态。
+     */
+    void close_socket_locked();
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_RTP_SENDER_HPP_

@@ -24,16 +24,10 @@
 #define LOG_TAG "JNI-RtpSender"
 
 bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
-    auto cleanup_socket = [&]() {
-        if (_rtp_socket >= 0) {
-            close(_rtp_socket);
-            _rtp_socket = -1;
-        }
-    };
-
-    // 如果已有socket，先关闭
-    if (_rtp_socket >= 0) {
-        cleanup_socket();
+    // 关闭旧 socket（加锁，避免与其他线程竞态）
+    {
+        std::lock_guard<std::mutex> lock(_buffer_mutex);
+        close_socket_locked();
     }
 
     // 创建 TCP socket
@@ -47,7 +41,10 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     int flags = fcntl(_rtp_socket, F_GETFL, 0);
     if (flags == -1 || fcntl(_rtp_socket, F_SETFL, flags | O_NONBLOCK) == -1) {
         Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
-        cleanup_socket();
+        {
+            std::lock_guard<std::mutex> lock(_buffer_mutex);
+            close_socket_locked();
+        }
         return false;
     }
 
@@ -57,7 +54,10 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     remote_addr.sin_port = htons(sdp.remote_port);
     if (inet_pton(AF_INET, sdp.remote_host.c_str(), &remote_addr.sin_addr) <= 0) {
         Logger::tag(LOG_TAG).e_fmt("无效的目标主机地址: %s", sdp.remote_host.c_str());
-        cleanup_socket();
+        {
+            std::lock_guard<std::mutex> lock(_buffer_mutex);
+            close_socket_locked();
+        }
         return false;
     }
 
@@ -69,7 +69,10 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
                     .add_fmt("连接到 %s:%d 失败", sdp.remote_host.c_str(), sdp.remote_port)
                     .add_fmt("错误代码: %d", errno)
                     .print();
-            cleanup_socket();
+            {
+                std::lock_guard<std::mutex> lock(_buffer_mutex);
+                close_socket_locked();
+            }
             return false;
         }
 
@@ -87,7 +90,10 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
             Logger::tag(LOG_TAG).e_fmt("连接到 %s:%d 超时",
                                        sdp.remote_host.c_str(),
                                        sdp.remote_port);
-            cleanup_socket();
+            {
+                std::lock_guard<std::mutex> lock(_buffer_mutex);
+                close_socket_locked();
+            }
             return false;
         }
 
@@ -96,7 +102,10 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
         socklen_t len = sizeof(error);
         if (getsockopt(_rtp_socket, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
             Logger::tag(LOG_TAG).e_fmt("连接失败: %d", error);
-            cleanup_socket();
+            {
+                std::lock_guard<std::mutex> lock(_buffer_mutex);
+                close_socket_locked();
+            }
             return false;
         }
     }
@@ -119,16 +128,10 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
 }
 
 bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
-    auto cleanup_socket = [&]() {
-        if (_rtp_socket >= 0) {
-            close(_rtp_socket);
-            _rtp_socket = -1;
-        }
-    };
-
-    // 如果已有socket，先关闭
-    if (_rtp_socket >= 0) {
-        cleanup_socket();
+    // 关闭旧 socket（加锁）
+    {
+        std::lock_guard<std::mutex> lock(_buffer_mutex);
+        close_socket_locked();
     }
 
     // 创建 UDP socket
@@ -142,7 +145,10 @@ bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     int flags = fcntl(_rtp_socket, F_GETFL, 0);
     if (flags == -1 || fcntl(_rtp_socket, F_SETFL, flags | O_NONBLOCK) == -1) {
         Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
-        cleanup_socket();
+        {
+            std::lock_guard<std::mutex> lock(_buffer_mutex);
+            close_socket_locked();
+        }
         return false;
     }
 
@@ -156,7 +162,10 @@ bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     _remote_addr.sin_port = htons(sdp.remote_port);
     if (inet_pton(AF_INET, sdp.remote_host.c_str(), &_remote_addr.sin_addr) <= 0) {
         Logger::tag(LOG_TAG).e_fmt("无效的目标地址: %s", sdp.remote_host.c_str());
-        cleanup_socket();
+        {
+            std::lock_guard<std::mutex> lock(_buffer_mutex);
+            close_socket_locked();
+        }
         return false;
     }
 
@@ -214,10 +223,8 @@ void RtpSender::init_ssrc_seq(const std::string &ssrc) {
 }
 
 RtpSender::~RtpSender() {
-    if (_rtp_socket >= 0) {
-        close(_rtp_socket);
-        _rtp_socket = -1;
-    }
+    std::lock_guard<std::mutex> lock(_buffer_mutex);
+    close_socket_locked();
 }
 
 void RtpSender::send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts) {
@@ -348,9 +355,18 @@ bool RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
     return true;
 }
 
-void RtpSender::stop() {
-    if (_rtp_socket >= 0) {
-        close(_rtp_socket);
-        _rtp_socket = -1;
+void RtpSender::close_socket_locked() {
+    // 调用方必须已持有 _buffer_mutex
+    int fd = _rtp_socket;
+    _rtp_socket = -1;
+    if (fd >= 0) {
+        // 先置 -1 再 close，保证并发调用时 fd 只被 close 一次
+        close(fd);
     }
+    _is_tcp = false;
+}
+
+void RtpSender::stop() {
+    std::lock_guard<std::mutex> lock(_buffer_mutex);
+    close_socket_locked();
 }
