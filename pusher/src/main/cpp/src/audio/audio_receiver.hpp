@@ -37,8 +37,6 @@ private:
     // 环形缓冲区（256KB，可存储约1.6秒的PCMA数据@128kbps）
     RingBuffer _ring_buffer{256 * 1024};
 
-    // G.711帧处理缓冲区（每帧160字节，20ms）
-    std::vector<uint8_t> _frame_buffer;
     std::atomic<int> _frame_count{0};
 
     void data_receive_loop();

@@ -5,6 +5,7 @@
 #include "audio_receiver.hpp"
 
 #include <arpa/inet.h>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <fcntl.h>
@@ -145,7 +146,6 @@ void AudioReceiver::start(AudioDataCallback callback) {
 
     _audio_callback = std::move(callback);
     _is_thread_running = true;
-    _frame_buffer.reserve(G711_FRAME_SIZE * 10);  // 预分配空间
 
     _receive_thread_ptr = std::make_unique<std::thread>(&AudioReceiver::data_receive_loop, this);
     Logger::tag(LOG_TAG).i("接收线程已启动");
@@ -225,8 +225,12 @@ void AudioReceiver::data_receive_loop() {
  * 平台音频结构：[03 2c][RTP头(12字节)][音频数据(多个160字节帧)]...
  * */
 void AudioReceiver::handle_audio_frames() {
-    if (!_audio_callback)
+    if (!_audio_callback) {
         return;
+    }
+
+    // 固定 160 字节栈缓冲，避免成员变量的间接寻址和 resize 开销
+    std::array<uint8_t, G711_FRAME_SIZE> frame_buffer{ };
 
     while (true) {
         // 搜索 RTP 头标记 0x80 0x88
@@ -259,9 +263,8 @@ void AudioReceiver::handle_audio_frames() {
         if (offset > 0) {
             // 先处理 offset 之前的音频数据（如果有的话）
             while (offset >= G711_FRAME_SIZE) {
-                _frame_buffer.resize(G711_FRAME_SIZE);
-                _ring_buffer.read(_frame_buffer.data(), G711_FRAME_SIZE);
-                _audio_callback(_frame_buffer.data(), G711_FRAME_SIZE);
+                _ring_buffer.read(frame_buffer.data(), G711_FRAME_SIZE);
+                _audio_callback(frame_buffer.data(), G711_FRAME_SIZE);
                 offset -= G711_FRAME_SIZE;
                 _frame_count.fetch_add(1, std::memory_order_relaxed);
             }
@@ -271,19 +274,20 @@ void AudioReceiver::handle_audio_frames() {
         }
 
         // 跳过 03 2c（2字节）+ RTP头（12字节）
-        if (_ring_buffer.readable_size() < 14)
+        if (_ring_buffer.readable_size() < 14) {
             break;
+        }
         _ring_buffer.discard(14);
 
         // 读取160字节音频
-        if (_ring_buffer.readable_size() < G711_FRAME_SIZE)
+        if (_ring_buffer.readable_size() < G711_FRAME_SIZE) {
             break;
+        }
 
-        _frame_buffer.resize(G711_FRAME_SIZE);
-        size_t read_bytes = _ring_buffer.read(_frame_buffer.data(), G711_FRAME_SIZE);
+        size_t read_bytes = _ring_buffer.read(frame_buffer.data(), G711_FRAME_SIZE);
 
         if (read_bytes == G711_FRAME_SIZE) {
-            _audio_callback(_frame_buffer.data(), G711_FRAME_SIZE);
+            _audio_callback(frame_buffer.data(), G711_FRAME_SIZE);
             _frame_count.fetch_add(1, std::memory_order_relaxed);
         }
     }
@@ -308,7 +312,6 @@ void AudioReceiver::stop() {
 
         // 清空缓冲区
         _ring_buffer.clear();
-        _frame_buffer.clear();
         _frame_count = 0;
 
         Logger::tag(LOG_TAG).i("接收线程已停止");
