@@ -36,7 +36,7 @@ void EventDispatcher::dispatch_event(eXosip_event_t *event) {
         if (it != _handlers.end()) {
             it->second->handle(event);
         } else {
-            Logger::tag(LOG_TAG).d_fmt("未处理事件类型: %d", event->type);
+            Logger::tag(LOG_TAG).w_fmt("未处理事件类型: %d", event->type);
         }
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_box()

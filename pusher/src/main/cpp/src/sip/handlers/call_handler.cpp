@@ -17,10 +17,9 @@ CallHandler::CallHandler(StreamManager *stream_manager, SipEventCallback callbac
 
 std::vector<int> CallHandler::handled_event_types() const {
     return {
-            EXOSIP_CALL_INVITE, EXOSIP_CALL_ANSWERED, EXOSIP_CALL_ACK,
-            EXOSIP_CALL_CLOSED, EXOSIP_CALL_RELEASED, EXOSIP_CALL_NOANSWER,
-            EXOSIP_CALL_CANCELLED, EXOSIP_CALL_REQUESTFAILURE,
-            EXOSIP_CALL_SERVERFAILURE, EXOSIP_CALL_GLOBALFAILURE,
+            EXOSIP_CALL_INVITE, EXOSIP_CALL_ANSWERED, EXOSIP_CALL_ACK, EXOSIP_CALL_MESSAGE_NEW,
+            EXOSIP_CALL_CLOSED, EXOSIP_CALL_RELEASED, EXOSIP_CALL_NOANSWER, EXOSIP_CALL_CANCELLED,
+            EXOSIP_CALL_REQUESTFAILURE, EXOSIP_CALL_SERVERFAILURE, EXOSIP_CALL_GLOBALFAILURE,
     };
 }
 
@@ -34,6 +33,9 @@ void CallHandler::handle(eXosip_event_t *event) {
             break;
         case EXOSIP_CALL_ACK:
             handle_call_ack(event);
+            break;
+        case EXOSIP_CALL_MESSAGE_NEW:
+            handle_call_message_new(event);
             break;
         case EXOSIP_CALL_CLOSED:
             handle_call_closed(event);
@@ -101,6 +103,23 @@ void CallHandler::handle_call_ack(const eXosip_event_t *event) {
             .add("收到ACK确认")
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .add("媒体会话已建立，可以开始传输流")
+            .print();
+}
+
+void CallHandler::handle_call_message_new(const eXosip_event_t *event) {
+    const char *method = "unknown";
+    if (event->request) {
+        // osip_message_t 的请求方法名
+        if (event->request->sip_method) {
+            method = event->request->sip_method;
+        } else if (event->request->cseq && event->request->cseq->method) {
+            method = event->request->cseq->method;
+        }
+    }
+    Logger::tag(LOG_TAG).d_box()
+            .add("收到呼叫内新请求")
+            .add_fmt("Method: %s", method)
+            .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
 }
 

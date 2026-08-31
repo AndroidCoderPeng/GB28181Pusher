@@ -29,6 +29,8 @@ private:
 
     void handle_call_ack(const eXosip_event_t *event);
 
+    void handle_call_message_new(const eXosip_event_t *event);
+
     void handle_call_closed(const eXosip_event_t *event);
 
     void handle_call_released(const eXosip_event_t *event);
