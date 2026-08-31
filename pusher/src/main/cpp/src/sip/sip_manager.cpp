@@ -92,6 +92,12 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     Logger::tag(LOG_TAG).i("SipManager initialized successfully");
 }
 
+void SipManager::set_audio_output(bool need_pcm, bool need_g711) {
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->set_audio_output(need_pcm, need_g711);
+    }
+}
+
 /**
  * login - 注册到GB平台
  *

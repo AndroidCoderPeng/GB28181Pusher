@@ -203,6 +203,18 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioEncodedFrame(JNIEnv *env,
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_setAudioOutput(JNIEnv *env,
+                                                   jobject thiz,
+                                                   jboolean need_pcm,
+                                                   jboolean need_g711) {
+    std::lock_guard<std::mutex> lock(sip_manager_mutex);
+    if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
+        sip_manager_ptr->set_audio_output(need_pcm, need_g711);
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_releaseMuxer(JNIEnv *env, jobject thiz) {
     PsMuxer::get()->release();
 }

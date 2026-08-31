@@ -255,23 +255,17 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     Logger::tag(LOG_TAG).i("等待平台发送音频流...");
     thread_local std::vector<int16_t> pcm_buffer;
     _audio_receiver_ptr->start([this, decode_type](uint8_t *buffer, size_t len) -> void {
-        if (_g711_callback) {
+        if (_need_g711.load(std::memory_order_relaxed) && _g711_callback) {
             _g711_callback(buffer, len, decode_type);
         }
-        /**
-         * len 就是 recv() 返回的接收字节数。
-         *
-         * G.711A 是8位采样，每个采样占1字节，所以采样数 = 字节数
-         *
-         * PCM 是16位采样，每个采样点 2 字节，乘以 sizeof(uint16_t) 才能得到字节数
-         * */
-        pcm_buffer.resize(len); // 分配PCM缓冲区（需要len个int16_t空间）
-        if (decode_type == 8) {
-            audio_processor::alaw_to_pcm(buffer, pcm_buffer.data(), len);
-        } else {
-            audio_processor::ulaw_to_pcm(buffer, pcm_buffer.data(), len);
-        }
-        if (_pcm_callback) {
+
+        if (_need_pcm.load(std::memory_order_relaxed) && _pcm_callback) {
+            pcm_buffer.resize(len); // 分配PCM缓冲区（需要len个int16_t空间）
+            if (decode_type == 8) {
+                audio_processor::alaw_to_pcm(buffer, pcm_buffer.data(), len);
+            } else {
+                audio_processor::ulaw_to_pcm(buffer, pcm_buffer.data(), len);
+            }
             _pcm_callback(pcm_buffer.data(), len);
         }
     });

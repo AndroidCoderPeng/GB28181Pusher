@@ -33,6 +33,8 @@ public:
      */
     void login(JNIEnv *env, jobject parameter);
 
+    void set_audio_output(bool need_pcm, bool need_g711);
+
     void logout() const;
 
     void shutdown();

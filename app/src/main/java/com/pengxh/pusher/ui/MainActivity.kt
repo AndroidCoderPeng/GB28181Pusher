@@ -333,6 +333,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             return
         }
 
+        GB28181Pusher.setAudioOutput(needPcm = true, needG711 = true)
         val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
         val encoder = AudioEncoder(this, config, object : AudioDataCallback {
             override fun onFrameEncoded(g711: ByteArray, ptsUs: Long) {
