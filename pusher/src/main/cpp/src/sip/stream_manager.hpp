@@ -20,8 +20,6 @@ public:
     // 视频推流相关
     void handle_video_invite(eXosip_event_t *event);
 
-    bool stop_push_stream();
-
     // 音频接收相关
     void init_audio_receiver(const std::string &source_id, const std::string &target_id);
 
@@ -31,6 +29,8 @@ public:
 
     // 会话管理
     void call_closed(int cid);
+
+    bool stop_push_stream();
 
     // 重置，唯一完整的清理入口（静默释放所有媒体资源并复位会话状态）
     void reset();

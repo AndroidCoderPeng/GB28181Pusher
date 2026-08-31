@@ -110,30 +110,6 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     _java_callback_ptr->on_sip_event_to_java(2100, state_code::to_string(2100));
 }
 
-bool StreamManager::stop_push_stream() {
-    if (_video_call_id <= 0) {
-        return false;
-    }
-
-    Logger::tag(LOG_TAG).i("停止推流....");
-
-    // 发送 BYE 请求（先发信令，再释放资源）
-    if (_sip_context_ptr->is_valid() && _video_dialog_id > 0) {
-        response_sender::send_bye(_sip_context_ptr, _video_dialog_id);
-    }
-
-    // 停止 RTP（release_media_resources 会一并处理 RTP 与音频）
-    release_media_resources();
-
-    // 重置会话信息
-    _video_call_id = -1;
-    _video_dialog_id = -1;
-
-    Logger::tag(LOG_TAG).i("推流已停止");
-    _java_callback_ptr->on_sip_event_to_java(2101, state_code::to_string(2101));
-    return true;
-}
-
 void StreamManager::init_audio_receiver(const std::string &source_id,
                                         const std::string &target_id) {
     std::lock_guard<std::mutex> lock(_audio_mutex);
@@ -299,7 +275,7 @@ bool StreamManager::stop_receive_audio() {
     // 发送 BYE 请求
     if (_sip_context_ptr->is_valid() && _audio_dialog_id.load() > 0) {
         Logger::tag(LOG_TAG).i("发送 BYE 请求...");
-        response_sender::send_bye(_sip_context_ptr, _audio_dialog_id.load());
+        response_sender::send_bye_by_client(_sip_context_ptr, _audio_dialog_id.load());
     }
 
     // 释放资源
@@ -322,6 +298,30 @@ void StreamManager::call_closed(int cid) {
         Logger::tag(LOG_TAG).i("视频推流结束");
         stop_push_stream();
     }
+}
+
+bool StreamManager::stop_push_stream() {
+    if (_video_call_id <= 0) {
+        return false;
+    }
+
+    Logger::tag(LOG_TAG).i("停止推流（对端挂断）....");
+
+    // 发送 BYE 请求（先发信令，再释放资源）
+    if (_sip_context_ptr->is_valid() && _video_dialog_id > 0) {
+        response_sender::send_bye_by_client(_sip_context_ptr, _video_dialog_id);
+    }
+
+    // 停止 RTP（release_media_resources 会一并处理 RTP 与音频）
+    release_media_resources();
+
+    // 重置会话信息
+    _video_call_id = -1;
+    _video_dialog_id = -1;
+
+    Logger::tag(LOG_TAG).i("推流已停止");
+    _java_callback_ptr->on_sip_event_to_java(2101, state_code::to_string(2101));
+    return true;
 }
 
 void StreamManager::reset() {

@@ -79,13 +79,15 @@ namespace response_sender {
     bool send_call_ok_with_sdp(SipContext *context, int tid, const std::string &sdp_answer);
 
     /**
-     * 发送 BYE 请求以结束会话（呼叫域，用于视频/音频对话挂断）。
+     * 发送 BYE 请求以结束会话
      *
      * @param context SIP 上下文
      * @param dialog_id 对话ID
      * @return true=成功, false=失败
      */
-    bool send_bye(SipContext *context, int dialog_id);
+    bool send_bye_by_client(SipContext *context, int dialog_id);
+
+    bool send_bye_by_server(SipContext *context, int dialog_id);
 
     /**
      * 发送 ACK 请求确认应答
