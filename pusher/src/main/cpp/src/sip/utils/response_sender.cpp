@@ -296,7 +296,7 @@ namespace response_sender {
         return true;
     }
 
-    bool send_bye_by_client(SipContext *context, const int dialog_id) {
+    bool send_bye(SipContext *context, const int dialog_id) {
         if (!context->is_valid()) {
             Logger::tag(LOG_TAG).e("eXosip 上下文为空");
             return false;

@@ -261,7 +261,17 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     });
 }
 
-bool StreamManager::stop_receive_audio() {
+void StreamManager::call_closed(const int cid) {
+    if (cid == _audio_call_id.load()) {
+        Logger::tag(LOG_TAG).i("音频对讲结束");
+        stop_receive_audio(true);   // true = 对端先挂
+    } else if (cid == _video_call_id.load()) {
+        Logger::tag(LOG_TAG).i("视频推流结束");
+        stop_push_stream(true);     // true = 对端先挂
+    }
+}
+
+bool StreamManager::stop_receive_audio(bool from_peer) {
     Logger::tag(LOG_TAG).i("停止音频接收....");
 
     // 只有确实存在音频接收器时，才走完整停止流程
@@ -272,10 +282,10 @@ bool StreamManager::stop_receive_audio() {
         }
     }
 
-    // 发送 BYE 请求
-    if (_sip_context_ptr->is_valid() && _audio_dialog_id.load() > 0) {
+    // 本地主动挂断时才发 BYE；对端挂断时 eXosip 已自动应答
+    if (!from_peer && _sip_context_ptr->is_valid() && _audio_dialog_id.load() > 0) {
         Logger::tag(LOG_TAG).i("发送 BYE 请求...");
-        response_sender::send_bye_by_client(_sip_context_ptr, _audio_dialog_id.load());
+        response_sender::send_bye(_sip_context_ptr, _audio_dialog_id.load());
     }
 
     // 释放资源
@@ -290,26 +300,16 @@ bool StreamManager::stop_receive_audio() {
     return true;
 }
 
-void StreamManager::call_closed(int cid) {
-    if (cid == _audio_call_id.load()) {
-        Logger::tag(LOG_TAG).i("音频对讲结束");
-        stop_receive_audio();
-    } else if (cid == _video_call_id.load()) {
-        Logger::tag(LOG_TAG).i("视频推流结束");
-        stop_push_stream();
-    }
-}
-
-bool StreamManager::stop_push_stream() {
+bool StreamManager::stop_push_stream(bool from_peer) {
     if (_video_call_id <= 0) {
         return false;
     }
 
-    Logger::tag(LOG_TAG).i("停止推流（对端挂断）....");
+    Logger::tag(LOG_TAG).i(from_peer ? "停止推流（对端挂断）...." : "停止推流....");
 
-    // 发送 BYE 请求（先发信令，再释放资源）
-    if (_sip_context_ptr->is_valid() && _video_dialog_id > 0) {
-        response_sender::send_bye_by_client(_sip_context_ptr, _video_dialog_id);
+    // 本地主动挂断时才发 BYE；对端挂断时 eXosip 已自动应答，无需发信令
+    if (!from_peer && _sip_context_ptr->is_valid() && _video_dialog_id > 0) {
+        response_sender::send_bye(_sip_context_ptr, _video_dialog_id);
     }
 
     // 停止 RTP（release_media_resources 会一并处理 RTP 与音频）

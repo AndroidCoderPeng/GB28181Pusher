@@ -25,12 +25,12 @@ public:
 
     void handle_audio_answer(const eXosip_event_t *event);
 
-    bool stop_receive_audio();
-
     // 会话管理
     void call_closed(int cid);
 
-    bool stop_push_stream();
+    bool stop_receive_audio(bool from_peer);
+
+    bool stop_push_stream(bool from_peer);
 
     // 重置，唯一完整的清理入口（静默释放所有媒体资源并复位会话状态）
     void reset();
