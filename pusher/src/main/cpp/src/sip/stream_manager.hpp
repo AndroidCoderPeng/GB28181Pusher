@@ -9,13 +9,28 @@
 
 #include "src/audio/audio_receiver.hpp"
 #include "src/sip/sip_context.hpp"
-#include "java_callback.hpp"
 
 class StreamManager {
 public:
-    StreamManager(SipContext *context, JavaCallback *callback);
+    using EventCallback = std::function<void(const int code, const std::string &msg)>;
+    using PcmCallback = std::function<void(int16_t *pcm, size_t samples)>;
+    using G711Callback = std::function<void(uint8_t *g711, size_t len, int type)>;
+
+    explicit StreamManager(SipContext *context);
 
     ~StreamManager() = default;
+
+    void set_event_callback(EventCallback callback) {
+        _event_callback = std::move(callback);
+    }
+
+    void set_pcm_callback(PcmCallback callback) {
+        _pcm_callback = std::move(callback);
+    }
+
+    void set_g711_callback(G711Callback callback) {
+        _g711_callback = std::move(callback);
+    }
 
     // 视频推流相关
     void handle_video_invite(eXosip_event_t *event);
@@ -37,7 +52,10 @@ public:
 
 private:
     SipContext *_sip_context_ptr;
-    JavaCallback *_java_callback_ptr;
+
+    EventCallback _event_callback;
+    PcmCallback _pcm_callback;
+    G711Callback _g711_callback;
 
     std::atomic<int> _video_call_id{-1};
     std::atomic<int> _video_dialog_id{-1};

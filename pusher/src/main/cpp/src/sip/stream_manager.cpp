@@ -12,8 +12,7 @@
 
 #define LOG_TAG "JNI-StreamManager"
 
-StreamManager::StreamManager(SipContext *context, JavaCallback *callback)
-        : _sip_context_ptr(context), _java_callback_ptr(callback) {
+StreamManager::StreamManager(SipContext *context) : _sip_context_ptr(context) {
     Logger::tag(LOG_TAG).i("StreamManager created");
 }
 
@@ -75,7 +74,9 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
         init_socket_success = RtpSender::get()->init_tcp_socket(sdp_struct);
     }
     if (!init_socket_success) {
-        _java_callback_ptr->on_sip_event_to_java(2109, state_code::to_string(2109));
+        if (_event_callback) {
+            _event_callback(2109, state_code::to_string(2109));
+        }
         response_sender::send_call_error_response(_sip_context_ptr, event->tid, 500,
                                                   state_code::to_string(2109));
         return;
@@ -87,14 +88,18 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                                                             parameter.localHost,
                                                             sdp_struct.ssrc);
     if (sdp_answer.empty()) {
-        _java_callback_ptr->on_sip_event_to_java(2103, state_code::to_string(2103));
+        if (_event_callback) {
+            _event_callback(2103, state_code::to_string(2103));
+        }
         response_sender::send_call_error_response(_sip_context_ptr, event->tid, 500,
                                                   state_code::to_string(2103));
         return;
     }
     // 构建并发送 200 OK 响应（带 SDP）
     if (!response_sender::send_call_ok_with_sdp(_sip_context_ptr, event->tid, sdp_answer)) {
-        _java_callback_ptr->on_sip_event_to_java(2103, state_code::to_string(2103));
+        if (_event_callback) {
+            _event_callback(2103, state_code::to_string(2103));
+        }
         return;
     }
 
@@ -107,7 +112,9 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
             .add_fmt("目标地址: %s", sdp_struct.remote_host.c_str())
             .add_fmt("目标端口: %d", sdp_struct.remote_port)
             .print();
-    _java_callback_ptr->on_sip_event_to_java(2100, state_code::to_string(2100));
+    if (_event_callback) {
+        _event_callback(2100, state_code::to_string(2100));
+    }
 }
 
 void StreamManager::init_audio_receiver(const std::string &source_id,
@@ -137,7 +144,9 @@ void StreamManager::init_audio_receiver(const std::string &source_id,
     _audio_call_id = response_sender::send_audio_invite(
             _sip_context_ptr, source_id, target_id, local_port,
             [this](const int code, const std::string &message) {
-                _java_callback_ptr->on_sip_event_to_java(code, message);
+                if (_event_callback) {
+                    _event_callback(code, message);
+                }
             });
     if (_audio_call_id < 0) {
         Logger::tag(LOG_TAG).e("发送语音广播 INVITE 失败");
@@ -200,10 +209,14 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     const auto audio_sdp_struct = sdp_parser::parse(sdp_answer);
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,
                                                audio_sdp_struct.remote_port)) {
-        _java_callback_ptr->on_sip_event_to_java(2203, state_code::to_string(2203));
+        if (_event_callback) {
+            _event_callback(2203, state_code::to_string(2203));
+        }
         return;
     }
-    _java_callback_ptr->on_sip_event_to_java(2200, state_code::to_string(2200));
+    if (_event_callback) {
+        _event_callback(2200, state_code::to_string(2200));
+    }
 
     /**
      * GB28181 常用音频编码：
@@ -243,7 +256,9 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     Logger::tag(LOG_TAG).i("等待平台发送音频流...");
     thread_local std::vector<int16_t> pcm_buffer;
     _audio_receiver_ptr->start([this, decode_type](uint8_t *buffer, size_t len) -> void {
-        _java_callback_ptr->on_g711_data_to_java(buffer, len, decode_type);
+        if (_g711_callback) {
+            _g711_callback(buffer, len, decode_type);
+        }
         /**
          * len 就是 recv() 返回的接收字节数。
          *
@@ -257,7 +272,9 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
         } else {
             audio_processor::ulaw_to_pcm(buffer, pcm_buffer.data(), len);
         }
-        _java_callback_ptr->on_pcm_data_to_java(pcm_buffer.data(), len);
+        if (_pcm_callback) {
+            _pcm_callback(pcm_buffer.data(), len);
+        }
     });
 }
 
@@ -296,7 +313,9 @@ bool StreamManager::stop_receive_audio(bool from_peer) {
     _audio_dialog_id = -1;
 
     Logger::tag(LOG_TAG).i("音频接收已停止");
-    _java_callback_ptr->on_sip_event_to_java(2201, state_code::to_string(2201));
+    if (_event_callback) {
+        _event_callback(2201, state_code::to_string(2201));
+    }
     return true;
 }
 
@@ -320,7 +339,9 @@ bool StreamManager::stop_push_stream(bool from_peer) {
     _video_dialog_id = -1;
 
     Logger::tag(LOG_TAG).i("推流已停止");
-    _java_callback_ptr->on_sip_event_to_java(2101, state_code::to_string(2101));
+    if (_event_callback) {
+        _event_callback(2101, state_code::to_string(2101));
+    }
     return true;
 }
 

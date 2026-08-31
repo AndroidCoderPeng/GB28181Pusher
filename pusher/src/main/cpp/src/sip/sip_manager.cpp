@@ -50,8 +50,16 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     });
 
     // 初始化流管理器
-    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get(),
-                                                          _java_callback_ptr.get());
+    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get());
+    _stream_manager_ptr->set_event_callback([this](const int code, const std::string &message) {
+        _java_callback_ptr->on_sip_event_to_java(code, message);
+    });
+    _stream_manager_ptr->set_pcm_callback([this](int16_t *pcm, size_t samples) {
+        _java_callback_ptr->on_pcm_data_to_java(pcm, samples);
+    });
+    _stream_manager_ptr->set_g711_callback([this](uint8_t *g711, size_t len, int type) {
+        _java_callback_ptr->on_g711_data_to_java(g711, len, type);
+    });
 
     // 初始化心跳管理器（提前创建，回调在此一次性绑定）
     _heartbeat_manager_ptr = std::make_unique<HeartbeatManager>(HEARTBEAT_INTERVAL);
@@ -164,6 +172,10 @@ void SipManager::shutdown() {
 
     // 停止事件循环
     stop();
+
+    _stream_manager_ptr->set_event_callback({ });
+    _stream_manager_ptr->set_pcm_callback({ });
+    _stream_manager_ptr->set_g711_callback({ });
 
     // 销毁 eXosip 上下文
     if (_sip_context_ptr) {
