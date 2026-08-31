@@ -24,7 +24,7 @@ public:
     JavaVM *get_jvm() const;
 
     // 各种回调方法
-    void on_sip_event_to_java(int code, const std::string &msg);
+    void on_sip_event_to_java(int code);
 
     void on_pcm_data_to_java(int16_t *pcm, size_t samples);
 

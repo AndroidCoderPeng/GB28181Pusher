@@ -4,7 +4,6 @@
 
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/sdp_parser.hpp"
-#include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/xml_builder.hpp"
 #include "src/logger.hpp"
 
@@ -196,7 +195,7 @@ namespace response_sender {
         if (call_id < 0) {
             Logger::tag(LOG_TAG).e_fmt("发送音频 INVITE 失败: %d", call_id);
             if (callback) {
-                callback(2202, state_code::to_string(2202));
+                callback(2202);
             }
             return -1;
         }

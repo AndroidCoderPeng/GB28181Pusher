@@ -7,6 +7,7 @@
 #include <climits>
 
 #include "src/logger.hpp"
+#include "src/sip/utils/state_code.hpp"
 
 #define LOG_TAG "JNI-JavaCallback"
 
@@ -131,7 +132,7 @@ JavaVM *JavaCallback::get_jvm() const {
     return _jvm_ptr;
 }
 
-void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
+void JavaCallback::on_sip_event_to_java(int code) {
     std::lock_guard<std::mutex> lock(_callback_mutex);
 
     if (!_callback_obj || !_jvm_ptr || !_method_event) {
@@ -155,6 +156,7 @@ void JavaCallback::on_sip_event_to_java(int code, const std::string &msg) {
         return;
     }
 
+    const auto msg = state_code::to_string(code);
     jstring j_msg = env->NewStringUTF(msg.c_str());
     if (!j_msg) {
         if (env->ExceptionCheck()) {

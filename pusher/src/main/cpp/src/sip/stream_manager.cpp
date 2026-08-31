@@ -75,7 +75,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     }
     if (!init_socket_success) {
         if (_event_callback) {
-            _event_callback(2109, state_code::to_string(2109));
+            _event_callback(2109);
         }
         response_sender::send_call_error_response(_sip_context_ptr, event->tid, 500,
                                                   state_code::to_string(2109));
@@ -89,7 +89,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                                                             sdp_struct.ssrc);
     if (sdp_answer.empty()) {
         if (_event_callback) {
-            _event_callback(2103, state_code::to_string(2103));
+            _event_callback(2103);
         }
         response_sender::send_call_error_response(_sip_context_ptr, event->tid, 500,
                                                   state_code::to_string(2103));
@@ -98,7 +98,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     // 构建并发送 200 OK 响应（带 SDP）
     if (!response_sender::send_call_ok_with_sdp(_sip_context_ptr, event->tid, sdp_answer)) {
         if (_event_callback) {
-            _event_callback(2103, state_code::to_string(2103));
+            _event_callback(2103);
         }
         return;
     }
@@ -113,7 +113,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
             .add_fmt("目标端口: %d", sdp_struct.remote_port)
             .print();
     if (_event_callback) {
-        _event_callback(2100, state_code::to_string(2100));
+        _event_callback(2100);
     }
 }
 
@@ -142,10 +142,9 @@ void StreamManager::init_audio_receiver(const std::string &source_id,
 
     // 发送 INVITE
     _audio_call_id = response_sender::send_audio_invite(
-            _sip_context_ptr, source_id, target_id, local_port,
-            [this](const int code, const std::string &message) {
+            _sip_context_ptr, source_id, target_id, local_port, [this](const int code) {
                 if (_event_callback) {
-                    _event_callback(code, message);
+                    _event_callback(code);
                 }
             });
     if (_audio_call_id < 0) {
@@ -210,12 +209,12 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,
                                                audio_sdp_struct.remote_port)) {
         if (_event_callback) {
-            _event_callback(2203, state_code::to_string(2203));
+            _event_callback(2203);
         }
         return;
     }
     if (_event_callback) {
-        _event_callback(2200, state_code::to_string(2200));
+        _event_callback(2200);
     }
 
     /**
@@ -314,7 +313,7 @@ bool StreamManager::stop_receive_audio(bool from_peer) {
 
     Logger::tag(LOG_TAG).i("音频接收已停止");
     if (_event_callback) {
-        _event_callback(2201, state_code::to_string(2201));
+        _event_callback(2201);
     }
     return true;
 }
@@ -340,7 +339,7 @@ bool StreamManager::stop_push_stream(bool from_peer) {
 
     Logger::tag(LOG_TAG).i("推流已停止");
     if (_event_callback) {
-        _event_callback(2101, state_code::to_string(2101));
+        _event_callback(2101);
     }
     return true;
 }

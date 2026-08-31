@@ -6,7 +6,6 @@
 
 #include <eXosip2/eX_register.h>
 
-#include "src/sip/utils/state_code.hpp"
 #include "src/global_definition.hpp"
 #include "src/logger.hpp"
 
@@ -200,7 +199,7 @@ void RegisterManager::exchange_state(RegisterState new_state) {
 
 void RegisterManager::report_error(const int error_code) {
     if (_error_callback) {
-        _error_callback(error_code, state_code::to_string(error_code));
+        _error_callback(error_code);
     }
 }
 
@@ -239,8 +238,7 @@ void RegisterManager::on_registration_response(const eXosip_event_t *event) {
         exchange_state(RegisterState::FAILED);
         if (_error_callback) {
             // status 为 0 表示超时无响应，映射成 408 更直观
-            const int code = (status != 0) ? status : 408;
-            _error_callback(code, state_code::to_string(code));
+            _error_callback((status != 0) ? status : 408);
         }
     }
 }

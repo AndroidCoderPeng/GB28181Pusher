@@ -12,7 +12,6 @@
 
 class StreamManager {
 public:
-    using EventCallback = std::function<void(const int code, const std::string &msg)>;
     using PcmCallback = std::function<void(int16_t *pcm, size_t samples)>;
     using G711Callback = std::function<void(uint8_t *g711, size_t len, int type)>;
 
@@ -20,7 +19,7 @@ public:
 
     ~StreamManager() = default;
 
-    void set_event_callback(EventCallback callback) {
+    void set_event_callback(SipEventCallback callback) {
         _event_callback = std::move(callback);
     }
 
@@ -53,7 +52,7 @@ public:
 private:
     SipContext *_sip_context_ptr;
 
-    EventCallback _event_callback;
+    SipEventCallback _event_callback;
     PcmCallback _pcm_callback;
     G711Callback _g711_callback;
 

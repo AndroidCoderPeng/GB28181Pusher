@@ -7,7 +7,6 @@
 #include <arpa/inet.h>
 
 #include "src/sip/utils/sdp_parser.hpp"
-#include "src/sip/utils/state_code.hpp"
 #include "src/sip/utils/xml_builder.hpp"
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/sip_context.hpp"
@@ -46,8 +45,7 @@ void MessageHandler::handle(eXosip_event_t *event) {
                 return;
             }
             if (_callback) {
-                _callback(event->response->status_code,
-                          state_code::to_string(event->response->status_code));
+                _callback(event->response->status_code);
             }
             break;
         default:

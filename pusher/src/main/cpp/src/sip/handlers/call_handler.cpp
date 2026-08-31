@@ -4,7 +4,6 @@
 
 #include "call_handler.hpp"
 
-#include "src/sip/utils/state_code.hpp"
 #include "src/sip/stream_manager.hpp"
 #include "src/logger.hpp"
 
@@ -146,7 +145,7 @@ void CallHandler::handle_call_no_answer(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d", event->cid)
             .print();
     if (_callback) {
-        _callback(1012, state_code::to_string(1012));
+        _callback(1012);
     }
 }
 
@@ -156,7 +155,7 @@ void CallHandler::handle_call_cancelled(const eXosip_event_t *event) {
             .add_fmt("Call ID: %d", event->cid)
             .print();
     if (_callback) {
-        _callback(1021, state_code::to_string(1021));
+        _callback(1021);
     }
 }
 
@@ -167,7 +166,7 @@ void CallHandler::handle_call_request_failure(const eXosip_event_t *event) {
     }
     const auto status_code = event->response->status_code;
     if (_callback) {
-        _callback(status_code, state_code::to_string(status_code));
+        _callback(status_code);
     }
     Logger::tag(LOG_TAG).w_box()
             .add_fmt("呼叫请求失败，响应码: %d", status_code)

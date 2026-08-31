@@ -33,7 +33,6 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     _java_callback_ptr = std::make_unique<JavaCallback>();
     if (!_java_callback_ptr->initialize(env, callback)) {
         Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
-        _java_callback_ptr->on_sip_event_to_java(3000, "JNI 回调初始化失败");
         return;
     }
 
@@ -45,14 +44,14 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     _register_mgr_ptr->set_logout_callback([this]() {
         on_logout_success();
     });
-    _register_mgr_ptr->set_error_callback([this](const int code, const std::string &message) {
-        _java_callback_ptr->on_sip_event_to_java(code, message);
+    _register_mgr_ptr->set_error_callback([this](const int code) {
+        _java_callback_ptr->on_sip_event_to_java(code);
     });
 
     // 初始化流管理器
     _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get());
-    _stream_manager_ptr->set_event_callback([this](const int code, const std::string &message) {
-        _java_callback_ptr->on_sip_event_to_java(code, message);
+    _stream_manager_ptr->set_event_callback([this](const int code) {
+        _java_callback_ptr->on_sip_event_to_java(code);
     });
     _stream_manager_ptr->set_pcm_callback([this](int16_t *pcm, size_t samples) {
         _java_callback_ptr->on_pcm_data_to_java(pcm, samples);
@@ -71,8 +70,8 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
 
     // 初始化事件分发器
     std::vector<std::shared_ptr<SipEventHandler>> handlers;
-    auto error_callback = [this](const int code, const std::string &message) {
-        _java_callback_ptr->on_sip_event_to_java(code, message);
+    auto error_callback = [this](const int code) {
+        _java_callback_ptr->on_sip_event_to_java(code);
     };
     handlers.emplace_back(std::make_shared<RegistrationHandler>(_register_mgr_ptr.get()));
     handlers.emplace_back(std::make_shared<MessageHandler>(_sip_context_ptr.get(),
@@ -86,7 +85,7 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     // 初始化SIP事件循环
     if (!start()) {
         Logger::tag(LOG_TAG).e("SIP 事件循环线程创建失败");
-        _java_callback_ptr->on_sip_event_to_java(3003, state_code::to_string(3003));
+        _java_callback_ptr->on_sip_event_to_java(3003);
         _sip_context_ptr->destroy();
         throw std::runtime_error("SIP 事件循环线程创建失败");
     }
@@ -111,7 +110,7 @@ void SipManager::login(JNIEnv *env, jobject parameter) {
     SipParameter parsed;
     if (!parameter_parser::parse(env, parameter, parsed)) {
         Logger::tag(LOG_TAG).w("SipParameter 解析失败，注册中止");
-        _java_callback_ptr->on_sip_event_to_java(3005, state_code::to_string(3005));
+        _java_callback_ptr->on_sip_event_to_java(3005);
         return;
     }
 
@@ -206,7 +205,7 @@ SipManager::~SipManager() {
 void SipManager::on_login_success() {
     // 启动心跳线程
     _heartbeat_manager_ptr->start();
-    _java_callback_ptr->on_sip_event_to_java(1000, state_code::to_string(1000));
+    _java_callback_ptr->on_sip_event_to_java(1000);
 }
 
 void SipManager::on_logout_success() {
@@ -218,7 +217,7 @@ void SipManager::on_logout_success() {
     // 清理eXosip内部的注册事务
     _register_mgr_ptr->clear_registration();
 
-    _java_callback_ptr->on_sip_event_to_java(201, state_code::to_string(201));
+    _java_callback_ptr->on_sip_event_to_java(201);
     Logger::tag(LOG_TAG).i_box().add("注销成功，保留 eXosip 资源，可再次注册").print();
 }
 
@@ -237,7 +236,7 @@ void SipManager::run_loop() {
     // 主循环：持续运行直到收到停止信号
     while (keep_running()) {
         if (!_sip_context_ptr->is_valid()) {
-            _java_callback_ptr->on_sip_event_to_java(1107, state_code::to_string(1107));
+            _java_callback_ptr->on_sip_event_to_java(1107);
             break;
         }
 
