@@ -65,8 +65,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var audioEncoder: AudioEncoder? = null
 
     // 音频对讲播放
-    @Volatile
-    private var isIntercomAudio = false
     private var intercomPlayer: IntercomPlayer? = null
 
     // 保存下行音频为文件
@@ -74,6 +72,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private lateinit var rawAudioFile: File
     private val receivedRawChannel = Channel<ByteArray>(50)
 
+    @Suppress("DEPRECATION")
     override fun setupTopBarLayout() {
         window.statusBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -337,7 +336,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private fun stopIntercomAudio() {
         intercomPlayer?.stop()
         intercomPlayer = null
-        isIntercomAudio = false
         flushRawAudioFile()          // cancel 落盘协程
         receivedRawChannel.clear()   // 清空残留
     }
