@@ -34,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -339,18 +338,21 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         intercomPlayer?.stop()
         intercomPlayer = null
         isIntercomAudio = false
-        flushRawAudioFile()
-        receivedRawChannel.clear()
+        flushRawAudioFile()          // cancel 落盘协程
+        receivedRawChannel.clear()   // 清空残留
     }
 
     private fun saveRawAudioFile() {
+        if (receivedRawSaveJob?.isActive == true) {
+            Log.w(kTag, "saveRawAudioFile: 落盘协程已在运行，跳过")
+            return
+        }
         receivedRawSaveJob = lifecycleScope.launch(Dispatchers.IO) {
             // 文件流只开一次
             BufferedOutputStream(FileOutputStream(rawAudioFile, true)).use { bos ->
-                while (isActive && isIntercomAudio) {
-                    val rawData = withTimeoutOrNull(100) {
-                        receivedRawChannel.receive()
-                    } ?: continue
+                // 只依赖协程 isActive，不依赖 isIntercomAudio，避免竞态
+                while (isActive) {
+                    val rawData = receivedRawChannel.receive()  // 阻塞式，有数据才写
                     bos.write(rawData)
                 }
                 bos.flush()
