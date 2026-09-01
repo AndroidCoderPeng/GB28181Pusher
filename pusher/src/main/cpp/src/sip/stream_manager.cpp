@@ -299,7 +299,7 @@ bool StreamManager::stop_receive_audio(bool from_peer) {
     }
 
     // 释放资源
-    release_media_resources();
+    release_audio_receiver();
 
     // 重置会话信息
     _audio_call_id = -1;
@@ -324,8 +324,8 @@ bool StreamManager::stop_push_stream(bool from_peer) {
         response_sender::send_bye(_sip_context_ptr, _video_dialog_id);
     }
 
-    // 停止 RTP（release_media_resources 会一并处理 RTP 与音频）
-    release_media_resources();
+    // 只释放视频，不动音频接收
+    release_video_stream();
 
     // 重置会话信息
     _video_call_id = -1;
@@ -348,15 +348,21 @@ void StreamManager::reset() {
     _audio_dialog_id = -1;
 }
 
-void StreamManager::release_media_resources() {
-    // 停止 RTP 推流发送器
-    RtpSender::get()->stop();
-
-    // 停止并释放音频接收器
+void StreamManager::release_audio_receiver() {
     std::lock_guard<std::mutex> lock(_audio_mutex);
     if (_audio_receiver_ptr) {
         _audio_receiver_ptr->stop();
         _audio_receiver_ptr.reset();
         Logger::tag(LOG_TAG).i("音频接收器已停止");
     }
+}
+
+void StreamManager::release_video_stream() {
+    RtpSender::get()->stop();
+    Logger::tag(LOG_TAG).i("视频推流已停止");
+}
+
+void StreamManager::release_media_resources() {
+    release_video_stream();
+    release_audio_receiver();
 }

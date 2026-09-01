@@ -72,6 +72,12 @@ private:
     std::atomic<bool> _need_pcm{true};
     std::atomic<bool> _need_g711{true};
 
+    // 只释放音频接收器
+    void release_audio_receiver();
+
+    // 只释放视频推流
+    void release_video_stream();
+
     // 纯资源释放：停止 RTP + 释放 AudioReceiver，不发 BYE、不回调 Java
     void release_media_resources();
 };

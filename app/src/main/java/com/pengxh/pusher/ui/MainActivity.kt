@@ -341,7 +341,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         isIntercomAudio = false
         flushRawAudioFile()
         receivedRawChannel.clear()
-        Log.d(kTag, "stopIntercomAudio: 停止语音对讲")
     }
 
     private fun saveRawAudioFile() {
