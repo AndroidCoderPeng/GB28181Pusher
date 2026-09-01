@@ -1,5 +1,7 @@
 package com.pengxh.media
 
+import androidx.annotation.Keep
+
 /**
  * SIP注册参数对象
  * @param localHost         本地IP
@@ -14,6 +16,7 @@ package com.pengxh.media
  * @param longitude         经度
  * @param latitude          纬度
  */
+@Keep
 data class SipParameter(
     var localHost: String,
     var serverHost: String,

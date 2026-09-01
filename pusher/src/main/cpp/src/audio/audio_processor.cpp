@@ -201,10 +201,10 @@ namespace audio_processor {
      * - 音频数据压缩存储
      *
      * @param input  输入的 16-bit PCM 数据数组
-     * @param output 输出的 8-bit μ-law 编码数据数组
      * @param samples   要处理的采样点数量
+     * @param output 输出的 8-bit μ-law 编码数据数组
      */
-    void pcm_to_ulaw(const int16_t *input, uint8_t *output, const size_t samples) {
+    void pcm_to_ulaw(const int16_t *input, const size_t samples, uint8_t *output) {
         for (size_t i = 0; i < samples; i++) {
             output[i] = linear_to_ulaw(input[i]);
         }
@@ -224,10 +224,10 @@ namespace audio_processor {
      * - 实时性能优秀
      *
      * @param input  输入的 8-bit μ-law 编码数据数组
-     * @param output 输出的 16-bit PCM 数据数组
      * @param samples   要处理的采样点数量
+     * @param output 输出的 16-bit PCM 数据数组
      */
-    void ulaw_to_pcm(const uint8_t *input, int16_t *output, const size_t samples) {
+    void ulaw_to_pcm(const uint8_t *input, const size_t samples, int16_t *output) {
         for (size_t i = 0; i < samples; i++) {
             output[i] = ulaw_decode_table[input[i]];
         }
@@ -247,10 +247,10 @@ namespace audio_processor {
      * - 音频数据压缩存储
      *
      * @param input  输入的 16-bit PCM 数据数组
-     * @param output 输出的 8-bit A-law 编码数据数组
      * @param samples   要处理的采样点数量
+     * @param output 输出的 8-bit A-law 编码数据数组
      */
-    void pcm_to_alaw(const int16_t *input, uint8_t *output, const size_t samples) {
+    void pcm_to_alaw(const int16_t *input, const size_t samples, uint8_t *output) {
         for (size_t i = 0; i < samples; i++) {
             output[i] = linear_to_alaw(input[i]);
         }
@@ -270,10 +270,10 @@ namespace audio_processor {
      * - 实时性能优秀
      *
      * @param input  输入的 8-bit A-law 编码数据数组
-     * @param output 输出的 16-bit PCM 数据数组
      * @param samples   要处理的采样点数量
+     * @param output 输出的 16-bit PCM 数据数组
      */
-    void alaw_to_pcm(const uint8_t *input, int16_t *output, const size_t samples) {
+    void alaw_to_pcm(const uint8_t *input, const size_t samples, int16_t *output) {
         for (size_t i = 0; i < samples; i++) {
             output[i] = alaw_decode_table[input[i]];
         }

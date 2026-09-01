@@ -265,6 +265,8 @@ void AudioReceiver::handle_audio_frames() {
             while (offset >= G711_FRAME_SIZE) {
                 _ring_buffer.read(frame_buffer.data(), G711_FRAME_SIZE);
                 _audio_callback(frame_buffer.data(), G711_FRAME_SIZE);
+
+                // 处理完一个音频帧，更新计数器
                 offset -= G711_FRAME_SIZE;
                 _frame_count.fetch_add(1, std::memory_order_relaxed);
             }
@@ -288,6 +290,8 @@ void AudioReceiver::handle_audio_frames() {
 
         if (read_bytes == G711_FRAME_SIZE) {
             _audio_callback(frame_buffer.data(), G711_FRAME_SIZE);
+
+            // 处理完一个音频帧，更新计数器
             _frame_count.fetch_add(1, std::memory_order_relaxed);
         }
     }
