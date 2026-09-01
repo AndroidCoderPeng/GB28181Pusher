@@ -2,9 +2,6 @@ package com.pengxh.pusher.ui
 
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -26,6 +23,7 @@ import com.pengxh.kt.lite.base.KotlinBaseActivity
 import com.pengxh.kt.lite.extensions.show
 import com.pengxh.kt.lite.utils.SaveKeyValues
 import com.pengxh.media.GB28181Pusher
+import com.pengxh.media.IntercomPlayer
 import com.pengxh.media.SipEventCallback
 import com.pengxh.media.SipParameter
 import com.pengxh.pusher.databinding.ActivityMainBinding
@@ -36,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedOutputStream
 import java.io.File
@@ -46,7 +43,6 @@ import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.experimental.and
 
 class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
@@ -72,10 +68,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     // 音频对讲播放
     @Volatile
     private var isIntercomAudio = false
-    private var audioTrack: AudioTrack? = null
-    private var receivedPcmPlayJob: Job? = null
-    private lateinit var pcmAudioFile: File
-    private val receivedPcmChannel = Channel<ShortArray>(50) // 50帧缓冲（1s数据），音频帧率 = 采样率 / 每帧样本数
+    private var intercomPlayer: IntercomPlayer? = null
 
     // 保存下行音频为文件
     private var receivedRawSaveJob: Job? = null
@@ -114,7 +107,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
         val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
-        pcmAudioFile = createAudioFile(audioDir, "AUD_${timeStamp}.pcm")
         rawAudioFile = createAudioFile(audioDir, "AUD_${timeStamp}.raw")
 
         val config = VideoEncoderConfig.Builder()
@@ -126,7 +118,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             .setIFrameInterval(1)
             .build()
         val watermarkFilter = WatermarkFilter().apply {
-            setCompany("北京无线电计量测试研究所")
+            setCompany("中国航天科工二院北京无线电计量测试研究所")
             setLocation("北京市海淀区永定路52号")
             setShowTime(true)
         }
@@ -252,7 +244,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         videoEncoder?.setEncodingEnable(false)
                         stopAudioRecording()
                         stopIntercomAudio()
-                        receivedPcmChannel.clear()
                         flushRawAudioFile()
                         receivedRawChannel.clear()
                         GB28181Pusher.releaseMuxer()
@@ -267,26 +258,20 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         videoEncoder?.setEncodingEnable(false)
                         stopAudioRecording()
                         stopIntercomAudio()
-                        receivedPcmChannel.clear()
                         flushRawAudioFile()
                         receivedRawChannel.clear()
                     }
 
                     2200 -> { // 开始播放对讲语音
-                        // 先停止之前的播放，避免多个协程同时使用 audioTrack
-                        if (isIntercomAudio) {
-                            stopIntercomAudio()
-                            receivedPcmChannel.clear()
+                        stopIntercomAudio()               // 先停旧的
+                        intercomPlayer = IntercomPlayer(lifecycleScope).apply {
+                            start()
                         }
-
-                        initAudioTrack()
-                        playIntercomAudio()
-                        saveRawAudioFile()
+                        saveRawAudioFile()                // G.711 落盘独立进行
                     }
 
                     2201 -> { // 停止播放对讲语音
                         stopIntercomAudio()
-                        receivedPcmChannel.clear()
                         flushRawAudioFile()
                         receivedRawChannel.clear()
                     }
@@ -301,7 +286,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         videoEncoder?.setEncodingEnable(false)
                         stopAudioRecording()
                         stopIntercomAudio()
-                        receivedPcmChannel.clear()
                         flushRawAudioFile()
                         receivedRawChannel.clear()
                         GB28181Pusher.releaseMuxer()
@@ -313,10 +297,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         }
 
         override fun onAudioReceived(pcm: ShortArray) {
-            val copy = pcm.copyOf() // 创建副本避免数据覆盖
-            if (receivedPcmChannel.trySend(copy).isFailure) {
-                Log.w(kTag, "pcm channel full, dropping frame")
-            }
+            intercomPlayer?.onPcmReceived(pcm)
         }
 
         override fun onRawAudioReceived(g711: ByteArray, type: Int) {
@@ -354,118 +335,26 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         audioEncoder = null
     }
 
-    private fun initAudioTrack() {
-        if (audioTrack == null) {
-            val sampleRate = 8000 // G.711标准采样率
-            val channelConfig = AudioFormat.CHANNEL_OUT_MONO // 单声道
-            val minBufferSize = AudioTrack.getMinBufferSize(
-                sampleRate, channelConfig, AudioFormat.ENCODING_PCM_16BIT
-            )
-            val audioAttributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val audioFormat = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(sampleRate)
-                .setChannelMask(channelConfig)
-                .build()
-            audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(audioAttributes)
-                .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(4 * minBufferSize)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        }
-        Log.d(kTag, "initAudioTrack: 对讲音频初始化成功")
-    }
-
-    private fun playIntercomAudio() {
-        // 防止重复启动
-        if (receivedPcmPlayJob?.isActive == true) {
-            Log.w(kTag, "playIntercomAudio: 协程已在运行中，跳过")
-            return
-        }
-
-        isIntercomAudio = true
-        Log.d(kTag, "playIntercomAudio: 对讲音频解码协程启动...")
-        receivedPcmPlayJob = lifecycleScope.launch(Dispatchers.IO) {
-            audioTrack?.play()
-            try {
-                while (isActive && isIntercomAudio) {
-                    val pcm = withTimeoutOrNull(100) {
-                        receivedPcmChannel.receive()
-                    } ?: continue  // 超时后继续循环
-
-                    val track = audioTrack
-                    if (track != null && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                        try {
-                            val written = track.write(pcm, 0, pcm.size)
-                            if (written < 0) {
-                                Log.w(kTag, "AudioTrack write 返回负数: $written")
-                            }
-                        } catch (e: IllegalStateException) {
-                            Log.e(kTag, "AudioTrack 状态异常: ${e.message}")
-                            // 尝试重新初始化
-                            withContext(Dispatchers.Main) {
-                                initAudioTrack()
-                            }
-                        }
-                    }
-
-                    // 保存为文件
-                    val byteArray = ByteArray(pcm.size * 2) // 每个 Short 占 2 字节
-                    for (i in pcm.indices) {
-                        val sVal = pcm[i]
-                        byteArray[i * 2] = (sVal and 0xFF).toByte()
-                        byteArray[i * 2 + 1] = ((sVal.toInt() shr 8) and 0xFF).toByte()
-                    }
-                    val fos = FileOutputStream(pcmAudioFile, true)
-                    BufferedOutputStream(fos).use { bos ->
-                        bos.write(byteArray)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(kTag, "音频播放协程异常: ${e.message}")
-            } finally {
-                audioTrack?.let {
-                    try {
-                        it.stop()
-                        it.release()
-                    } catch (e: Exception) {
-                        Log.w(kTag, "释放 AudioTrack 异常: ${e.message}")
-                    }
-                }
-                audioTrack = null
-            }
-        }
-    }
-
     private fun stopIntercomAudio() {
+        intercomPlayer?.stop()
+        intercomPlayer = null
         isIntercomAudio = false
-        receivedPcmPlayJob?.cancel()
-        receivedPcmPlayJob = null
+        flushRawAudioFile()
+        receivedRawChannel.clear()
         Log.d(kTag, "stopIntercomAudio: 停止语音对讲")
     }
 
     private fun saveRawAudioFile() {
-        Log.d(kTag, "saveRawAudioFile(): 音频原始裸流保存协程启动...")
         receivedRawSaveJob = lifecycleScope.launch(Dispatchers.IO) {
-            while (isActive && isIntercomAudio) {
-                try {
+            // 文件流只开一次
+            BufferedOutputStream(FileOutputStream(rawAudioFile, true)).use { bos ->
+                while (isActive && isIntercomAudio) {
                     val rawData = withTimeoutOrNull(100) {
                         receivedRawChannel.receive()
-                    } ?: continue  // 超时后继续循环
-                    val fos = FileOutputStream(rawAudioFile, true)
-                    BufferedOutputStream(fos).use { bos ->
-                        bos.write(rawData)
-                    }
-                } catch (e: InterruptedException) {
-                    e.printStackTrace()
-                    break
-                } catch (e: Exception) {
-                    Log.e(kTag, "raw audio save error", e)
+                    } ?: continue
+                    bos.write(rawData)
                 }
+                bos.flush()
             }
         }
     }
@@ -484,8 +373,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         stopIntercomAudio()
         flushRawAudioFile()
 
-        // 关闭所有 channel
-        receivedPcmChannel.close()
         receivedRawChannel.close()
     }
 }
