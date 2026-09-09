@@ -20,7 +20,9 @@ class MP4Wrapper private constructor(private val outputPath: String) {
         private const val MIMETYPE_VIDEO_H265 = MediaFormat.MIMETYPE_VIDEO_HEVC
         private const val MIMETYPE_AUDIO_AAC = MediaFormat.MIMETYPE_AUDIO_AAC
 
-        /** 输出缓冲区大小：覆盖常见 1080p I 帧 + 余量 */
+        /**
+         * 输出缓冲区大小：覆盖常见 1080p I 帧 + 余量
+         * */
         private const val MAX_SAMPLE_SIZE = 2 * 1024 * 1024
 
         /**
@@ -50,7 +52,9 @@ class MP4Wrapper private constructor(private val outputPath: String) {
     private var videoTrackIndex = -1
     private var audioTrackIndex = -1
 
-    /** 是否等待音频轨道（两轨齐了才 start） */
+    /**
+     * 是否等待音频轨道（两轨齐了才 start）
+     * */
     private var expectAudioTrack = true
 
     // 每轨道上一个已写入的 pts，MediaMuxer 要求单调递增
@@ -176,7 +180,9 @@ class MP4Wrapper private constructor(private val outputPath: String) {
 
     private fun checkAudioPts(ptsUs: Long): Boolean {
         val ok = ptsUs > lastAudioPtsUs
-        if (ok) lastAudioPtsUs = ptsUs
+        if (ok) {
+            lastAudioPtsUs = ptsUs
+        }
         return ok
     }
 
