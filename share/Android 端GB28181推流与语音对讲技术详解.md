@@ -36,7 +36,30 @@ GB/T 28181 推流解决方案，目标如下：
 
 ### 2.1 整体通信模型
 
-![整体通信模型](整体通信模型.jpg)
+```mermaid
+flowchart LR
+    subgraph Device["Android 前端设备（本 SDK）"]
+        A1["SIP 信令<br/>eXosip2 · TCP 5060"]
+        A2["媒体处理<br/>Camera2 + GL + MediaCodec<br/>AudioRecord + G.711"]
+        A3["PS 封装 + RTP 发送"]
+    end
+
+    subgraph Platform["GB/T 28181 中心平台"]
+        B1["SIP 服务器<br/>注册 / 目录 / 信令"]
+        B2["媒体流服务器<br/>RTP 收流（SDP 指定 IP:Port）"]
+    end
+
+    subgraph Client["平台客户端"]
+        C1["实时预览 / 语音对讲 / 云台控制"]
+    end
+
+    A1 <-->|" REGISTER / 401 / 200 OK<br/>INVITE / MESSAGE / NOTIFY / BYE "| B1
+    A2 --> A3
+    A3 -->|" RTP over UDP / TCP<br/>PS 封装（视频 + 音频） "| B2
+    B1 --- B2
+    B1 <-->|" 点播 / 对讲 / 查询指令 "| C1
+    B2 -->|" 转发媒体流 "| C1
+```
 
 ### 2.2 关键信令流程
 
@@ -78,11 +101,87 @@ GB/T 28181 推流解决方案，目标如下：
 
 ### 2.3 SIP流程时序图
 
-![流程时序图](流程时序图.jpg)
+```mermaid
+sequenceDiagram
+    autonumber
+    participant D as Android 设备
+    participant S as SIP 服务器
+    participant M as 媒体流服务器
+    Note over D, S: 一、设备注册（Digest 认证）
+    D ->> S: REGISTER（无认证头）
+    S -->> D: 401 Unauthorized（WWW-Authenticate: realm / nonce）
+    D ->> S: REGISTER（Authorization: Digest response）
+    S -->> D: 200 OK（Expires: 7200）
+
+    loop 每 30 秒
+        D ->> S: MESSAGE（MANSCDP+xml Keepalive）
+        S -->> D: 200 OK
+    end
+
+    Note over D, S: 二、目录 / 设备信息查询
+    S ->> D: MESSAGE（CmdType: Catalog / DeviceInfo）
+    D -->> S: 200 OK
+    D ->> S: MESSAGE（Catalog / DeviceInfo 响应）
+    S -->> D: 200 OK
+    Note over D, M: 三、实时视频点播
+    S ->> D: INVITE + SDP（video / PS / 90000，收流 IP:Port）
+    D -->> S: 200 OK + SDP
+    S ->> D: ACK
+    D ->> M: RTP（PS 封装的视频 + 音频）
+    Note right of D: 事件码 2100，开始编码推流
+    Note over D, S: 四、语音对讲（Broadcast）
+    S ->> D: NOTIFY（CmdType: Broadcast）
+    D -->> S: 200 OK
+    D ->> S: INVITE + SDP（PCMU/8000 或 PCMA/8000，setup:active）
+    S -->> D: 200 OK + SDP（平台 TCP IP:Port）
+    D ->> S: ACK，并连接平台 TCP 地址
+    S ->> D: G.711 音频流（TCP 回传）
+    Note right of D: 事件码 2200，解码为 PCM 播放
+    Note over D, S: 五、会话终止
+    S ->> D: BYE
+    D -->> S: 200 OK
+    Note right of D: 事件码 2101 / 2107，停止推流并释放资源
+```
 
 ### 2.4 推流整体流程图
 
-![整体流程图](整体流程图.jpg)
+```mermaid
+flowchart TD
+    subgraph Cap["采集与编码（encoder 模块 · Java）"]
+        V1["Camera2 采集"] --> V2["OpenGL ES 渲染<br/>旋转 / 缩放 / 水印叠加"]
+        V2 --> V3["MediaCodec 硬编<br/>H.264 / H.265"]
+        A1["AudioRecord 采集 PCM<br/>8kHz / Mono / 16bit"] --> A2["G.711 A 律 / μ 律编码<br/>160 样本 = 20ms"]
+    end
+
+    subgraph Mux["PS 封装与发送（pusher 模块 · C++）"]
+        N1["格式归一化<br/>AnnexB 直通 / AVCC 转 AnnexB"]
+        N2["时间戳转换<br/>pts_us / 1000 * 90 → 90kHz"]
+        N3["NALU 拆分 + 参数集缓存<br/>SPS / PPS（H.265 另含 VPS）"]
+        N4{"是否 IDR 帧？"}
+        N5["组帧：VPS + SPS + PPS + IDR<br/>附加 System Header + PSM"]
+        N6["组帧：P 帧<br/>首帧非 IDR 则丢弃"]
+        N7["PES 封装"]
+        N8["PS 包封装<br/>Pack Header + PES"]
+        N9{"PES 载荷 > 1300 字节？"}
+        N10["RTP 分片发送<br/>末片置 marker 位"]
+        N11["单包发送"]
+    end
+
+    V3 -->|" ByteBuffer + size + ptsUs<br/>JNI 零拷贝 "| N1
+    N1 --> N2 --> N3 --> N4
+    N4 -->|" 是 "| N5 --> N7
+    N4 -->|" 否 "| N6 --> N7
+    A2 -->|" pushAudioEncodedFrame "| N7
+    N7 --> N8 --> N9
+    N9 -->|" 是 "| N10
+    N9 -->|" 否 "| N11
+    N10 --> T["RTP 发送（按 SDP 协商选择传输方式）"]
+    N11 --> T
+    T -->|" UDP "| U["sendto 发送"]
+    T -->|" TCP "| W["4 字节头 $ + channel + len，再发 RTP 包"]
+    U --> P["平台媒体流服务器"]
+    W --> P
+```
 
 ## 3、Android端整体架构
 
@@ -101,34 +200,69 @@ GB/T 28181 推流解决方案，目标如下：
 * **音频**：AudioRecord 采集 PCM → G.711 μ/A 律编码 → PS 封装 → RTP 发送
 * **对讲**：接收平台 G.711 → 环形缓冲 → Native 解码 PCM → AudioTrack 播放（同时回调原始裸流落盘）
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│  ① 应用层（app 模块 · Kotlin）                                │
-│   PermissionActivity / MainActivity / ParameterConfigDialog  │
-│   NetworkHelper / PusherApplication                         │
-└───────────────┬─────────────────────────────────────────────┘
-                │ 编码器控制
-┌───────────────▼─────────────────────────────────────────────┐
-│  ② 采集与编码层（encoder 模块 · Java）                         │
-│   VideoEncoder(Camera2+GL+MediaCodec)   AudioEncoder(G.711)  │
-└───────────────┬─────────────────────────────────────────────┘
-                │ ByteBuffer 视频帧 / G.711 音频帧 / ShortArray PCM
-┌───────────────▼─────────────────────────────────────────────┐
-│  ③ 国标协议与媒体封装层（pusher 模块 · Kotlin + C++）            │
-│   Kotlin API / JNI / SIP 子系统 / 媒体子系统                  │
-└───────────────┬─────────────────────────────────────────────┘
-                │ SIP 信令 / RTP 媒体流（eXosip2 / osip2）
-┌───────────────▼─────────────────────────────────────────────┐
-│  ④ 第三方 Native 依赖（jniLibs）                              │
-│   libeXosip2.so / libosip2.so / libosipparser2.so            │
-└─────────────────────────────────────────────────────────────┘
-```
+```mermaid
+flowchart TD
+    subgraph L1["① 应用层（app 模块 · Kotlin）"]
+        A1["PermissionActivity / MainActivity / ParameterConfigDialog"]
+        A2["NetworkHelper / PusherApplication"]
+    end
 
-![整体架构](整体架构.jpg)
+    subgraph L2["② 采集与编码层（encoder 模块 · Java）"]
+        B1["VideoEncoder<br/>Camera2 + GL + MediaCodec（H.264 / H.265）"]
+        B2["AudioEncoder<br/>AudioRecord + G.711"]
+    end
+
+    subgraph L3["③ 国标协议与媒体封装层（pusher 模块 · Kotlin + C++）"]
+        C1["Kotlin API<br/>GB28181Pusher / SipParameter / SipEventCallback / IntercomPlayer"]
+        C2["JNI 入口<br/>GB28181Pusher.cpp / java_callback.cpp"]
+        C3["SIP 子系统<br/>sip_manager / register_manager / heartbeat_manager / stream_manager"]
+        C4["媒体子系统<br/>ps_muxer / header_builder / frame_splitter / rtp_sender / audio"]
+    end
+
+    subgraph L4["④ 第三方 Native 依赖（jniLibs）"]
+        D1["libosipparser2.so → libosip2.so → libeXosip2.so"]
+    end
+
+    A1 -->|" 编码器 / 录音控制 "| B1
+    A1 -->|" 编码器 / 录音控制 "| B2
+    B1 -->|" ByteBuffer 视频帧 + size + ptsUs "| C2
+    B2 -->|" G.711 音频帧 / ShortArray PCM "| C2
+    C1 --> C2
+    C2 --> C3
+    C2 --> C4
+    C3 -->|" SIP 信令 "| D1
+    C4 -->|" RTP 媒体流 "| P["GB/T 28181 中心平台"]
+    C4 -->|" 下行 G.711 → PCM "| A1
+```
 
 ## 4、PS（MPEG-2）流数据结构
 
-![流数据结构](流数据结构.jpg)
+一个完整的发送单元是「RTP 包」，其载荷为 PS 包，PS 包的载荷为 PES 包：
+
+```mermaid
+flowchart TD
+    subgraph RTPLayer["RTP 层（rtp_sender.cpp）"]
+        R2["TCP 模式附加头（4 字节）<br/>0x24（$）+ channel_id + length（大端）"]
+        R1["RTP Header（12 字节）<br/>V=2 · M（marker）· PT · Seq · Timestamp（90kHz）· SSRC"]
+    end
+
+    subgraph PSPacket["MPEG-2 PS 包（单个 RTP 载荷 ≤ 1400 字节）"]
+        P1["Pack Header（14 字节）<br/>起始码 00 00 01 BA + SCR + MuxRate"]
+        P2["System Header（仅 IDR 帧）<br/>起始码 00 00 01 BB"]
+        P3["PSM（仅 IDR 帧）<br/>起始码 00 00 01 BC<br/>视频 Stream Type 0x1B（H.264）/ 0x24（H.265），音频 0x91"]
+        P4["PES 包（可分片，Payload ≤ 1300 字节）"]
+    end
+
+    subgraph PESPacket["PES 包结构"]
+        E1["起始码 00 00 01 + Stream ID<br/>视频 0xE0 · 音频 0xBD（私有流）"]
+        E2["PES Header<br/>包长度 + 标志位 + PTS（90kHz）"]
+        E3["载荷<br/>视频：VPS / SPS / PPS + NALU（AnnexB）<br/>音频：G.711 帧"]
+    end
+
+    R2 --> R1 --> P1
+    P1 --> P2 --> P3 --> P4
+    P4 --> E1 --> E2 --> E3
+```
 
 ## 5、推流实现详解
 
@@ -539,11 +673,11 @@ UI 依赖的 C++ 核心库。
 * 注册/注销、启停推流、语音对讲控制；
 * 自定义回调（如信令状态、网络异常、PCM裸流、G711压缩音频流）。
 
-此设计为后续向 Linux、Windows、嵌入式系统等平台迁移奠定基础。
+此设计为后续向 Linux/Windows、嵌入式系统等平台迁移奠定基础。
 
-### 7.2 Linux 平台移植
+### 7.2 Linux/Windows 平台移植
 
-将 Android 平台的 GB28181 推流功能完整移植到 Linux 系统，需基于 Qt5 进行开发，并集成以下关键组件：
+将 Android 平台的 GB28181 推流功能完整移植到 Linux/Windows 系统，需基于 Qt5 进行开发，并集成以下关键组件：
 
 * OpenCV：用于视频画面采集；
 * FFmpeg：用于将 OpenCV 采集到的画面数据（Mat）编码为 H.264（软编码）。
@@ -552,15 +686,3 @@ UI 依赖的 C++ 核心库。
 该版本适用于 NVR 边缘节点、PC 推流代理、开发调试等场景。
 
 源码地址：[GB28181Client](https://gitee.com/AndroidCoderPeng/GB28181Client)
-
-### 7.3 ARM 开发板
-
-针对资源受限的 ARM 架构嵌入式平台（如 RK3568、Hi3516、树莓派等），采用 纯 C++14 实现，最大限度减少运行时依赖：
-
-* OpenCV：用于视频画面采集；
-* FFmpeg：用于将 OpenCV 采集到的画面数据（Mat）编码为 H.264（软编码）。
-* 回调机制：通过 纯虚函数接口 + std::function 实现平台无关的事件通知，避免 Qt 或 JNI 依赖
-
-该版本适用于低功耗、高稳定性的边缘推流需求。
-
-源码地址：[GB28181Console](https://gitee.com/AndroidCoderPeng/GB28181Console)
