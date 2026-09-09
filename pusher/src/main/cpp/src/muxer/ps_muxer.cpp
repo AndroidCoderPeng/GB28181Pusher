@@ -307,9 +307,6 @@ void PsMuxer::build_ps_packet(const uint8_t *payload,
 
     if (_muxer_callback) {
         _muxer_callback(ps_pkt.data(), ps_pkt.size(), is_key_frame, pts_90k, is_last);
-    } else {
-        // 未设置输出回调时包被丢弃，通常是还没建立会话就推流
-        Logger::tag(LOG_TAG).w("callback is null, ps packet dropped");
     }
 }
 
