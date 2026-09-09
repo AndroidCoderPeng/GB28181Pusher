@@ -61,7 +61,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var isRegistered = false
 
     // 相机 + 编码器
-    private val codecType = VideoCodecType.H264
+    private var selectedCodec = VideoCodecType.H264
     private var videoEncoder: VideoEncoder? = null
     private var watermarkController: WatermarkController? = null
 
@@ -105,20 +105,20 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }.getOrNull()
         }
 
-        // 默认选择H264编码
-        binding.radioGroup.check(R.id.h264RadioButton)
-        GB28181Pusher.setVideoCodec(codecType.name)
-
         val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
         rawAudioFile = createAudioFile(audioDir, "AUD_${timeStamp}.raw")
+
+        // 默认选择H264编码
+        binding.radioGroup.check(R.id.h264RadioButton)
+        GB28181Pusher.setVideoCodec(selectedCodec.name)
 
         val config = VideoEncoderConfig.Builder()
             .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
             .setWidth(720)
             .setHeight(1280)
             .setFrameRate(25)
-            .setBitrate(2_000_000)
+            .setBitrate(2_500_000)
             .setIFrameInterval(1)
             .build()
         val watermarkFilter = WatermarkFilter().apply {
@@ -131,7 +131,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             config,
             binding.textureView,
             watermarkFilter,
-            codecType,
+            selectedCodec,
             object : VideoDataCallback {
                 override fun onFrameEncoded(
                     buffer: ByteBuffer,
@@ -176,15 +176,32 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         }
 
         binding.radioGroup.setOnCheckedChangeListener { group, checkedId ->
-            when (checkedId) {
-                R.id.h264RadioButton -> {
-
-                }
-
-                R.id.h265RadioButton -> {
-
-                }
+            val newCodec = when (checkedId) {
+                R.id.h264RadioButton -> VideoCodecType.H264
+                R.id.h265RadioButton -> VideoCodecType.H265
+                else -> return@setOnCheckedChangeListener
             }
+            if (newCodec == selectedCodec) {
+                return@setOnCheckedChangeListener
+            }
+
+            // 已注册状态下禁止切换，回滚UI选中项
+            if (isRegistered) {
+                "请先注销当前推流再切换编码".show(context)
+                val id = if (selectedCodec == VideoCodecType.H264) {
+                    R.id.h264RadioButton
+                } else {
+                    R.id.h265RadioButton
+                }
+                group.check(id)
+                return@setOnCheckedChangeListener
+            }
+
+            selectedCodec = newCodec
+            // 通知native层切换封装类型
+            GB28181Pusher.setVideoCodec(selectedCodec.name)
+            // 更新编码器类型，下次开始推流（2100）时懒加载生效，预览不中断
+            videoEncoder?.setCodecType(newCodec)
         }
 
         binding.configButton.setOnClickListener {

@@ -58,7 +58,7 @@ import java.util.Objects;
 public class VideoEncoder {
     private static final String TAG = "VideoEncoder";
 
-    private final VideoCodecType mCodecType;
+    private volatile VideoCodecType mCodecType;
     private static final int BITRATE_MODE_CBR = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
 
     private static final int TIMEOUT_US = 10_000;
@@ -477,6 +477,21 @@ public class VideoEncoder {
      */
     public WatermarkController getWatermarkController() {
         return mGlLayer.getWatermarkController();
+    }
+
+    /**
+     * 更新硬编码器类型（仅在未编码状态下可调用）
+     *
+     * <p>MediaCodec为懒加载，此修改会在下次 {@link #setEncodingEnable(boolean)} 时生效，
+     * 不影响当前相机预览。</p>
+     */
+    public void setCodecType(@NonNull VideoCodecType codecType) {
+        Objects.requireNonNull(codecType, "VideoCodecType must not be null");
+        if (mState == EncoderState.STARTING || mState == EncoderState.ENCODING || mState == EncoderState.STOPPING) {
+            throw new IllegalStateException("Cannot switch codec while encoding, state=" + mState);
+        }
+        Log.d(TAG, "setCodecType: " + mCodecType + " -> " + codecType);
+        mCodecType = codecType;
     }
 
     private void closeCameraSession() {
