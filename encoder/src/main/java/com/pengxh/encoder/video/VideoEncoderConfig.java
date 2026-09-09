@@ -137,6 +137,9 @@ public class VideoEncoderConfig {
 
         /**
          * 设置平均码率，bit/s，必须 > 0
+         * <li>
+         * 视频比特率 480P: 1-2 Mbps, 720P: 2-3 Mbps, 1080P: 3-6 Mbps
+         * </li>
          */
         public Builder setBitrate(@IntRange(from = 1) int bitrate) {
             checkArgument(bitrate > 0, "bitrate must be > 0");

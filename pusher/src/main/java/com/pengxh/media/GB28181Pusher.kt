@@ -20,7 +20,7 @@ object GB28181Pusher {
      */
     external fun unregister()
 
-    external fun setVideoCodec(codecType: String = "H.264")
+    external fun setVideoCodec(codecType: String = "H264")
 
     /**
      * @param bytes 编码后的数据，AVCC / AnnexB 均可
