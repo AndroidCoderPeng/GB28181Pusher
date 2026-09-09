@@ -14,8 +14,9 @@ import com.pengxh.encoder.audio.AudioCodecType
 import com.pengxh.encoder.audio.AudioDataCallback
 import com.pengxh.encoder.audio.AudioEncoder
 import com.pengxh.encoder.audio.AudioEncoderConfig
-import com.pengxh.encoder.video.H264DataCallback
-import com.pengxh.encoder.video.H264Encoder
+import com.pengxh.encoder.video.VideoCodecType
+import com.pengxh.encoder.video.VideoDataCallback
+import com.pengxh.encoder.video.VideoEncoder
 import com.pengxh.encoder.video.VideoEncoderConfig
 import com.pengxh.encoder.video.gl.WatermarkController
 import com.pengxh.encoder.video.gl.WatermarkFilter
@@ -60,7 +61,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var isRegistered = false
 
     // 相机 + 编码器
-    private var videoEncoder: H264Encoder? = null
+    private var videoEncoder: VideoEncoder? = null
     private var watermarkController: WatermarkController? = null
 
     // 上行音频
@@ -123,12 +124,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             setLocation("北京市海淀区永定路52号")
             setShowTime(true)
         }
-        videoEncoder = H264Encoder(
+        videoEncoder = VideoEncoder(
             this,
             config,
             binding.textureView,
             watermarkFilter,
-            object : H264DataCallback {
+            VideoCodecType.H264,
+            object : VideoDataCallback {
                 override fun onFrameEncoded(
                     buffer: ByteBuffer,
                     size: Int,

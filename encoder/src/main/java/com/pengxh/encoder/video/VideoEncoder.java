@@ -37,13 +37,13 @@ import java.util.Collections;
 import java.util.Objects;
 
 /**
- * H.264 编码引擎，基于 Camera2 + OpenGL + MediaCodec
+ * 编码引擎，基于 Camera2 + OpenGL + MediaCodec
  *
  * <p>数据流：Camera2 → SurfaceTexture(OES) → OpenGL(Filter 管线) → MediaCodec 硬编码</p>
  *
  * <p>功能特性：
  * <ul>
- *   <li>硬编码 H.264 视频</li>
+ *   <li>硬编码视频</li>
  *   <li>相机帧经 OpenGL 层处理后再编码，便于后续叠加滤镜/水印/旋转</li>
  *   <li>支持动态启动/停止编码</li>
  *   <li>编码参数通过 {@link VideoEncoderConfig} 注入，可灵活配置分辨率、帧率、码率、关键帧间隔</li>
@@ -58,7 +58,7 @@ import java.util.Objects;
 public class VideoEncoder {
     private static final String TAG = "VideoEncoder";
 
-    private static final String MIME_TYPE_H264 = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private final VideoCodecType mCodecType;
     private static final int BITRATE_MODE_CBR = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
 
     private static final int TIMEOUT_US = 10_000;
@@ -75,7 +75,7 @@ public class VideoEncoder {
     private MediaCodec mCodec;
     private HandlerThread mCodecThread;
     private Handler mCodecHandler;
-    private final H264DataCallback mH264DataCallback;
+    private final VideoDataCallback mDataCallback;
     private final VideoEncoderConfig mConfig;
 
     private final Activity mActivity;
@@ -100,13 +100,15 @@ public class VideoEncoder {
      * @param config      编码参数配置，传 {@code null} 则使用 {@link VideoEncoderConfig#createDefault()}
      * @param textureView 预览用的 TextureView（预览画面由 GL 层渲染输出）
      * @param filter      帧处理滤镜，传 {@code null} 则直通不处理
-     * @param callback    H.264 编码数据回调
+     * @param codecType   硬编码器类型（H.264 / H.265）
+     * @param callback    编码数据回调
      */
-    public VideoEncoder(Activity activity, @Nullable VideoEncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull H264DataCallback callback) {
+    public VideoEncoder(Activity activity, @Nullable VideoEncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull VideoCodecType codecType, @NonNull VideoDataCallback callback) {
         mActivity = activity;
         mConfig = config != null ? config : VideoEncoderConfig.createDefault();
+        mCodecType = Objects.requireNonNull(codecType, "VideoCodecType must not be null");
         mGlLayer = new EglRenderLayer(textureView, filter);
-        mH264DataCallback = Objects.requireNonNull(callback, "H264DataCallback must not be null");
+        mDataCallback = Objects.requireNonNull(callback, "VideoDataCallback must not be null");
     }
 
     /**
@@ -334,7 +336,7 @@ public class VideoEncoder {
 
                 try {
                     MediaFormat format = createVideoFormat();
-                    mCodec = MediaCodec.createEncoderByType(MIME_TYPE_H264);
+                    mCodec = MediaCodec.createEncoderByType(mCodecType.getMimeType());
                     mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                     mCodecSurface = mCodec.createInputSurface();
 
@@ -346,8 +348,8 @@ public class VideoEncoder {
                 } catch (IOException e) {
                     String errorMsg = "Codec initialization failed: " + e.getMessage();
                     Log.e(TAG, errorMsg, e);
-                    if (mH264DataCallback != null) {
-                        mH264DataCallback.onEncoderError(new IllegalStateException(errorMsg, e));
+                    if (mDataCallback != null) {
+                        mDataCallback.onEncoderError(new IllegalStateException(errorMsg, e));
                     }
                     callback.onDone(false);
                 }
@@ -359,7 +361,7 @@ public class VideoEncoder {
      * 创建视频编码格式配置
      */
     private MediaFormat createVideoFormat() {
-        MediaFormat format = MediaFormat.createVideoFormat(MIME_TYPE_H264, mConfig.getWidth(), mConfig.getHeight());
+        MediaFormat format = MediaFormat.createVideoFormat(mCodecType.getMimeType(), mConfig.getWidth(), mConfig.getHeight());
 
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, mConfig.getBitrate());
@@ -416,8 +418,8 @@ public class VideoEncoder {
                             ByteBuffer buf = localCodec.getOutputBuffer(outBufferIndex);
                             if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                                 buf.position(0);
-                                if (mH264DataCallback != null) {
-                                    mH264DataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, true);
+                                if (mDataCallback != null) {
+                                    mDataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, true);
                                 }
                                 localCodec.releaseOutputBuffer(outBufferIndex, false);
                                 continue;
@@ -425,8 +427,8 @@ public class VideoEncoder {
                             if (buf != null && info.size > 0) {
                                 buf.position(0);
                                 boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                                if (mH264DataCallback != null) {
-                                    mH264DataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, key);
+                                if (mDataCallback != null) {
+                                    mDataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, key);
                                 }
                             }
                             localCodec.releaseOutputBuffer(outBufferIndex, false);
@@ -516,8 +518,8 @@ public class VideoEncoder {
 
     private void notifyError(Exception e) {
         Log.e(TAG, "Encoder error", e);
-        if (mH264DataCallback != null) {
-            mH264DataCallback.onEncoderError(e);
+        if (mDataCallback != null) {
+            mDataCallback.onEncoderError(e);
         }
     }
 
