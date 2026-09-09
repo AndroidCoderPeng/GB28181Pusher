@@ -92,9 +92,9 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     Logger::tag(LOG_TAG).i("SipManager initialized successfully");
 }
 
-void SipManager::set_audio_output(bool need_pcm, bool need_g711) {
+void SipManager::set_audio_output(bool need_g711) {
     if (_stream_manager_ptr) {
-        _stream_manager_ptr->set_audio_output(need_pcm, need_g711);
+        _stream_manager_ptr->set_audio_output(need_g711);
     }
 }
 
@@ -178,6 +178,8 @@ void SipManager::shutdown() {
     // 停止事件循环
     stop();
 
+    // 先停掉音频接收/推流线程，再清回调，避免清空后仍被调用
+    _stream_manager_ptr->reset();
     _stream_manager_ptr->set_event_callback({ });
     _stream_manager_ptr->set_pcm_callback({ });
     _stream_manager_ptr->set_g711_callback({ });

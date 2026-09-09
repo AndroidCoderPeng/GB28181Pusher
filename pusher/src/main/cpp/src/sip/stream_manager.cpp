@@ -259,13 +259,14 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
             _g711_callback(buffer, len, decode_type);
         }
 
-        if (_need_pcm.load(std::memory_order_relaxed) && _pcm_callback) {
-            pcm_buffer.resize(len); // 分配PCM缓冲区（需要len个int16_t空间）
-            if (decode_type == 8) {
-                audio_processor::alaw_to_pcm(buffer, len, pcm_buffer.data());
-            } else {
-                audio_processor::ulaw_to_pcm(buffer, len, pcm_buffer.data());
-            }
+        // PCM 必须回传到上层，底层只负责解码不负责播放
+        pcm_buffer.resize(len); // 分配PCM缓冲区（需要len个int16_t空间）
+        if (decode_type == 8) {
+            audio_processor::alaw_to_pcm(buffer, len, pcm_buffer.data());
+        } else {
+            audio_processor::ulaw_to_pcm(buffer, len, pcm_buffer.data());
+        }
+        if (_pcm_callback) {
             _pcm_callback(pcm_buffer.data(), len);
         }
     });

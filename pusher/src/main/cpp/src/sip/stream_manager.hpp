@@ -19,8 +19,7 @@ public:
 
     ~StreamManager() = default;
 
-    void set_audio_output(bool need_pcm, bool need_g711) {
-        _need_pcm.store(need_pcm, std::memory_order_relaxed);
+    void set_audio_output(bool need_g711) {
         _need_g711.store(need_g711, std::memory_order_relaxed);
     }
 
@@ -69,8 +68,7 @@ private:
     std::mutex _audio_mutex;
     std::unique_ptr<AudioReceiver> _audio_receiver_ptr;
 
-    std::atomic<bool> _need_pcm{true};
-    std::atomic<bool> _need_g711{true};
+    std::atomic<bool> _need_g711{false};
 
     // 只释放音频接收器
     void release_audio_receiver();

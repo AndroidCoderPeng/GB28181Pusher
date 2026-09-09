@@ -52,7 +52,7 @@ object GB28181Pusher {
      */
     external fun pushAudioEncodedFrame(data: ByteArray, ptsUs: Long)
 
-    external fun setAudioOutput(needPcm: Boolean, needG711: Boolean)
+    external fun setAudioOutput(needG711: Boolean)
 
     external fun releaseMuxer()
 

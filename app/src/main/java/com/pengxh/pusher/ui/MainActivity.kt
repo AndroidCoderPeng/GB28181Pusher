@@ -149,21 +149,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         watermarkController = videoEncoder?.watermarkController
     }
 
-    private fun createAudioFile(dir: File, name: String): File = File(dir, name).apply {
-        try {
-            if (!exists()) {
-                createNewFile()
-            }
-        } catch (e: IOException) {
-            Log.e(kTag, "创建音频文件失败: $name", e)
-        }
-    }
-
     override fun initEvent() {
         binding.saveRawAudioCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
             saveRawAudioEnabled = isChecked
+            // 同步 native 层开关，中途切换立即生效
+            GB28181Pusher.setAudioOutput(isChecked)
             if (!isChecked) {
-                // 取消勾选：停掉落盘协程并清空残留数据
+                // 停掉落盘协程并清空残留数据
                 flushRawAudioFile()
                 receivedRawChannel.clear()
             }
@@ -364,7 +356,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             return
         }
 
-        GB28181Pusher.setAudioOutput(needPcm = true, needG711 = true)
+        GB28181Pusher.setAudioOutput(saveRawAudioEnabled)
         val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
         val encoder = AudioEncoder(this, config, object : AudioDataCallback {
             override fun onFrameEncoded(g711: ByteArray, ptsUs: Long) {
@@ -392,6 +384,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         receivedRawChannel.clear()   // 清空残留
     }
 
+    /**
+     * 保存 G.711 音频数据到文件
+     */
     private fun saveRawAudioFile() {
         if (!saveRawAudioEnabled) {
             return
