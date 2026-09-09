@@ -2,6 +2,7 @@ package com.pengxh.pusher.ui
 
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
+import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -14,8 +15,8 @@ import com.pengxh.encoder.audio.AudioCodecType
 import com.pengxh.encoder.audio.AudioDataCallback
 import com.pengxh.encoder.audio.AudioEncoder
 import com.pengxh.encoder.audio.AudioEncoderConfig
+import com.pengxh.encoder.video.FrameDataCallback
 import com.pengxh.encoder.video.VideoCodecType
-import com.pengxh.encoder.video.VideoDataCallback
 import com.pengxh.encoder.video.VideoEncoder
 import com.pengxh.encoder.video.VideoEncoderConfig
 import com.pengxh.encoder.video.gl.WatermarkController
@@ -129,24 +130,34 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             binding.textureView,
             watermarkFilter,
             selectedCodec,
-            object : VideoDataCallback {
-                override fun onFrameEncoded(
-                    buffer: ByteBuffer,
-                    size: Int,
-                    ptsUs: Long,
-                    isKeyFrame: Boolean
-                ) {
-                    GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
-                }
-
-                override fun onEncoderError(e: Exception) {
-                    e.printStackTrace()
-                    e.message?.show(context)
-                }
-            }).apply {
+            frameDataCallback
+        ).apply {
             start()
         }
         watermarkController = videoEncoder?.watermarkController
+    }
+
+    /**
+     * 视频编码回调
+     */
+    private val frameDataCallback = object : FrameDataCallback {
+        override fun onFrameEncoded(
+            buffer: ByteBuffer,
+            size: Int,
+            ptsUs: Long,
+            isKeyFrame: Boolean
+        ) {
+            GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
+        }
+
+        override fun onVideoOutputFormatChanged(format: MediaFormat) {
+
+        }
+
+        override fun onEncoderError(e: Exception) {
+            e.printStackTrace()
+            e.message?.show(context)
+        }
     }
 
     override fun initEvent() {
