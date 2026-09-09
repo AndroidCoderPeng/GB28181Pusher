@@ -2,15 +2,15 @@
 // Created by pengx on 2026/2/11.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_H264_SPLITTER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_H264_SPLITTER_HPP_
+#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_FRAME_SPLITTER_HPP_
+#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_FRAME_SPLITTER_HPP_
 
 #include <cstdint>
 #include <vector>
 
 #include "src/global_definition.hpp"
 
-namespace h264_splitter {
+namespace frame_splitter {
     enum class H264Format {
         Unknown,
         AnnexB, //00 00 00 01 或 00 00 01 起始码
@@ -44,4 +44,4 @@ namespace h264_splitter {
     bool avcc_to_annex_b(const uint8_t *avcc, size_t avcc_size, std::vector<uint8_t> &annex_b);
 }
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_H264_SPLITTER_HPP_
+#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_FRAME_SPLITTER_HPP_

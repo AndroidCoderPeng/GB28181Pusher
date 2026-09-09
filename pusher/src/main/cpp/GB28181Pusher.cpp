@@ -12,7 +12,7 @@
 #include "src/audio/audio_processor.hpp"
 #include "src/muxer/ps_muxer.hpp"
 #include "src/sip/sip_manager.hpp"
-#include "src/video/h264_splitter.hpp"
+#include "src/video/frame_splitter.hpp"
 #include "src/logger.hpp"
 
 #define LOG_TAG "JNI-GB28181Pusher"
@@ -70,15 +70,15 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
     // 90kHz = 90/1000 μs，先除法避免溢出
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
-    auto format = h264_splitter::detect_format(h264_buffer.data(), len);
-    if (format == h264_splitter::H264Format::AnnexB) {
+    auto format = frame_splitter::detect_format(h264_buffer.data(), len);
+    if (format == frame_splitter::H264Format::AnnexB) {
         PsMuxer::get()->write_video_frame(h264_buffer.data(), len, pts_90kHz);
         return;
     }
 
-    if (format == h264_splitter::H264Format::Avcc) {
+    if (format == frame_splitter::H264Format::Avcc) {
         std::vector<uint8_t> annex_b;
-        if (!h264_splitter::avcc_to_annex_b(h264_buffer.data(), len, annex_b)) {
+        if (!frame_splitter::avcc_to_annex_b(h264_buffer.data(), len, annex_b)) {
             Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }
@@ -113,15 +113,15 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
     std::vector<uint8_t> h264_buffer(src, src + data_size);
     const auto length = h264_buffer.size();
 
-    auto format = h264_splitter::detect_format(h264_buffer.data(), length);
-    if (format == h264_splitter::H264Format::AnnexB) {
+    auto format = frame_splitter::detect_format(h264_buffer.data(), length);
+    if (format == frame_splitter::H264Format::AnnexB) {
         PsMuxer::get()->write_video_frame(h264_buffer.data(), length, pts_90kHz);
         return;
     }
 
-    if (format == h264_splitter::H264Format::Avcc) {
+    if (format == frame_splitter::H264Format::Avcc) {
         std::vector<uint8_t> annex_b;
-        if (!h264_splitter::avcc_to_annex_b(h264_buffer.data(), length, annex_b)) {
+        if (!frame_splitter::avcc_to_annex_b(h264_buffer.data(), length, annex_b)) {
             Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }

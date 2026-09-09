@@ -9,7 +9,7 @@
 #include <string>
 
 #include "src/muxer/header_builder.hpp"
-#include "src/video/h264_splitter.hpp"
+#include "src/video/frame_splitter.hpp"
 #include "src/logger.hpp"
 #include "src/rtp_sender.hpp"
 
@@ -155,7 +155,7 @@ void PsMuxer::write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90
     std::lock_guard<std::mutex> lock(_muxer_mutex);
 
     std::vector<NALU> nalu_vector{ };
-    const size_t nalu_count = h264_splitter::split_frame(h264, len, nalu_vector);
+    const size_t nalu_count = frame_splitter::split_frame(h264, len, nalu_vector);
     if (nalu_count == 0) {
         Logger::tag(LOG_TAG).w("H.264 frame is empty, frame dropped");
         return;

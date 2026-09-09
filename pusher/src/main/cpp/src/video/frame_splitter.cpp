@@ -2,7 +2,7 @@
 // Created by pengx on 2026/2/11.
 //
 
-#include "h264_splitter.hpp"
+#include "frame_splitter.hpp"
 
 #include <string>
 
@@ -10,7 +10,7 @@
 
 #define LOG_TAG "JNI-H264Splitter"
 
-namespace h264_splitter {
+namespace frame_splitter {
     size_t split_frame(const uint8_t *frame, size_t frame_size, std::vector<NALU> &nalu_vector) {
         if (frame == nullptr || frame_size == 0) {
             return 0;

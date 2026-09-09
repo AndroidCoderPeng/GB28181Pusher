@@ -35,7 +35,7 @@ set(BASE_SOURCES
 
 # 视频模块源文件
 set(VIDEO_SOURCES
-        src/video/h264_splitter.cpp
+        src/video/frame_splitter.cpp
 )
 
 # 音频模块源文件
