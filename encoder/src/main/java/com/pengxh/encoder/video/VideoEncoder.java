@@ -75,7 +75,7 @@ public class VideoEncoder {
     private MediaCodec mCodec;
     private HandlerThread mCodecThread;
     private Handler mCodecHandler;
-    private final VideoDataCallback mDataCallback;
+    private final FrameDataCallback mDataCallback;
     private final VideoEncoderConfig mConfig;
 
     private final Activity mActivity;
@@ -103,7 +103,7 @@ public class VideoEncoder {
      * @param codecType   硬编码器类型（H.264 / H.265）
      * @param callback    编码数据回调
      */
-    public VideoEncoder(Activity activity, @Nullable VideoEncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull VideoCodecType codecType, @NonNull VideoDataCallback callback) {
+    public VideoEncoder(Activity activity, @Nullable VideoEncoderConfig config, @NonNull TextureView textureView, @Nullable EglRenderFilter filter, @NonNull VideoCodecType codecType, @NonNull FrameDataCallback callback) {
         mActivity = activity;
         mConfig = config != null ? config : VideoEncoderConfig.createDefault();
         mCodecType = Objects.requireNonNull(codecType, "VideoCodecType must not be null");
@@ -432,6 +432,11 @@ public class VideoEncoder {
                                 }
                             }
                             localCodec.releaseOutputBuffer(outBufferIndex, false);
+                        } else if (outBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                            Log.d(TAG, "drainOutput: output format changed: " + localCodec.getOutputFormat());
+                            if (mDataCallback != null) {
+                                mDataCallback.onVideoOutputFormatChanged(localCodec.getOutputFormat());
+                            }
                         }
                     } catch (IllegalStateException ise) {
                         // STOPPING状态下抛出此异常属于正常停止流程，不打印error堆栈
