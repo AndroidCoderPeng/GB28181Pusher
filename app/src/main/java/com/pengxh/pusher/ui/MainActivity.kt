@@ -73,8 +73,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     // 保存下行音频为文件
     private var receivedRawSaveJob: Job? = null
-    private lateinit var rawAudioFile: File
+    private var rawAudioFile: File? = null
     private val receivedRawChannel = Channel<ByteArray>(50)
+    private var saveRawAudioEnabled = false
 
     @Suppress("DEPRECATION")
     override fun setupTopBarLayout() {
@@ -104,10 +105,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                 gson.fromJson<SipParameter>(json, object : TypeToken<SipParameter>() {}.rawType)
             }.getOrNull()
         }
-
-        val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
-        rawAudioFile = createAudioFile(audioDir, "AUD_${timeStamp}.raw")
 
         // 默认选择H264编码
         binding.radioGroup.check(R.id.h264RadioButton)
@@ -163,6 +160,15 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     override fun initEvent() {
+        binding.saveRawAudioCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
+            saveRawAudioEnabled = isChecked
+            if (!isChecked) {
+                // 取消勾选：停掉落盘协程并清空残留数据
+                flushRawAudioFile()
+                receivedRawChannel.clear()
+            }
+        }
+
         binding.recordCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
             if (isChecked) {
                 // TODO 开始录制音频
@@ -387,21 +393,45 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     private fun saveRawAudioFile() {
+        if (!saveRawAudioEnabled) {
+            return
+        }
         if (receivedRawSaveJob?.isActive == true) {
             Log.w(kTag, "saveRawAudioFile: 落盘协程已在运行，跳过")
             return
         }
         receivedRawSaveJob = lifecycleScope.launch(Dispatchers.IO) {
-            // 文件流只开一次
-            BufferedOutputStream(FileOutputStream(rawAudioFile, true)).use { bos ->
-                // 只依赖协程 isActive，不依赖 isIntercomAudio，避免竞态
+            var bos: BufferedOutputStream? = null
+            try {
                 while (isActive) {
                     val rawData = receivedRawChannel.receive()  // 阻塞式，有数据才写
+                    // 首帧数据到达时才创建文件并打开流，避免产生空文件
+                    if (bos == null) {
+                        val file = rawAudioFile ?: createAudioFile().also {
+                            rawAudioFile = it
+                        }
+                        bos = BufferedOutputStream(FileOutputStream(file, true))
+                    }
                     bos.write(rawData)
                 }
-                bos.flush()
+            } finally {
+                bos?.use { it.flush() }   // 协程被 cancel 也能保证已写入数据落盘
             }
         }
+    }
+
+    private fun createAudioFile(): File {
+        val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
+        val file = File(audioDir, "AUD_${timeStamp}.raw")
+        try {
+            if (!file.exists()) {
+                file.createNewFile()
+            }
+        } catch (e: IOException) {
+            Log.e(kTag, "创建音频文件失败: ${file.name}", e)
+        }
+        return file
     }
 
     private fun flushRawAudioFile() {
