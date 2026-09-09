@@ -15,7 +15,7 @@ import com.pengxh.encoder.audio.AudioDataCallback
 import com.pengxh.encoder.audio.AudioEncoder
 import com.pengxh.encoder.audio.AudioEncoderConfig
 import com.pengxh.encoder.video.H264DataCallback
-import com.pengxh.encoder.video.VideoEncoder
+import com.pengxh.encoder.video.H264Encoder
 import com.pengxh.encoder.video.VideoEncoderConfig
 import com.pengxh.encoder.video.gl.WatermarkController
 import com.pengxh.encoder.video.gl.WatermarkFilter
@@ -26,6 +26,7 @@ import com.pengxh.media.GB28181Pusher
 import com.pengxh.media.IntercomPlayer
 import com.pengxh.media.SipEventCallback
 import com.pengxh.media.SipParameter
+import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
 import com.pengxh.pusher.extensions.clear
 import com.pengxh.pusher.utils.NetworkHelper
@@ -47,6 +48,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     private val kTag = "MainActivity"
     private val context by lazy { this@MainActivity }
+    private val gson by lazy { Gson() }
 
     private var sipParameter: SipParameter? = null
 
@@ -58,7 +60,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var isRegistered = false
 
     // 相机 + 编码器
-    private var videoEncoder: VideoEncoder? = null
+    private var videoEncoder: H264Encoder? = null
     private var watermarkController: WatermarkController? = null
 
     // 上行音频
@@ -97,11 +99,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         val json = SaveKeyValues.getString("sip_parameter", "")
         if (json.isNotBlank()) {
             sipParameter = runCatching {
-                Gson().fromJson<SipParameter>(
-                    json, object : TypeToken<SipParameter>() {}.rawType
-                )
+                gson.fromJson<SipParameter>(json, object : TypeToken<SipParameter>() {}.rawType)
             }.getOrNull()
         }
+
+        // 默认选择H264编码
+        binding.radioGroup.check(R.id.h264RadioButton)
 
         val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
@@ -116,11 +119,11 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             .setIFrameInterval(1)
             .build()
         val watermarkFilter = WatermarkFilter().apply {
-            setCompany("中国航天科工二院北京无线电计量测试研究所")
+            setCompany("中国航天科工第二研究院北京无线电计量测试研究所")
             setLocation("北京市海淀区永定路52号")
             setShowTime(true)
         }
-        videoEncoder = VideoEncoder(
+        videoEncoder = H264Encoder(
             this,
             config,
             binding.textureView,
@@ -147,15 +150,37 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     private fun createAudioFile(dir: File, name: String): File = File(dir, name).apply {
         try {
-            if (!exists()) createNewFile()
+            if (!exists()) {
+                createNewFile()
+            }
         } catch (e: IOException) {
             Log.e(kTag, "创建音频文件失败: $name", e)
         }
     }
 
     override fun initEvent() {
+        binding.recordCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
+            if (isChecked) {
+                // TODO 开始录制音频
+            } else {
+                // TODO 停止录制音频
+            }
+        }
+
         binding.watermarkCheckBox.setOnCheckedChangeListener { _, isChecked ->
             watermarkController?.setEnabled(isChecked)
+        }
+
+        binding.radioGroup.setOnCheckedChangeListener { group, checkedId ->
+            when (checkedId) {
+                R.id.h264RadioButton -> {
+
+                }
+
+                R.id.h265RadioButton -> {
+
+                }
+            }
         }
 
         binding.configButton.setOnClickListener {

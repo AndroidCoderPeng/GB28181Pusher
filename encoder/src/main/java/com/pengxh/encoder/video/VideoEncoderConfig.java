@@ -7,7 +7,7 @@ import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
 
 /**
- * H.264 编码参数配置类（不可变 + Builder 模式）
+ * 编码参数配置类（不可变 + Builder 模式）
  *
  * <p>提供 {@link #createDefault()} 返回与旧版本完全一致的默认参数
  * （1280x720@30fps, 2Mbps, 1s 关键帧, CBR）。</p>

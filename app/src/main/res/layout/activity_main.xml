@@ -7,7 +7,7 @@
     android:orientation="vertical">
 
     <TextureView
-            android:id="@+id/textureView"
+        android:id="@+id/textureView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -36,6 +36,30 @@
             android:text="添加水印"
             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
             android:textColor="@color/white" />
+
+        <RadioGroup
+            android:id="@+id/radioGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/h264RadioButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="H.264编码"
+                android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                android:textColor="@color/white" />
+
+            <RadioButton
+                android:id="@+id/h265RadioButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="H.265编码"
+                android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                android:textColor="@color/white" />
+        </RadioGroup>
 
         <Button
             android:id="@+id/configButton"
