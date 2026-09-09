@@ -1,7 +1,7 @@
 # GB28181Pusher
 
 基于 Android（Java / Kotlin / C++）的 GB/T 28181-2016 国标推流与语音对讲 SDK，
-支持设备注册、目录/状态查询响应、实时视频推流（H.264 + PS + RTP）与双向语音对讲（G.711 A/μ-law）。
+支持设备注册、目录/状态查询响应、实时视频推流（H.264 / H.265 + PS + RTP）与双向语音对讲（G.711 A/μ-law）。
 
 ## 目录
 
@@ -23,31 +23,34 @@
 
 工程由三个 Gradle 模块组成，职责清晰、可独立复用：
 
-| 模块        | 语言           | 职责                                                                         |
-|-----------|--------------|----------------------------------------------------------------------------|
-| `app`     | Kotlin       | 示例应用：权限申请、参数配置、采集/编码/推流/对讲的业务调度                                            |
-| `encoder` | Java         | 采集与编码库：Camera2 + OpenGL ES 渲染 + MediaCodec 硬编 H.264；AudioRecord + G.711 编码 |
-| `pusher`  | Kotlin + C++ | 国标协议库：SIP 信令（eXosip2）、PS 封装、RTP 收发、G.711 编解码                               |
+| 模块        | 语言           | 职责                                                                                  |
+|-----------|--------------|-------------------------------------------------------------------------------------|
+| `app`     | Kotlin       | 示例应用：权限申请、参数配置、采集/编码/推流/对讲的业务调度                                                     |
+| `encoder` | Java         | 采集与编码库：Camera2 + OpenGL ES 渲染 + MediaCodec 硬编（H.264 / H.265）；AudioRecord + G.711 编码 |
+| `pusher`  | Kotlin + C++ | 国标协议库：SIP 信令（eXosip2）、PS 封装（H.264 / H.265）、RTP 收发、G.711 编解码、对讲播放                    |
 
 核心链路：
 
 - **SIP 信令**：基于 eXosip2 实现设备注册（Digest 认证）、心跳保活、实时视频协商、语音对讲协商、目录/状态查询响应
-- **视频链路**：Camera2 采集 → OpenGL ES 渲染（旋转 / 水印）→ MediaCodec 硬件 H.264 编码 → MPEG-2 PS
-  封装 → RTP 分片发送
+- **视频链路**：Camera2 采集 → OpenGL ES 渲染（旋转 / 缩放 / 水印）→ MediaCodec 硬件编码（
+  H.264 / H.265）→ MPEG-2 PS 封装 → RTP 分片发送
 - **音频链路**：AudioRecord 采集 PCM → G.711 μ/A 律编码 → PS 封装 → RTP 发送
-- **对讲链路**：接收平台 G.711 数据 → 环形缓冲 → 解码为 PCM → AudioTrack 播放
+- **对讲链路**：接收平台 G.711 数据 → 环形缓冲 → 解码为 PCM → `IntercomPlayer`（AudioTrack）播放
 
 ## 功能特性
 
 - 设备注册 / 注销（支持 Digest 认证，注册有效期 7200s，心跳间隔 30s）
 - 心跳保活（`MANSCDP+xml` 心跳报文）
-- 实时视频推流（H.264 + MPEG-2 PS + RTP，支持 TCP / UDP，按 SDP 协商结果动态适配）
+- 实时视频推流（H.264 / H.265 + MPEG-2 PS + RTP，支持 TCP / UDP，按 SDP 协商结果动态适配）
+- 运行时切换 H.264 / H.265（`setVideoCodec()` + `VideoEncoder.setCodecType()`，未推流状态下生效）
 - 双向语音对讲（G.711 μ-law / A-law）
-- H.264 格式自动适配：自动探测 AnnexB / AVCC，AVCC 自动转换为 AnnexB
+- 视频格式自动适配：自动探测 AnnexB / AVCC，AVCC 自动转换为 AnnexB；按编码类型分别解析
+  SPS / PPS / VPS
 - 零拷贝视频帧投递（`ByteBuffer` 直传 MediaCodec 输出缓冲）
 - 目录查询（Catalog）、设备信息（DeviceInfo）、设备状态（DeviceStatus）查询响应
 - OpenGL ES 水印叠加（公司名称 / 位置 / 时间，支持运行时开关）
-- 下行音频落盘（`.pcm` 解码后数据 / `.raw` 原始 G.711 裸流）
+- 下行音频双通道输出（解码后 PCM / 原始 G.711 裸流），可通过 `setAudioOutput()` 按需开关
+- 下行音频落盘（`.raw` 原始 G.711 裸流）
 
 ## 工程结构
 
@@ -62,23 +65,27 @@ GB28181Pusher/
 │       │   │   ├── MainActivity.kt              # 相机/编码/推流/对讲调度
 │       │   │   └── ParameterConfigDialog.kt     # SIP 参数配置弹窗（自动填充设备序列号）
 │       │   ├── extensions/                      # Channel 扩展
-│       │   └── utils/NetworkHelper.kt           # 本机 IPv4 地址获取
+│       │   └── utils/
+│       │       ├── NetworkHelper.kt             # 本机 IPv4 地址获取
+│       │       └── RingBuffer.kt                # 下行音频环形缓冲（辅助排查）
 │       └── AndroidManifest.xml                  # 权限声明、入口 Activity
 │
 ├── encoder/                              # 采集与编码库（Java）
 │   └── src/main/java/com/pengxh/encoder/
 │       ├── video/
-│       │   ├── VideoEncoder.java                # Camera2 + GL + MediaCodec 硬编
+│       │   ├── VideoEncoder.java                # Camera2 + GL + MediaCodec 硬编（H.264 / H.265）
 │       │   ├── VideoEncoderConfig.java          # 编码参数（Builder，默认 720x1280@30/2Mbps/1s）
+│       │   ├── VideoCodecType.java              # 编码格式枚举：H264 / H265
 │       │   ├── SizeSelector.java                # 预览与编码尺寸选择
-│       │   ├── H264DataCallback.java            # H.264 零拷贝回调
+│       │   ├── VideoDataCallback.java           # 编码数据回调（ByteBuffer 零拷贝）
 │       │   ├── EncoderState.java                # 编码器状态枚举
 │       │   └── gl/                              # EGL 渲染管线
 │       │       ├── EglCore.java / EglRenderLayer.java / FrameEglRenderer.java
-│       │       ├── ShaderProgram.java / PassThroughFilter.java
+│       │       ├── EglRenderFilter.java         # 帧处理滤镜接口（可插拔）
+│       │       ├── ShaderProgram.java / PassThroughFilter.java / FloatArray.java
 │       │       └── WatermarkFilter.java / WatermarkConfig.java / WatermarkController.java
 │       └── audio/
-│           ├── AudioEncoder.java                # AudioRecord 采集 + G.711 编码
+│           ├── AudioEncoder.java                # AudioRecord 采集 + G.711 编码（生产者-消费者）
 │           ├── AudioEncoderConfig.java          # 默认 8kHz / 单声道 / 16bit / 20ms 一帧
 │           ├── AudioCodecType.java              # G711A / G711U
 │           └── AudioDataCallback.java
@@ -88,7 +95,8 @@ GB28181Pusher/
 │       ├── java/com/pengxh/media/
 │       │   ├── GB28181Pusher.kt                 # 对外 JNI API（单例 object）
 │       │   ├── SipParameter.kt                  # 注册参数
-│       │   └── SipEventCallback.kt              # 事件回调接口
+│       │   ├── SipEventCallback.kt              # 事件回调接口
+│       │   └── IntercomPlayer.kt                # 对讲下行 PCM 播放器（AudioTrack + 缓冲队列）
 │       ├── cpp/
 │       │   ├── CMakeLists.txt                   # 唯一构建脚本，产物 libGB28181Pusher.so
 │       │   ├── GB28181Pusher.cpp                # JNI 入口
@@ -99,9 +107,9 @@ GB28181Pusher/
 │       │       ├── logger.cpp / .hpp            # 日志工具
 │       │       ├── pugixml.cpp / .hpp           # XML 解析（MANSCDP 消息）
 │       │       ├── rtp_sender.cpp / .hpp        # RTP 封包与发送
-│       │       ├── video/h264_splitter.*         # 格式探测 / AVCC→AnnexB / NALU 拆分
-│       │       ├── audio/                       # G.711 编解码 / 音频接收 / 环形缓冲
-│       │       ├── muxer/                       # PS 封装 / 系统头·PSM 构建
+│       │       ├── video/frame_splitter.*       # 格式探测 / AVCC→AnnexB / H.264·H.265 NALU 拆分
+│       │       ├── audio/                       # G.711 编解码 / 音频接收 / 环形缓冲（256KB）
+│       │       ├── muxer/                       # PS 封装 / PES·系统头·PSM 构建
 │       │       └── sip/
 │       │           ├── sip_manager.cpp          # 总控
 │       │           ├── register_manager.cpp     # 注册状态机
@@ -111,7 +119,7 @@ GB28181Pusher/
 │       │           ├── sip_context.cpp          # eXosip 上下文（TCP 5060 监听）
 │       │           ├── utils/                   # 响应发送 / SDP 解析 / 状态码 / 参数解析 / XML 构建 / 工作线程
 │       │           └── handlers/                # 注册 / 呼叫 / 消息 / 默认 事件处理器
-│       └── jniLibs/<abi>/                       # 预编译 so（osip2 / eXosip2 / osipparser2 / libc++_shared）
+│       └── jniLibs/<abi>/                       # 预编译 so（osipparser2 / osip2 / eXosip2）
 │
 ├── share/                                # 架构图与技术详解文档
 ├── build_osip2.sh / build_exosip2.sh     # 第三方依赖交叉编译脚本
@@ -121,18 +129,19 @@ GB28181Pusher/
 
 ## 环境要求
 
-| 项                      | 要求                                     |
-|------------------------|----------------------------------------|
-| Gradle                 | 8.13                                   |
-| Android Gradle Plugin  | 8.11.1                                 |
-| Kotlin                 | 2.3.20                                 |
-| JDK                    | 11                                     |
-| NDK                    | 21.4.7075529                           |
-| CMake                  | 3.22.1                                 |
-| C++ 标准                 | C++14                                  |
-| minSdk                 | 26（Android 8.0）                        |
-| targetSdk / compileSdk | 36                                     |
-| 支持架构                   | armeabi-v7a / arm64-v8a / x86 / x86_64 |
+| 项                         | 要求                                     |
+|---------------------------|----------------------------------------|
+| Gradle                    | 8.13                                   |
+| Android Gradle Plugin     | 8.11.1                                 |
+| Kotlin                    | 2.3.20                                 |
+| JDK                       | 11                                     |
+| NDK                       | 21.4.7075529                           |
+| CMake                     | 3.22.1                                 |
+| C++ 标准                    | C++14                                  |
+| minSdk                    | 26（Android 8.0）                        |
+| targetSdk / compileSdk    | 36                                     |
+| 支持架构                      | armeabi-v7a / arm64-v8a / x86 / x86_64 |
+| versionCode / versionName | 1001 / 1.0.0.1                         |
 
 应用模块主要依赖：
 
@@ -162,18 +171,20 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
 
 安装到 Android 8.0 及以上设备后：
 
-1. 首次启动 `PermissionActivity` 会申请相机、麦克风权限（Android 10 以下额外申请存储权限）
-2. 进入主界面后即可看到相机预览；点击「国标参数配置」，填写平台参数：
+1. 首次启动 `PermissionActivity` 会申请相机、麦克风权限（Android 10 以下额外申请写存储权限，
+   用于下行音频落盘）
+2. 进入主界面后即可看到相机预览；在「H.264 / H.265」单选组选择推流编码格式（默认 H.264）
+3. 点击「国标参数配置」，填写平台参数：
     - 服务器 IP / 端口
     - 服务器账号（SIP 服务器 ID）
     - 域 ID（服务器域）
     - 设备 ID（国标设备编码）
    - 设备名称、密码、经度、纬度
-3. 点击「国标注册」完成设备注册（未配置参数时会先弹出配置框，配置完成后自动注册）
-4. 平台侧下发拉流 / 对讲信令后，自动开始推流 / 对讲
-5. 「添加水印」开关可实时启停 OpenGL 水印
+4. 点击「国标注册」完成设备注册（未配置参数时会先弹出配置框，配置完成后自动注册）
+5. 平台侧下发拉流 / 对讲信令后，自动开始推流 / 对讲
+6. 「添加水印」开关可实时启停 OpenGL 水印
 
-> 注意：已注册状态下不允许修改配置，需先点击「注销流媒体」。
+> 注意：已注册 / 推流中不允许修改配置与切换编码格式，需先点击「注销流媒体」。
 
 ### 3. SIP 参数说明
 
@@ -198,18 +209,24 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
 
 ### 国标库（`com.pengxh.media.GB28181Pusher`）
 
-| 方法                                          | 说明                                                    |
-|---------------------------------------------|-------------------------------------------------------|
-| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                                |
-| `unregister()`                              | 注销                                                    |
-| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送 H.264 帧，**推荐**：直传 MediaCodec 输出 `ByteBuffer`，少一次拷贝 |
-| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送 H.264 帧（`ByteArray`，**已废弃**，JNI 需整体拷贝）             |
-| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM（`ShortArray`），Native 侧编码为 G.711μ             |
-| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码的 G.711 数据（`ByteArray`），直接封装                     |
-| `releaseMuxer()`                            | 释放 PS 封装器（停止推流时调用）                                    |
-| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                                  |
+| 方法                                          | 说明                                               |
+|---------------------------------------------|--------------------------------------------------|
+| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                           |
+| `unregister()`                              | 注销                                               |
+| `setVideoCodec(codecType)`                  | 设置视频编码格式：`"H264"` / `"H265"`，需在注册前调用             |
+| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送视频帧，**推荐**：直传 MediaCodec 输出 `ByteBuffer`，少一次拷贝 |
+| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送视频帧（`ByteArray`，**已废弃**，JNI 需整体拷贝）             |
+| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM（`ShortArray`），Native 侧编码为 G.711μ        |
+| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码的 G.711 数据（`ByteArray`），直接封装                |
+| `setAudioOutput(needPcm, needG711)`         | 配置下行音频回调通道：是否回调解码后 PCM / 原始 G.711 裸流             |
+| `releaseMuxer()`                            | 释放 PS 封装器（停止推流时调用）                               |
+| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                             |
 
 > `.so` 加载顺序不可调整：`osipparser2` → `osip2` → `eXosip2` → `GB28181Pusher`。
+
+> `size` 必须传**本帧有效长度**（`MediaCodec.BufferInfo.size` 或 `buffer.remaining()`），
+> 不可传 `buffer.capacity()`：capacity 是编码器申请的整块缓冲大小，
+> 会把 padding / 旧帧数据当作有效帧写入，导致平台侧解析失败。
 
 ### 事件回调（`com.pengxh.media.SipEventCallback`）
 
@@ -222,6 +239,17 @@ interface SipEventCallback {
 ```
 
 > 两个音频回调均在 Native 接收线程触发，**必须先拷贝数据再投递到业务线程**，否则后续帧会覆盖缓冲区。
+
+### 对讲播放器（`com.pengxh.media.IntercomPlayer`）
+
+内置的下行音频播放器（8kHz / 单声道 / 16bit，`MODE_STREAM`）：内部维护最多 50 帧（约 1s）的
+缓冲队列，预缓冲 10 帧后开始播放，缓冲耗尽时补静音帧；队列满则丢弃最旧帧以保证实时性。
+
+| 方法                   | 说明                                      |
+|----------------------|-----------------------------------------|
+| `onPcmReceived(pcm)` | 投入一帧 PCM（内部已 `copyOf()`，外部无需再拷贝）        |
+| `start()`            | 启动播放协程（收到 `2200` 时调用）                   |
+| `stop()`             | 停止播放并释放 AudioTrack（收到 `2201` / 停止推流时调用） |
 
 ### 视频编码（`com.pengxh.encoder.video`）
 
@@ -236,24 +264,39 @@ val watermark = WatermarkFilter().apply {
     setCompany("公司名称"); setLocation("位置信息"); setShowTime(true)
 }
 
-val encoder = VideoEncoder(activity, config, textureView, watermark, object : H264DataCallback {
-    override fun onFrameEncoded(buffer: ByteBuffer, size: Int, ptsUs: Long, isKeyFrame: Boolean) {
-        GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
-    }
-    override fun onEncoderError(e: Exception) = e.printStackTrace()
-})
+val encoder = VideoEncoder(
+    activity, config, textureView, watermark, VideoCodecType.H264,
+    object : VideoDataCallback {
+        override fun onFrameEncoded(
+            buffer: ByteBuffer,
+            size: Int,
+            ptsUs: Long,
+            isKeyFrame: Boolean
+        ) {
+            // size 必须是本帧有效长度，不要用 buffer.capacity()
+            GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
+        }
+        override fun onEncoderError(e: Exception) = e.printStackTrace()
+    })
 encoder.start()
 ```
 
+构造函数：`VideoEncoder(activity, config, textureView, filter, codecType, callback)`
+
+- `config`：传 `null` 使用 `VideoEncoderConfig.createDefault()`
+- `filter`：实现 `EglRenderFilter` 的帧处理滤镜，`WatermarkFilter` 为其实现；传 `null` 则直通
+- `codecType`：`VideoCodecType.H264` / `VideoCodecType.H265`
+
 主要方法：
 
-| 方法                          | 说明                       |
-|-----------------------------|--------------------------|
-| `start()`                   | 打开相机、建立预览会话（默认只预览不编码）    |
-| `setEncodingEnable(enable)` | 开关编码推流（收到 2100/2101 时调用） |
-| `getWatermarkController()`  | 获取水印控制器，用于运行时开关水印        |
-| `getEncoderState()`         | 查询当前编码器状态                |
-| `release()`                 | 释放相机、编码器与 GL 资源          |
+| 方法                          | 说明                                                         |
+|-----------------------------|------------------------------------------------------------|
+| `start()`                   | 打开相机、建立预览会话（默认只预览不编码）                                      |
+| `setEncodingEnable(enable)` | 开关编码推流（收到 2100/2101 时调用）                                   |
+| `setCodecType(codecType)`   | 切换 H.264 / H.265，编码中调用会抛异常；下次 `setEncodingEnable(true)` 生效 |
+| `getWatermarkController()`  | 获取水印控制器，用于运行时开关/更新水印                                       |
+| `getEncoderState()`         | 查询当前编码器状态（`IDLE`/`STARTING`/`ENCODING`/`STOPPING`）         |
+| `release()`                 | 释放相机、编码器与 GL 资源（幂等）                                        |
 
 ### 音频编码（`com.pengxh.encoder.audio`）
 
@@ -269,24 +312,32 @@ encoder.start()   // 收到 2100 时启动；收到 2101 时 stop()
 ```
 
 默认参数：8kHz / 单声道 / 16bit / 每帧 160 样本（20ms），与 Native 侧 `G711_FRAME_SIZE = 160` 对齐。
+内部采用「采集线程 + 编码线程 + 1 秒有界队列」的生产者-消费者模型，队列满时丢帧以保证实时性。
+
+开始录音前建议先声明下行音频的输出通道：
+
+```kotlin
+GB28181Pusher.setAudioOutput(needPcm = true, needG711 = true)
+```
 
 ## 事件码说明
 
 `onEventReceived` 回传的事件码（完整码表见 `pusher/src/main/cpp/src/sip/utils/state_code.cpp`）：
 
-| 码值     | 含义          | 示例应用处理                            |
-|--------|-------------|-----------------------------------|
-| `1000` | 注册成功        | 按钮切换为「注销流媒体」                      |
-| `201`  | 注销成功        | 停止编码/录音/对讲，`releaseMuxer()`       |
-| `2100` | 开始推流        | `setEncodingEnable(true)` + 启动录音  |
-| `2101` | 停止推流        | `setEncodingEnable(false)` + 停止录音 |
-| `2107` | 收到 BYE，停止推流 | 同 `2101`                          |
-| `2200` | 开始接收音频      | 初始化 AudioTrack 并启动播放协程            |
-| `2201` | 停止接收音频      | 停止播放并落盘                           |
-| `408`  | 请求超时        | 视为注册失败，复位 UI                      |
-| `2001` | 发送注册请求失败    | 同上                                |
-| `2003` | 发送认证注册失败    | 同上                                |
-| `2007` | 注册已过期       | 同上                                |
+| 码值     | 含义          | 示例应用处理                                           |
+|--------|-------------|--------------------------------------------------|
+| `1000` | 注册成功        | 按钮切换为「注销流媒体」                                     |
+| `201`  | 注销成功        | 停止编码/录音/对讲，`releaseMuxer()`                      |
+| `2100` | 开始推流        | `setEncodingEnable(true)` + 启动录音                 |
+| `2101` | 停止推流        | `setEncodingEnable(false)` + 停止录音                |
+| `2107` | 收到 BYE，停止推流 | 同 `2101`                                         |
+| `2200` | 开始接收音频      | 创建 `IntercomPlayer` 并 `start()`，同时启动 `.raw` 落盘协程 |
+| `2201` | 停止接收音频      | `IntercomPlayer.stop()` 并落盘                      |
+| `408`  | 请求超时        | 视为注册失败，复位 UI                                     |
+| `0`    | 未知 / 异常事件   | 同 `408`，复位 UI                                    |
+| `2001` | 发送注册请求失败    | 同上                                               |
+| `2003` | 发送认证注册失败    | 同上                                               |
+| `2007` | 注册已过期       | 同上                                               |
 
 其余区间：
 
@@ -319,7 +370,7 @@ encoder.start()   // 收到 2100 时启动；收到 2101 时 stop()
 - 采用 **Camera2** API 采集，输出送入 OpenGL ES 渲染管线（`EglCore` / `EglRenderLayer` /
   `FrameEglRenderer`）
 - 渲染管线完成**画面旋转、缩放与水印叠加**，再通过 `MediaCodec` 输入 Surface 实现硬件编码
-- 编码输出经 `H264DataCallback` 以 `ByteBuffer` + `size` 零拷贝回调给业务层
+- 编码输出经 `VideoDataCallback` 以 `ByteBuffer` + `size` 零拷贝回调给业务层
 
 > ⚠️ 回调返回的 `ByteBuffer` 与 MediaCodec 输出缓冲区共享内存，**必须在回调返回前完成数据投递**。
 
@@ -337,17 +388,17 @@ encoder.start()   // 收到 2100 时启动；收到 2101 时 stop()
 ，此时启动编码推流：
 
 1. **SDP 协商**：解析平台下发的 SDP，获取收流 IP / 端口、传输协议（TCP / UDP）、媒体类型
-2. **H.264 编码**：`MediaCodec` 输出完整帧数据，携带 `ptsUs` 与关键帧标记
+2. **视频编码**：`MediaCodec`（H.264 / H.265）输出完整帧数据，携带 `ptsUs` 与关键帧标记
 3. **时间戳记录**：记录每帧编码完成时的时间戳（微秒）
 
 ### 5. 视频帧封装为 MPEG-2 PS 流（高复杂度环节）
 
 #### 5.1 格式探测与归一化
 
-Native 侧先探测 H.264 数据格式：
+Native 侧先探测视频帧数据格式：
 
 - **AnnexB**（起始码 `00 00 00 01` / `00 00 01`）：直接使用
-- **AVCC**（长度前缀）：调用 `h264_splitter::avcc_to_annex_b()` 转为 AnnexB
+- **AVCC**（长度前缀）：调用 `frame_splitter::avcc_to_annex_b()` 转为 AnnexB
 - 其他：丢弃该帧
 
 > ⚠️ 因此业务层**无需关心**编码器输出的是 AnnexB 还是 AVCC，Native 侧已统一处理。
@@ -363,15 +414,17 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
 #### 5.3 NALU 拆分与关键帧处理
 
-- 按起始码将整帧拆分为 NALU
-- 提取并缓存 SPS / PPS
-- 识别 IDR 帧（NALU type = 5）
+- 按起始码将整帧拆分为 NALU（H.264 取 NAL 头低 5 位，H.265 取第 1 字节的 6 位类型）
+- 提取并缓存参数集：H.264 缓存 SPS(7) / PPS(8)；H.265 额外缓存 VPS(32)
+- 识别 IDR 帧：H.264 为 type 5；H.265 为 type 19（IDR_W_RADL）/ 20（IDR_N_LP）
 
 #### 5.4 IDR 帧封装流程
 
-组帧顺序：`[起始码] + [SPS] + [PPS] + [IDR 帧]` → 封装为 PES 包
+- H.264：`[起始码] + [SPS] + [PPS] + [IDR 帧]` → 封装为 PES 包
+- H.265：`[起始码] + [VPS] + [SPS] + [PPS] + [IDR 帧]` → 封装为 PES 包
 
-> ⚠️ **传输顺序强制要求**：IDR 帧必须先于任何其他帧发送，SPS/PPS 缺失会导致平台无法解析画面。
+> ⚠️ **传输顺序强制要求**：IDR 帧必须先于任何其他帧发送，参数集缺失会导致平台无法解析画面。
+> H.265 下若 VPS / SPS / PPS 三者缺一，该 IDR 帧会被直接丢弃。
 
 #### 5.5 非 IDR 帧封装流程
 
@@ -384,7 +437,8 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 - **IDR 帧**：额外添加系统头（System Header）和 PSM（Program Stream Map）
 - **非 IDR 帧**：直接封装
 
-视频 `Stream Type` 为 `0x1B`（H.264）。
+视频 `Stream Type`：`0x1B`（H.264）/ `0x24`（H.265）；音频 `Stream Type` 为 `0x91`（PCMU），
+音频 `Stream ID` 使用私有流 `0xBD`。
 
 > ⚠️ **字节级精度要求**：系统头与 PSM 的封装涉及复杂的字节与 Bit 位操作，每个字节的含义必须严格符合
 > MPEG-2 PS 规范。
@@ -420,8 +474,17 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
 #### 7.2 分片策略
 
-- **≤ 1300 字节**：直接作为单个 RTP 包发送
-- **> 1300 字节**：按 RFC 3984 / GB/T 28181-2016 规范分片封装
+阈值定义见 `global_definition.hpp`：
+
+| 常量                           | 值    | 说明                 |
+|------------------------------|------|--------------------|
+| `MAX_PES_PAYLOAD_PER_PACKET` | 1300 | 单个 RTP 包内 PES 负载上限 |
+| `MAX_RTP_PAYLOAD`            | 1400 | 单个 PS 包最大尺寸        |
+| `MAX_RTP_PACKET`             | 1412 | 完整 RTP 包最大长度       |
+
+- **PES 负载 ≤ 1300 字节**：直接作为单个 RTP 包发送
+- **PES 负载 > 1300 字节**：按 RFC 3984 / GB/T 28181-2016 规范分片封装；系统头 / PSM 贯穿每一片，
+  末片置 RTP marker 位
 
 #### 7.3 封装传输
 
@@ -473,13 +536,16 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 | `onAudioReceived(pcm)`           | `ShortArray` | 已解码 PCM，可直接 `AudioTrack.write()` 播放 |
 | `onRawAudioReceived(g711, type)` | `ByteArray`  | 原始裸流，`type`：0 = PCMU，8 = PCMA，需自行解码 |
 
+输出通道由 `GB28181Pusher.setAudioOutput(needPcm, needG711)` 控制，可只开其中一路以省去不必要的
+解码与回调开销。
+
 示例应用的播放链路：
 
 ```
-onAudioReceived → Channel<ShortArray>(50) → IO 协程 → AudioTrack(8kHz/MONO/16bit, MODE_STREAM)
-                                                   ↘ 追加写入 AUD_<时间戳>.pcm
+onAudioReceived → IntercomPlayer.onPcmReceived() → 缓冲队列(≤50帧) → IO 协程
+                                                → AudioTrack(8kHz/MONO/16bit, MODE_STREAM)
 
-onRawAudioReceived → Channel<ByteArray>(50) → IO 协程 → 追加写入 AUD_<时间戳>.raw
+onRawAudioReceived → copyOf() → Channel<ByteArray>(50) → IO 协程 → 追加写入 AUD_<时间戳>.raw
 ```
 
 落盘文件位于 `getExternalFilesDir(Environment.DIRECTORY_MUSIC)` 目录，便于抓包排查音频问题。
