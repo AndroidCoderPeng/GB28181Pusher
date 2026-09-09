@@ -61,6 +61,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var isRegistered = false
 
     // 相机 + 编码器
+    private val codecType = VideoCodecType.H264
     private var videoEncoder: VideoEncoder? = null
     private var watermarkController: WatermarkController? = null
 
@@ -106,6 +107,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
         // 默认选择H264编码
         binding.radioGroup.check(R.id.h264RadioButton)
+        GB28181Pusher.setVideoCodec(codecType.name)
 
         val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
@@ -129,7 +131,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             config,
             binding.textureView,
             watermarkFilter,
-            VideoCodecType.H264,
+            codecType,
             object : VideoDataCallback {
                 override fun onFrameEncoded(
                     buffer: ByteBuffer,

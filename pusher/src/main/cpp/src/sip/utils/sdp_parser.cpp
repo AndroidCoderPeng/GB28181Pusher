@@ -75,7 +75,7 @@ namespace sdp_parser {
     }
 
     /**
-     * 上行数据是PS流，内部包含H.264视频和G.711音频，一个m=video行足以描述整个PS流
+     * 上行数据是PS流，内部包含视频和音频，一个m=video行足以描述整个PS流
      * 下行数据是G.711音频，那就还需要一个m=audio行
      *
      * a=sendonly: 只发送媒体流，不接收

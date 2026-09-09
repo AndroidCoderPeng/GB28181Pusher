@@ -28,6 +28,8 @@ public:
 
     PsMuxer &operator=(const PsMuxer &) = delete;
 
+    void set_video_codec(const std::string &codec);
+
     /**
      * @brief 输出回调：每封装好一个完整的 PS 包（不含 RTP 头）触发一次。
      * @param ps                PS 包数据
@@ -50,13 +52,15 @@ public:
         _muxer_callback = std::move(callback);
     }
 
-    void write_video_frame(const uint8_t *h264, size_t len, uint64_t pts_90k);
+    void write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts_90k);
 
     void write_audio_frame(const uint8_t *g711, size_t len, uint64_t pts_90k);
 
     void release();
 
 private:
+    bool _is_hevc = false; // 是否为 HEVC 编码
+    std::vector<uint8_t> _vps_cache{ };
     std::vector<uint8_t> _sps_cache{ };
     std::vector<uint8_t> _pps_cache{ };
     bool _is_waiting_for_idr = true; // 等待接收IDR帧

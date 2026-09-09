@@ -108,7 +108,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
 
     Logger::tag(LOG_TAG).d_box()
             .add("200 OK 已发送")
-            .add("开始推送 H.264+G.711μ 流...")
+            .add("开始推送视频流...")
             .add_fmt("目标地址: %s", sdp_struct.remote_host.c_str())
             .add_fmt("目标端口: %d", sdp_struct.remote_port)
             .print();

@@ -68,7 +68,8 @@ enum class RegisterState {
 #define REGISTER_EXPIRED_TIME 7200 // SIP注册有效期
 #define HEARTBEAT_INTERVAL 30      // SIP心跳间隔
 
-#define VIDEO_STREAM_TYPE 0x1B // 视频Stream Type
+#define VIDEO_STREAM_TYPE_H264 0x1B // ITU-T H.264
+#define VIDEO_STREAM_TYPE_H265 0x24 // ITU-T H.265 (HEVC)
 #define AUDIO_STREAM_TYPE 0x91 // 音频Stream Type（PCMU）
 #define VIDEO_STREAM_ID 0xE0   // 视频Stream ID
 #define AUDIO_STREAM_ID 0xBD   // 音频Stream ID（私有流，常用于非 MPEG 音频，如 AC-3、DTS、G.711）

@@ -11,7 +11,10 @@
 #define LOG_TAG "JNI-H264Splitter"
 
 namespace frame_splitter {
-    size_t split_frame(const uint8_t *frame, size_t frame_size, std::vector<NALU> &nalu_vector) {
+    size_t split_frame(const uint8_t *frame,
+                       size_t frame_size,
+                       std::vector<NALU> &nalu_vector,
+                       VideoCodec codec) {
         if (frame == nullptr || frame_size == 0) {
             return 0;
         }
@@ -71,7 +74,11 @@ namespace frame_splitter {
                 NALU nalu{ };
                 nalu.data = const_cast<uint8_t *>(frame + nalu_start);
                 nalu.size = nalu_size;
-                nalu.type = nalu.data[0] & 0x1F;
+                if (codec == VideoCodec::H264) {
+                    nalu.type = nalu.data[0] & 0x1F;
+                } else {
+                    nalu.type = (nalu.data[0] >> 1) & 0x3F; // H.265: 2字节NAL头，6bit类型
+                }
 
                 nalu_vector.push_back(nalu);
             }
@@ -90,15 +97,15 @@ namespace frame_splitter {
      * @param frame_size
      * @return
      */
-    H264Format detect_format(const uint8_t *frame, size_t frame_size) {
+    FrameFormat detect_format(const uint8_t *frame, size_t frame_size) {
         if (frame == nullptr || frame_size < 4) {
-            return H264Format::Unknown;
+            return FrameFormat::Unknown;
         }
 
         // Annex B 起始码：3 字节 00 00 01 或 4 字节 00 00 00 01
         if (frame[0] == 0x00 && frame[1] == 0x00 && (frame[2] == 0x01
                 || (frame[2] == 0x00 && frame[3] == 0x01))) {
-            return H264Format::AnnexB;
+            return FrameFormat::AnnexB;
         }
 
         uint32_t nalu_len = (static_cast<uint32_t>(frame[0]) << 24) |
@@ -107,10 +114,10 @@ namespace frame_splitter {
                 static_cast<uint32_t>(frame[3]);
 
         if (nalu_len > 0 && static_cast<size_t>(nalu_len) + 4 <= frame_size) {
-            return H264Format::Avcc;
+            return FrameFormat::Avcc;
         }
 
-        return H264Format::Unknown;
+        return FrameFormat::Unknown;
     }
 
     bool avcc_to_annex_b(const uint8_t *avcc, size_t avcc_size, std::vector<uint8_t> &annex_b) {

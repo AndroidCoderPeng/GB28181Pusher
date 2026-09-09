@@ -20,15 +20,17 @@ object GB28181Pusher {
      */
     external fun unregister()
 
+    external fun setVideoCodec(codecType: String = "H.264")
+
     /**
-     * @param bytes 编码后的 H.264 数据，AVCC / AnnexB 均可
+     * @param bytes 编码后的数据，AVCC / AnnexB 均可
      * @param ptsUs 显示时间戳（微秒）
      */
     @Deprecated("ByteArray 需经 JNI 整体拷贝，比直缓存 ByteBuffer 多一次数据复制，性能较差，请改用 pushVideoFrameBuffer")
     external fun pushVideoFrameBytes(bytes: ByteArray, ptsUs: Long)
 
     /**
-     * @param buffer 编码后的 H.264 数据，AVCC / AnnexB 均可
+     * @param buffer 编码后的数据，AVCC / AnnexB 均可
      * @param size 数据大小
      * @param ptsUs 显示时间戳（微秒）
      */

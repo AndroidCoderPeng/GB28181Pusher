@@ -11,28 +11,36 @@
 #include "src/global_definition.hpp"
 
 namespace frame_splitter {
-    enum class H264Format {
+    enum class VideoCodec {
+        H264, H265
+    };
+
+    enum class FrameFormat {
         Unknown,
         AnnexB, //00 00 00 01 或 00 00 01 起始码
         Avcc,   // 4 字节大端 NALU 长度前缀
     };
 
     /**
-     * @brief 分割 H.264 帧为多个 NALU
-     * @param frame H.264 帧数据指针
+     * @brief 分割帧为多个 NALU
+     * @param frame 帧数据指针
      * @param frame_size 帧数据大小
      * @param nalu_vector 输出参数，存储分割后的 NALU 列表
+     * @param codec 编码格式
      * @return 分割出的 NALU 数量
      */
-    size_t split_frame(const uint8_t *frame, size_t frame_size, std::vector<NALU> &nalu_vector);
+    size_t split_frame(const uint8_t *frame,
+                       size_t frame_size,
+                       std::vector<NALU> &nalu_vector,
+                       VideoCodec codec);
 
     /**
-     * @brief 检测 H.264 帧格式
-     * @param frame H.264 帧数据指针
+     * @brief 检测帧格式
+     * @param frame 帧数据指针
      * @param frame_size 帧数据大小
-     * @return H.264 帧格式
+     * @return 帧格式
      */
-    H264Format detect_format(const uint8_t *frame, size_t frame_size);
+    FrameFormat detect_format(const uint8_t *frame, size_t frame_size);
 
     /**
      * @brief 将 AVCC 格式（4 字节大端长度前缀）转换为 Annex B 格式（带起始码）

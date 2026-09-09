@@ -44,16 +44,34 @@ Java_com_pengxh_media_GB28181Pusher_unregister(JNIEnv *env, jobject thiz) {
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_setVideoCodec(JNIEnv *env, jobject thiz, jstring codec) {
+    if (codec == nullptr) {
+        Logger::tag(LOG_TAG).w("codec type is null, keep current codec");
+        return;
+    }
+
+    const char *chars = env->GetStringUTFChars(codec, nullptr);
+    if (chars == nullptr) {
+        return;
+    }
+    std::string codec_str(chars);
+    env->ReleaseStringUTFChars(codec, chars);
+
+    PsMuxer::get()->set_video_codec(codec_str);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thiz, jbyteArray bytes,
                                                         jlong pts_us) {
     if (!bytes) {
-        Logger::tag(LOG_TAG).w("H.264 data is null, frame dropped");
+        Logger::tag(LOG_TAG).w("frame data is null, frame dropped");
         return;
     }
 
     auto len = static_cast<jsize>(env->GetArrayLength(bytes));
     if (len <= 0) {
-        Logger::tag(LOG_TAG).w("H.264 data is empty, frame dropped");
+        Logger::tag(LOG_TAG).w("frame data is empty, frame dropped");
         return;
     }
 
@@ -71,12 +89,12 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
     uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
     auto format = frame_splitter::detect_format(h264_buffer.data(), len);
-    if (format == frame_splitter::H264Format::AnnexB) {
+    if (format == frame_splitter::FrameFormat::AnnexB) {
         PsMuxer::get()->write_video_frame(h264_buffer.data(), len, pts_90kHz);
         return;
     }
 
-    if (format == frame_splitter::H264Format::Avcc) {
+    if (format == frame_splitter::FrameFormat::Avcc) {
         std::vector<uint8_t> annex_b;
         if (!frame_splitter::avcc_to_annex_b(h264_buffer.data(), len, annex_b)) {
             Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
@@ -86,7 +104,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
         return;
     }
 
-    Logger::tag(LOG_TAG).w("Unknown H.264 format, frame dropped");
+    Logger::tag(LOG_TAG).w("Unknown frame format, frame dropped");
 }
 
 extern "C"
@@ -94,7 +112,7 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject thiz, jobject buffer,
                                                          jint size, jlong pts_us) {
     if (!buffer) {
-        Logger::tag(LOG_TAG).w("H.264 direct buffer is null, frame dropped");
+        Logger::tag(LOG_TAG).w("frame direct buffer is null, frame dropped");
         return;
     }
 
@@ -110,18 +128,18 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
         return;
     }
 
-    std::vector<uint8_t> h264_buffer(src, src + data_size);
-    const auto length = h264_buffer.size();
+    std::vector<uint8_t> frame_buffer(src, src + data_size);
+    const auto length = frame_buffer.size();
 
-    auto format = frame_splitter::detect_format(h264_buffer.data(), length);
-    if (format == frame_splitter::H264Format::AnnexB) {
-        PsMuxer::get()->write_video_frame(h264_buffer.data(), length, pts_90kHz);
+    auto format = frame_splitter::detect_format(frame_buffer.data(), length);
+    if (format == frame_splitter::FrameFormat::AnnexB) {
+        PsMuxer::get()->write_video_frame(frame_buffer.data(), length, pts_90kHz);
         return;
     }
 
-    if (format == frame_splitter::H264Format::Avcc) {
+    if (format == frame_splitter::FrameFormat::Avcc) {
         std::vector<uint8_t> annex_b;
-        if (!frame_splitter::avcc_to_annex_b(h264_buffer.data(), length, annex_b)) {
+        if (!frame_splitter::avcc_to_annex_b(frame_buffer.data(), length, annex_b)) {
             Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }
@@ -129,7 +147,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
         return;
     }
 
-    Logger::tag(LOG_TAG).w("Unknown H.264 format, frame dropped");
+    Logger::tag(LOG_TAG).w("Unknown frame format, frame dropped");
 }
 
 extern "C"
