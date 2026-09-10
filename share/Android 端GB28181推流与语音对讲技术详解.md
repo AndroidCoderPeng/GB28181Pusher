@@ -40,7 +40,7 @@ GB/T 28181 推流解决方案，目标如下：
 flowchart LR
     subgraph Device["Android 前端设备（本 SDK）"]
         A1["SIP 信令<br/>eXosip2 · TCP 5060"]
-        A2["媒体处理<br/>Camera2 + GL + MediaCodec<br/>AudioRecord + G.711"]
+        A2["媒体处理<br/>Camera2 + GL + MediaCodec<br/>AudioRecord → G.711<br/>AudioTrack ← G.711 解码"]
         A3["PS 封装 + RTP 发送"]
     end
 
@@ -74,9 +74,12 @@ flowchart LR
 
 * 中心平台向设备发送 `INVITE` 请求，其中携带 SDP 描述，指定媒体类型为 `video/PS` 及目标 RTP
   传输地址（IP:Port）；
-* 设备解析 SDP，确认媒体格式（H.264 编码、PS 封装）和接收端地址；
+* `StreamManager` 解析 SDP（`sdp_parser::parse()`），取出收流 IP / 端口、传输协议（TCP / UDP）、
+  SSRC；IP 或端口无效则回复 `488`；
+* 按 SDP 的 `transport` 初始化 `RtpSender`（UDP / TCP），失败则回调 `2109` 并回复 `500`；
 * 设备回复 `200 OK`，并在响应 SDP 中声明自身支持的媒体参数，完成会话协商；
-* 双方建立 RTP 通道，设备开始向指定地址推送 PS 封装的视频流。
+* `PsMuxer::reset_session()` 复位"等待首个 IDR"标志，保证新会话从关键帧起流；
+* 双方建立 RTP 通道，回调事件码 `2100`，设备开始向指定地址推送 PS 封装的视频流（H.264 / H.265）。
 
 2.2.3 语音对讲（Broadcast → INVITE 音频数据）
 
@@ -90,9 +93,11 @@ flowchart LR
 * 接收到 G.711 数据后，Native 层通过**独立接收线程 + 256KB 环形缓冲**接收，解码为 PCM；
 * 通过 `SipEventCallback` 回调到 Java/Kotlin 层：
     * `onAudioReceived(pcm: ShortArray)`：已解码 PCM，可直接 `AudioTrack` 播放；
-    * `onRawAudioReceived(g711, type)`：原始裸流（`type`：0 = PCMU，8 = PCMA），供落盘排查；
-* 示例应用用协程 + `Channel` 缓冲投递到 `AudioTrack`（8kHz / 单声道 / 16bit / MODE_STREAM）播放，
-  并将 PCM 与裸流分别落盘为 `.pcm` / `.raw` 文件。
+  * `onRawAudioReceived(g711, type)`：原始裸流（`type`：0 = PCMU，8 = PCMA），
+    由 `setAudioOutput(needG711)` 决定是否需要；
+* 示例应用收到 `2200` 后创建 `IntercomPlayer` 播放：内部已 `copyOf()`，最多缓冲 50 帧（约 1s），
+  预缓冲 10 帧后起播，缓冲耗尽补静音帧，队列满丢最旧帧保实时；`AudioTrack` 为
+  8kHz / 单声道 / 16bit / `MODE_STREAM`。
 
 2.2.4 会话终止（BYE）
 
@@ -150,7 +155,9 @@ flowchart TD
     subgraph Cap["采集与编码（encoder 模块 · Java）"]
         V1["Camera2 采集"] --> V2["OpenGL ES 渲染<br/>旋转 / 缩放 / 水印叠加"]
         V2 --> V3["MediaCodec 硬编<br/>H.264 / H.265"]
-        A1["AudioRecord 采集 PCM<br/>8kHz / Mono / 16bit"] --> A2["G.711 A 律 / μ 律编码<br/>160 样本 = 20ms"]
+        A1["AudioRecord 采集 PCM<br/>48kHz / Mono / 16bit<br/>960 样本 = 20ms"]
+        A1 --> A2["PcmResampler 48k → 8k<br/>凑满 160 样本对齐"]
+        A2 --> A3["G.711 A 律 / μ 律编码<br/>160 字节 / 20ms"]
     end
 
     subgraph Mux["PS 封装与发送（pusher 模块 · C++）"]
@@ -159,19 +166,22 @@ flowchart TD
         N3["NALU 拆分 + 参数集缓存<br/>SPS / PPS（H.265 另含 VPS）"]
         N4{"是否 IDR 帧？"}
         N5["组帧：VPS + SPS + PPS + IDR<br/>附加 System Header + PSM"]
-        N6["组帧：P 帧<br/>首帧非 IDR 则丢弃"]
+        N6["组帧：P 帧<br/>首个 IDR 到达前丢弃"]
         N7["PES 封装"]
         N8["PS 包封装<br/>Pack Header + PES"]
         N9{"PES 载荷 > 1300 字节？"}
-        N10["RTP 分片发送<br/>末片置 marker 位"]
+        N10["RTP 分片发送<br/>同帧同 pts，末片置 marker"]
         N11["单包发送"]
+        NA{"首个视频 IDR<br/>是否已发出？"}
     end
 
     V3 -->|" ByteBuffer + size + ptsUs<br/>JNI 零拷贝 "| N1
     N1 --> N2 --> N3 --> N4
     N4 -->|" 是 "| N5 --> N7
     N4 -->|" 否 "| N6 --> N7
-    A2 -->|" pushAudioEncodedFrame "| N7
+    A3 -->|" pushAudioEncodedFrame "| NA
+    NA -->|" 否（先出画面再出声） "| AD["丢弃"]
+    NA -->|" 是 "| N7
     N7 --> N8 --> N9
     N9 -->|" 是 "| N10
     N9 -->|" 否 "| N11
@@ -187,18 +197,19 @@ flowchart TD
 
 本项目由三个 Gradle 模块构成，职责清晰、可独立复用：
 
-| 模块        | 语言           | 职责                                                                     |
-|-----------|--------------|------------------------------------------------------------------------|
-| `app`     | Kotlin       | 示例应用：权限申请、参数配置、预览/推流/对讲的业务调度                                           |
-| `encoder` | Java         | 采集与编码：Camera2 + OpenGL ES 渲染 + MediaCodec 硬编 H.264；AudioRecord + G.711 |
-| `pusher`  | Kotlin + C++ | 国标协议：SIP 信令（eXosip2）、PS 封装、RTP 收发、G.711 编解码                            |
+| 模块        | 语言           | 职责                                                                             |
+|-----------|--------------|--------------------------------------------------------------------------------|
+| `app`     | Kotlin       | 示例应用：权限申请、参数配置、预览/推流/对讲的业务调度                                                   |
+| `encoder` | Java         | 采集与编码：Camera2 + OpenGL ES 渲染 + MediaCodec 硬编 H.264 / H.265；AudioRecord + G.711 |
+| `pusher`  | Kotlin + C++ | 国标协议：SIP 信令（eXosip2）、PS 封装、RTP 收发、G.711 编解码                                    |
 
 核心链路：
 
-* **视频**：Camera2 采集 → OpenGL ES 渲染（旋转 / 水印）→ MediaCodec 硬件 H.264 编码 → PS 封装 → RTP
-  分片发送
-* **音频**：AudioRecord 采集 PCM → G.711 μ/A 律编码 → PS 封装 → RTP 发送
-* **对讲**：接收平台 G.711 → 环形缓冲 → Native 解码 PCM → AudioTrack 播放（同时回调原始裸流落盘）
+* **视频**：Camera2 采集 → OpenGL ES 渲染（旋转 / 水印）→ MediaCodec 硬件编码（H.264 / H.265）→ PS
+  封装 → RTP 分片发送
+* **音频上行**：AudioRecord 采集 48kHz PCM → `PcmResampler` 48k→8k → G.711 μ/A 律编码 → PS 封装 →
+  RTP 发送
+* **对讲下行**：接收平台 G.711 → 环形缓冲 → Native 解码 PCM → `IntercomPlayer`（AudioTrack）播放
 
 ```mermaid
 flowchart TD
@@ -209,7 +220,7 @@ flowchart TD
 
     subgraph L2["② 采集与编码层（encoder 模块 · Java）"]
         B1["VideoEncoder<br/>Camera2 + GL + MediaCodec（H.264 / H.265）"]
-        B2["AudioEncoder<br/>AudioRecord + G.711"]
+        B2["AudioPipeline<br/>AudioRecord 48k → 重采样 8k → G.711"]
     end
 
     subgraph L3["③ 国标协议与媒体封装层（pusher 模块 · Kotlin + C++）"]
@@ -223,10 +234,10 @@ flowchart TD
         D1["libosipparser2.so → libosip2.so → libeXosip2.so"]
     end
 
-    A1 -->|" 编码器 / 录音控制 "| B1
+    A1 -->|" 编码器 / 相机控制 "| B1
     A1 -->|" 编码器 / 录音控制 "| B2
-    B1 -->|" ByteBuffer 视频帧 + size + ptsUs "| C2
-    B2 -->|" G.711 音频帧 / ShortArray PCM "| C2
+    B1 -->|" ByteBuffer 视频帧 + size + ptsUs<br/>（pushVideoFrameBuffer） "| C2
+    B2 -->|" G.711 音频帧（pushAudioEncodedFrame）<br/>或 ShortArray PCM（pushAudioOriginalFrame） "| C2
     C1 --> C2
     C2 --> C3
     C2 --> C4
@@ -291,13 +302,13 @@ SIP 注册，才能被平台识别、管理和调用。注册过程基于 Digest
 
 ```text
 REGISTER sip:34020000002000000001@3402000000 SIP/2.0 
-Via: SIP/2.0/UDP 192.168.1.100:5060;... 
+Via: SIP/2.0/TCP 192.168.1.100:5060;branch=z9hG4bK123456 
 From: <sip:34020000001320000001@3402000000>;tag=12345 
 To: <sip:34020000001320000001@3402000000> 
 Call-ID: abcdef@192.168.1.100 
 CSeq: 1 REGISTER 
 Contact: <sip:34020000001320000001@192.168.1.100:5060> 
-Expires: 3600
+Expires: 7200
 ```
 
 关键字段说明：
@@ -305,7 +316,9 @@ Expires: 3600
 * Request-URI：平台域（如 3402000000），遵循国标编码规则；
 * From/To：设备唯一标识（DeviceID），通常为 20 位数字，符合 GA/T 1400 或 GB/T 28181 编码规范；
 * Contact：设备当前 IP 和端口，供平台后续发起 INVITE 使用；
-* Expires：注册有效期（单位：秒），平台据此判断设备在线状态。
+* Expires：注册有效期（单位：秒），本项目取 `REGISTER_EXPIRED_TIME = 7200`；
+* Via：本项目 `eXosip_listen_addr(..., IPPROTO_TCP, ..., 5060)` 以 **TCP 5060** 监听，
+  该端口仅用于**信令**，与媒体流的传输方式（TCP / UDP）无关。
 
 > ⚠️ 此阶段不携带认证头（Authorization），因此平台将返回 401 Unauthorized，触发 Digest 认证流程。
 
@@ -462,35 +475,79 @@ Content-Length: 0
 * 创建 `WatermarkFilter` 并设置公司名称 / 位置 / 时间，叠加到画面（示例见 `MainActivity`）；
 * 预览会话构建完成后，即可在 UI 上看到相机画面（此时默认**不编码**）。
 
-> 编码参数由 `VideoEncoderConfig.Builder` 配置（默认 720×1280@30fps / 2Mbps / 1s 关键帧）。
+> 编码参数由 `VideoEncoderConfig.Builder` 配置（默认 720×1280@30fps / 2Mbps / 1s 关键帧；
+> 示例应用取 25fps / 2.5Mbps）。色彩参数固定为 BT.709 / SDR / Limited range，并禁用 B 帧
+> （`KEY_MAX_B_FRAMES = 0`），避免解码端重排序带来的额外延迟。
 
 #### 5.2.2 视频编码（硬编码）
 
-`MediaCodec` 编码器通过输入 Surface 消费 GL 渲染后的画面，输出 H.264 码流：
+`MediaCodec` 编码器通过输入 Surface 消费 GL 渲染后的画面，输出 H.264（`video/avc`）或
+H.265（`video/hevc`）码流：
 
-* 创建 `MediaCodec`，MIME 类型为 `video/avc`；
-* 配置编码参数：Profile / Level、码率、帧率、关键帧间隔（IDR 周期，默认 1s）；
-* 编码输出通过 `H264DataCallback.onFrameEncoded()` 以 *
-  *`ByteBuffer` + `size` + `ptsUs` + `isKeyFrame`**
-  的形式零拷贝回调给业务层；
+* 创建 `MediaCodec`，MIME 类型由 `VideoCodecType` 决定（H264 / H265）；
+* 配置编码参数：分辨率、码率、帧率、关键帧间隔（IDR 周期，默认 1s）、CBR 码率模式；
+* 编码输出通过 `FrameDataCallback` 回调给业务层：
+    * `onFrameEncoded(buffer, size, ptsUs, isKeyFrame)`：**`ByteBuffer` + `size` + `ptsUs` +
+      `isKeyFrame`** 零拷贝回调；
+    * `onVideoOutputFormatChanged(format)`：输出格式（含 `csd-0` / `csd-1` 参数集），
+      需缓存起来，用于向 Native 预注入参数集；
+    * `onEncoderError(e)`：编码异常。
   > ⚠️ 该 `ByteBuffer` 与 MediaCodec 输出缓冲区共享内存，**必须在回调返回前完成投递**，
   > 否则后续帧可能覆盖数据。
-* 业务层（`MainActivity`）将 `buffer` 直接传给
+  > ⚠️ `size` 必须是**本帧有效长度**（`BufferInfo.size`），不可用 `buffer.capacity()`：
+  > capacity 是编码器申请的整块缓冲大小，会把 padding / 旧帧数据当作有效帧写入，
+  > 导致平台侧解析失败。
+* 业务层（`MainActivity`）在推流时把 `buffer` 直接传给
   `GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)`。
+
+#### 5.2.3 参数集预注入（起流必做）
+
+**问题场景**：编码器先于推流启动，或设备编码器不在每个 IDR 帧内嵌参数集时，
+`PsMuxer` 的参数集缓存为空 → IDR 被永久丢弃 → 平台一直黑屏。
+
+**处理**：收到 `2100` 时，把 `onVideoOutputFormatChanged` 缓存的 `MediaFormat` 中
+`csd-0` / `csd-1` 通过 `GB28181Pusher.setVideoParameterSets(csd0, csd1)` 推给 Native，
+由 `PsMuxer::cache_parameter_sets()` 在 NALU 解析阶段写入缓存（**早于 IDR 等待判断**），
+后续 IDR 即可正常组包。
+
+* H.264：`csd-0` = `[SPS][PPS]`，`csd-1` 一般为 `null`
+* H.265：`csd-0` = `[VPS][SPS]`，`csd-1` = `[PPS]`
 
 ### 5.3 音频采集与编码
 
-音频上行统一收敛到 `encoder` 模块的 `AudioEncoder`（`com.pengxh.encoder.audio`）：
+音频上行统一收敛到 `encoder` 模块的 `AudioPipeline`（`com.pengxh.encoder.audio`），
+采用「**一次采集 → 扇出编码**」结构：
 
-* 采样率：8 kHz（G.711 标准）；
-* 通道数：单声道（Mono）；
-* 采样格式：PCM 16-bit；
-* 帧长：每帧 160 样本（20ms），与 Native 侧 `G711_FRAME_SIZE = 160` 对齐；
-* 编码格式：`AudioCodecType` 支持 `G711A`（A 律）与 `G711U`（μ 律）；
-* 编码结果通过 `AudioDataCallback.onFrameEncoded(g711, ptsUs)` 回调，业务层传给
-  `GB28181Pusher.pushAudioEncodedFrame(g711, ptsUs)`。
+```text
+AudioCapture（AudioRecord）
+  48kHz / Mono / 16bit，每帧 960 样本（20ms）
+  生产者线程阻塞读 → 1 秒有界队列（满则丢帧）→ 调度线程打 pts
+        │
+        └── G.711 分支：PcmResampler(48k→8k) → 160 样本对齐 → G711Encoder
+              → EncodedAudioCallback.onEncodedFrame(g711, ptsUs)
+              → GB28181Pusher.pushAudioEncodedFrame(g711, ptsUs)
+```
 
-> Native 侧还提供 `pushAudioOriginalFrame(pcm, ptsUs)`，将原始 PCM 传入 Native 层，
+关键参数：
+
+| 项        | 取值                                                          |
+|----------|-------------------------------------------------------------|
+| 采集       | 48000 Hz / 单声道 / 16bit，每帧 960 样本（20ms）                      |
+| 重采样      | `PcmResampler` 48k → 8k（48000 : 8000 = 6:1 整数比，可走简单可靠的整数抽取） |
+| G.711 帧长 | 160 样本 = 160 字节/20ms，与 Native `G711_FRAME_SIZE = 160` 对齐    |
+| 编码格式     | `AudioCodecType.G711A`（A 律）/ `G711U`（μ 律），纯查表无状态，同步算完立即返回   |
+| 选 48k 采集 | 多数设备麦克风原生率即 48k（免设备侧二次重采样），且与 8k 成整数比                       |
+
+> ⚠️ 重采样滤波器**预热期**会少产出几个样本（首帧约 153 个），
+> `AudioPipeline` 用 `mG711Pending` 暂存残量，保证喂给 `G711Encoder` 的永远是整 160 样本，
+> 否则 PS 音频帧长度不对齐会让平台侧解析异常。
+
+> ⚠️ **pts 必须与视频同基**：音频 pts 取 `System.nanoTime() / 1000`（CLOCK_MONOTONIC，
+> 与 SurfaceTexture / MediaCodec 的视频 pts 同一纪元）。
+> 若音频从 0 归零计数（如 `frameIndex × 20ms`），同一条 PS 流会混入两个纪元的时间戳，
+> 接收端缓冲音频会导致**延迟线性增长**（实测 150s 内从 900ms 涨到 3000ms）。
+
+> 另一条路径：Native 侧还提供 `pushAudioOriginalFrame(pcm, ptsUs)`，将原始 PCM 传入 Native 层，
 > 由 `audio_processor::pcm_to_ulaw()` 在 C++ 侧完成 G.711 编码。两条路径二选一。
 
 ### 5.4 PS流封装
@@ -503,7 +560,14 @@ PS 封装全部在 **Native 层**（`muxer/ps_muxer.cpp` + `header_builder.cpp`�
 
 封装流程如下（⚠️很重要也有很多的坑！！！）：
 
-1. H.264 格式归一化（`h264_splitter`）
+0. 参数集预缓存（可选但强烈建议）
+    * 由 Java 侧在 `2100` 时调用 `setVideoParameterSets()` →
+      `PsMuxer::cache_parameter_sets()` 写入 `_vps_cache` / `_sps_cache` / `_pps_cache`；
+    * 也可由码流中的 NALU 自动填充（见第 3 步）；
+    * 每次收到新的点播 `INVITE` 时 `StreamManager` 会调用 `PsMuxer::reset_session()`，
+      复位"等待首个 IDR"标志，但**保留**参数集缓存，保证新会话从关键帧起流。
+
+1. 格式归一化（`frame_splitter`，同时支持 H.264 / H.265）
     * 调用 `detect_format()` 探测帧格式：
         * **AnnexB**（起始码 `00 00 00 01` / `00 00 01`）：直接使用；
         * **AVCC**（4 字节大端长度前缀）：调用 `avcc_to_annex_b()` 转为 AnnexB；
@@ -518,22 +582,34 @@ PS 封装全部在 **Native 层**（`muxer/ps_muxer.cpp` + `header_builder.cpp`�
    > 先除法再乘法，避免大时间戳溢出。
 
 3. NALU 拆分与关键帧处理（`ps_muxer.cpp`）
-    * 按起始码拆分 NALU，缓存 SPS / PPS（`_sps_cache` / `_pps_cache`）；
-    * 未收到首个 IDR 帧前（`_is_waiting_for_idr`）不发送任何非关键帧；
-    * 收到 IDR 帧后组帧顺序：`[SPS] + [PPS] + [IDR]`；
-   > ⚠️ **传输顺序强制要求**：IDR 帧必须先于任何其他帧发送，SPS/PPS 缺失会导致平台无法解析画面。
+    * 按起始码拆分 NALU：H.264 取 NAL 头低 5 位，H.265 取第 1 字节的 6 位类型；
+    * 缓存参数集：H.264 缓存 SPS(7) / PPS(8)；H.265 额外缓存 VPS(32)；
+    * 识别 IDR：H.264 为 type 5；H.265 为 type 19（IDR_W_RADL）/ 20（IDR_N_LP）；
+    * 未收到首个 IDR 帧前（`_is_waiting_for_idr`）丢弃一切视频帧；
+    * 收到 IDR 帧后组帧顺序：H.264 `[SPS] + [PPS] + [IDR]`；H.265 `[VPS] + [SPS] + [PPS] + [IDR]`。
+   > ⚠️ **传输顺序强制要求**：IDR 帧必须先于任何其他帧发送，参数集缺失会导致平台无法解析画面。
+   > H.265 下 VPS / SPS / PPS 三者缺一，该 IDR 帧会被直接丢弃。
 
 4. PES 包封装
     * 视频 PES（流 ID `0xE0`，`VIDEO_STREAM_ID`）：以 NALU 载荷构造 PES 包；
-    * 音频 PES（流 ID `0xC0`，`AUDIO_STREAM_ID`）：以 G.711 帧为载荷构造 PES 包；
+   * 音频 PES（流 ID `0xBD`，`AUDIO_STREAM_ID`，**私有流**）：以 G.711 帧为载荷构造 PES 包；
     * 时间戳统一使用 90 kHz；同一视频帧的所有分片使用相同 PTS。
-    * 若载荷超过 `MAX_PES_PAYLOAD_PER_PACKET` 阈值，会拆分为多个 PES 包分片。
+   * 若载荷超过 `MAX_PES_PAYLOAD_PER_PACKET`（1300）阈值，会拆分为多个 PES 包分片，
+     **每片携带相同的 PTS**，仅最后一片 `is_last = true`。
 
 5. MPEG-2 PS 流复用（ISO/IEC 13818-1）
     * 视频关键帧（IDR）时：额外添加**系统头（System Header）** 与 **PSM（Program Stream Map）**；
-    * 视频 `Stream Type` 为 `0x1B`（H.264），音频为 G.711；
+   * PSM 中视频 `Stream Type` 为 `0x1B`（H.264）/ `0x24`（H.265），音频为 `0x91`（PCMU）；
     * 音频 / 非 IDR 视频帧：直接封装，**不添加**系统头与 PSM；
+   * 关键帧被分片时，`is_key_frame` 贯穿每一片（每片都带 System Header + PSM）；
     * 封装完成后通过 `PsMuxerCallback` 回调给 `RtpSender` 发送。
+
+6. 音频门控（`_is_idr_sent`）
+    * 在**首个视频 IDR 发出之前**，所有音频帧一律丢弃；
+    * 目的：防止平台侧"先听到声音、后看到画面"。
+
+   > ⚠️ 该门控在 `release()` / `reset_session()` 时复位，因此每次新会话都必须重新等到视频 IDR
+   > 才会有音频；推流刚起的瞬间没有声音属于预期行为。
 
 > ⚠️ **字节级精度要求**：系统头与 PSM 的封装涉及复杂的字节与 Bit 位操作，每个字节必须严格符合
 > MPEG-2 PS 规范，任何偏差都会导致封装失败。
@@ -549,10 +625,14 @@ PS 封装全部在 **Native 层**（`muxer/ps_muxer.cpp` + `header_builder.cpp`�
 
 * 首字节 `0x80`：RTP 版本 2（V=2），无填充（P=0）、无扩展头（X=0）、无 CSRC 列表（CC=0）；
 * 第二字节：高 1 位为 Marker（M）标志（`is_end` 时为 1，标识该媒体帧最后一个分片），低 7 位为动态负载类型
-  （`_payload_type`）；
+  （`_payload_type`，PS 流取值 `96`）；
 * 序列号（Sequence Number）：每成功发送一个 RTP 包后 `_seq` 原子自增 1（初值为随机），用于接收端检测丢包与乱序；
 * 时间戳（Timestamp）：采用 90 kHz 时基，同一视频帧的所有分片使用相同 timestamp；
-* 同步源标识（SSRC）：优先解析 SDP 中的 `ssrc`（十进制 32 位），为空则随机生成；以原子变量读写，保证线程安全。
+* 同步源标识（SSRC）：优先解析 SDP 中的 `ssrc`（**十进制** 32 位，GB28181 常见写法），
+  解析失败或为空则随机生成；以原子变量读写，保证线程安全。
+
+> ⚠️ 载荷保护：`pkt_len > MAX_RTP_PAYLOAD`（1400）的包会被直接丢弃，
+> 因此 PS 侧必须保证单包不超过该阈值（PES 载荷按 1300 分片即为此预留余量）。
 
 #### 5.5.2. 网络传输
 
@@ -560,7 +640,7 @@ GB/T 28181 标准支持两种 RTP 传输模式：RTP over UDP 和 RTP over TCP�
 通信，但在数据封装格式和连接管理上存在显著差异。
 
 1. RTP over UDP（`init_udp_socket()`）
-    * 创建无连接 UDP Socket（`SOCK_DGRAM`），发送缓冲区设为 512KB；
+    * 创建无连接 UDP Socket（`SOCK_DGRAM`）并设为非阻塞，发送缓冲区设为 512KB；
     * 每个 RTP 包独立传输，头部为标准 12 字节 RTP 头；
     * 通过 `sendto()` 发送至平台地址；
     * 优点：低延迟、开销小；缺点：无重传机制，弱网易丢包；
@@ -585,16 +665,19 @@ GB/T 28181 标准支持两种 RTP 传输模式：RTP over UDP 和 RTP over TCP�
 
 Kotlin 单例对象，通过 JNI 调用 Native 层：
 
-| 方法                                          | 说明                                                 |
-|---------------------------------------------|----------------------------------------------------|
-| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                             |
-| `unregister()`                              | 注销                                                 |
-| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送 H.264 帧（推荐，直传 MediaCodec 输出 `ByteBuffer`，少一次拷贝） |
-| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送 H.264 帧（`ByteArray`，已废弃，JNI 需整体拷贝）              |
-| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM，Native 侧编码为 G.711μ                        |
-| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码 G.711 数据，直接封装                                |
-| `releaseMuxer()`                            | 释放 PS 封装器（停止推流时调用）                                 |
-| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                               |
+| 方法                                          | 说明                                            |
+|---------------------------------------------|-----------------------------------------------|
+| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                        |
+| `unregister()`                              | 注销                                            |
+| `setVideoCodec(codecType)`                  | 设置视频编码格式：`"H264"` / `"H265"`，需在注册 / 起流前调用     |
+| `setVideoParameterSets(csd0, csd1)`         | 预注入视频参数集（见 5.2.3），收到 `2100` 时调用               |
+| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送视频帧（推荐，直传 MediaCodec 输出 `ByteBuffer`，少一次拷贝） |
+| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送视频帧（`ByteArray`，已废弃，JNI 需整体拷贝）              |
+| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM，Native 侧编码为 G.711μ                   |
+| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码 G.711 数据，直接封装                           |
+| `setAudioOutput(needG711)`                  | 是否额外回调下行**原始 G.711 裸流**；解码后 PCM 始终回调          |
+| `releaseMuxer()`                            | 释放 PS 封装器：清空参数集缓存与 PS 输出回调（注销 / 注册失败时调用）      |
+| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                          |
 
 > `.so` 加载顺序不可调整：`osipparser2` → `osip2` → `eXosip2` → `GB28181Pusher`。
 
@@ -617,9 +700,14 @@ interface SipEventCallback {
 | `2100`                     | 开始推流                      |
 | `2101`                     | 停止推流                      |
 | `2107`                     | 收到 BYE，停止推流               |
+| `2109`                     | RTP 端口 / 通道建立失败           |
 | `2200`                     | 开始接收音频（对讲）                |
 | `2201`                     | 停止接收音频                    |
 | `408 / 2001 / 2003 / 2007` | 注册超时 / 发送失败 / 认证失败 / 注册过期 |
+
+其余区间：`1xx`–`6xx` SIP 标准响应码；`1000`–`1099` eXosip2 事件；`1100`–`1199` osip2 返回码；
+`2000`–`2099` 注册相关；`2100`–`2199` 媒体流相关；`2200`–`2299` 语音对讲相关；
+`2300`–`2399` 消息处理；`2400`–`2499` 设备控制；`3000`–`3099` 系统 / 网络错误。
 
 ### 6.3 视频编码（`com.pengxh.encoder.video`）
 
@@ -627,32 +715,52 @@ interface SipEventCallback {
 val config = VideoEncoderConfig.Builder()
     .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
     .setWidth(720).setHeight(1280)
-    .setFrameRate(25).setBitrate(2_000_000).setIFrameInterval(1)
+    .setFrameRate(25).setBitrate(2_500_000).setIFrameInterval(1)
     .build()
 val watermark = WatermarkFilter().apply {
     setCompany("公司名称"); setLocation("位置信息"); setShowTime(true)
 }
-val encoder = VideoEncoder(activity, config, textureView, watermark, object : H264DataCallback {
-    override fun onFrameEncoded(buffer: ByteBuffer, size: Int, ptsUs: Long, isKeyFrame: Boolean) {
-        GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
-    }
-    override fun onEncoderError(e: Exception) = e.printStackTrace()
-})
+val encoder = VideoEncoder(
+    activity, config, textureView, watermark, VideoCodecType.H264,
+    object : FrameDataCallback {
+        override fun onFrameEncoded(
+            buffer: ByteBuffer, size: Int, ptsUs: Long, isKeyFrame: Boolean
+        ) {
+            // size 必须是本帧有效长度，不要用 buffer.capacity()
+            if (isPushing) GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
+        }
+
+        override fun onVideoOutputFormatChanged(format: MediaFormat) {
+            cachedVideoFormat = format   // 2100 时用于预注入参数集
+        }
+
+        override fun onEncoderError(e: Exception) = e.printStackTrace()
+    })
 encoder.start() // 默认只预览不编码；收到 2100 后 setEncodingEnable(true)
 ```
 
-### 6.4 音频编码（`com.pengxh.encoder.audio`）
+### 6.4 音频采集与编码（`com.pengxh.encoder.audio`）
 
 ```kotlin
-val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
-val encoder = AudioEncoder(activity, config, object : AudioDataCallback {
-    override fun onFrameEncoded(g711: ByteArray, ptsUs: Long) {
-        GB28181Pusher.pushAudioEncodedFrame(g711, ptsUs)
-    }
-    override fun onError(e: Exception) = e.printStackTrace()
-})
-encoder.start() // 收到 2100 启动，2101 停止
+val config = AudioEncoderConfig.Builder()
+    .setCodecType(AudioCodecType.G711U)   // G.711 A 律 / μ 律
+    .build()
+
+val pipeline = AudioPipeline(activity, config).apply {
+    setG711Callback(object : EncodedAudioCallback {
+        override fun onFormatDefined(csd0: ByteArray) {}   // G.711 不会触发
+        override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
+            if (isPushing) GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
+        }
+        override fun onError(e: Exception) = e.printStackTrace()
+    })
+}
+pipeline.start()                  // 收到 2100 启动
+// ...
+pipeline.stop()                   // 收到 2101 停止
 ```
+
+音频 pts 由 `AudioCapture` 在采集线程取 `System.nanoTime() / 1000`，与视频同一时间基准。
 
 ## 7、扩展和延申
 
@@ -682,7 +790,5 @@ UI 依赖的 C++ 核心库。
 * OpenCV：用于视频画面采集；
 * FFmpeg：用于将 OpenCV 采集到的画面数据（Mat）编码为 H.264（软编码）。
 * Qt 信号/槽机制：替代 Android 的 JNI 回调，实现采集线程 → 编码模块 → 网络模块的事件驱动通信。
-
-该版本适用于 NVR 边缘节点、PC 推流代理、开发调试等场景。
 
 源码地址：[GB28181Client](https://gitee.com/AndroidCoderPeng/GB28181Client)
