@@ -486,9 +486,6 @@ public class VideoEncoder {
 
     /**
      * 更新硬编码器类型（仅在未编码状态下可调用）
-     *
-     * <p>MediaCodec为懒加载，此修改会在下次 {@link #setEncodingEnable(boolean)} 时生效，
-     * 不影响当前相机预览。</p>
      */
     public void setCodecType(@NonNull VideoCodecType codecType) {
         Objects.requireNonNull(codecType, "VideoCodecType must not be null");
