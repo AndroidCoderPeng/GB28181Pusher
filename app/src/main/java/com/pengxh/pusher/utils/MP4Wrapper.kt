@@ -26,7 +26,7 @@ class MP4Wrapper private constructor(private val outputPath: String) {
         private const val MAX_SAMPLE_SIZE = 2 * 1024 * 1024
 
         /**
-         * 由 AudioConverter 回调的 csd-0 构建 AAC 音频轨道格式
+         * 由 [com.pengxh.encoder.audio.AacEncoder] 回调的 csd-0 构建 AAC 音频轨道格式
          *
          * @param csd0 AudioSpecificConfig
          * @param sampleRate 输出采样率

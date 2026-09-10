@@ -1,12 +1,9 @@
 package com.pengxh.pusher.utils
 
-import android.util.Log
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 object NetworkHelper {
-    private const val kTag = "NetworkHelper"
-
     fun findLocalHost(): String? {
         try {
             val en = NetworkInterface.getNetworkInterfaces()
@@ -21,7 +18,7 @@ object NetworkHelper {
                 }
             }
         } catch (e: Exception) {
-            Log.e(kTag, "initEvent: ", e)
+            e.printStackTrace()
             return null
         }
         return null

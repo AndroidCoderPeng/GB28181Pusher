@@ -52,6 +52,11 @@ object GB28181Pusher {
      */
     external fun pushAudioEncodedFrame(data: ByteArray, ptsUs: Long)
 
+    /**
+     * 设置音频输出格式
+     *
+     * @param needG711 是否需要G711输出（下行音频数据，无法直接播放，需要解码为PCM）
+     */
     external fun setAudioOutput(needG711: Boolean)
 
     external fun releaseMuxer()

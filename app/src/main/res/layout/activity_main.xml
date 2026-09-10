@@ -28,15 +28,6 @@
             android:textColor="@color/white" />
 
         <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/saveRawAudioCheckBox"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:text="保存音频"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="@color/white" />
-
-        <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/watermarkCheckBox"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
