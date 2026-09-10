@@ -30,13 +30,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class AudioEncoder {
     /**
-     * 队列元素：一帧 PCM 样本
+     * 队列元素：一帧 PCM 样本 + 采集时刻时间戳
      */
     private static final class PcmFrame {
         final short[] pcm;
+        final long ptsUs;
 
-        PcmFrame(short[] pcm) {
+        PcmFrame(short[] pcm, long ptsUs) {
             this.pcm = pcm;
+            this.ptsUs = ptsUs;
         }
     }
 
@@ -127,8 +129,11 @@ public class AudioEncoder {
                     short[] pcm = new short[readSize];
                     System.arraycopy(buffer, 0, pcm, 0, readSize);
 
+                    // 与视频 pts（SurfaceTexture/CLOCK_MONOTONIC）同一时间基准，单位 us
+                    long ptsUs = System.nanoTime() / 1000L;
+
                     // 用有界队列背压：满则丢弃（音频允许丢帧，保证实时性）
-                    if (!mQueue.offer(new PcmFrame(pcm))) {
+                    if (!mQueue.offer(new PcmFrame(pcm, ptsUs))) {
                         Log.w(TAG, "queue full, dropping frame");
                     }
                 } else if (readSize < 0) {
@@ -152,18 +157,14 @@ public class AudioEncoder {
      * 消费者：取帧 → 编码 → 回调
      */
     private void consumeLoop() {
-        long frameIndex = 0L;
-        long frameDurationUs = mConfig.getFrameDurationUs();
         try {
             while (mStarted.get() || !mQueue.isEmpty()) {
                 PcmFrame frame = mQueue.poll(200, TimeUnit.MILLISECONDS);
                 if (frame == null) {
                     continue;
                 }
-                long ptsUs = frameIndex * frameDurationUs;
-                frameIndex++;
                 byte[] encoded = encode(frame.pcm);
-                mAudioDataCallback.onFrameEncoded(encoded, ptsUs);
+                mAudioDataCallback.onFrameEncoded(encoded, frame.ptsUs);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

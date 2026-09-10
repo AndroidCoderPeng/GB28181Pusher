@@ -64,13 +64,6 @@ public class AudioEncoderConfig {
     }
 
     /**
-     * 每帧时长（微秒）
-     */
-    public long getFrameDurationUs() {
-        return frameSamples * 1_000_000L / sampleRate;
-    }
-
-    /**
      * 帧样本数派生：G.711 固定 20ms 一帧
      */
     private static int deriveFrameSamples(int sampleRate) {
