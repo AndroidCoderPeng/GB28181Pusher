@@ -62,15 +62,15 @@
         </RadioGroup>
 
         <Button
-            android:id="@+id/configButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="国标参数配置" />
-
-        <Button
             android:id="@+id/registerButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="国标注册" />
+
+        <Button
+            android:id="@+id/configButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="国标参数配置" />
     </LinearLayout>
 </FrameLayout>
