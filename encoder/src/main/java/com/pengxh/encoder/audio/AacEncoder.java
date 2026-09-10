@@ -1,0 +1,239 @@
+package com.pengxh.encoder.audio;
+
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * AAC 编码器（MediaCodec 同步模式 + 独立编码线程）
+ *
+ * <p>参数按常见 MP4 文件取值：AAC-LC，默认 48000Hz / 单声道 / 96kbps。</p>
+ *
+ * <p>关键设计：
+ * <ul>
+ *   <li>MediaCodec 的 dequeue 是阻塞操作，不能跑在采集调度线程上，因此 {@link #encode} 仅把 PCM 入队，实际编码在独立线程完成</li>
+ *   <li>MediaCodec AAC 每次吃一帧输入（AAC 标准固定 1024 样本），而采集按 20ms（960 样本@48k）给数，内部用累积缓冲攒满 1024 再喂</li>
+ *   <li>pts 按已喂入样本数独立累计（samplesFed * 1e6 / aacSampleRate），不复用采集侧 20ms 帧序 pts——AAC 帧长 21.33ms，共用会漂移</li>
+ *   <li>首帧输出前 MediaCodec 会产出 BUFFER_FLAG_CODEC_CONFIG（csd-0，即 AudioSpecificConfig），通过 {@link EncodedAudioCallback#onFormatDefined} 抛出，MP4 muxer 写音轨必需</li>
+ * </ul></p>
+ */
+public final class AacEncoder implements AudioEncoder {
+    private static final String TAG = "AacEncoder";
+    private static final String MIME = MediaFormat.MIMETYPE_AUDIO_AAC;
+
+    // AAC 标准固定每帧 1024 样本
+    private static final int AAC_FRAME_SAMPLES = 1024;
+
+    private final EncodedAudioCallback mCallback;
+    private final MediaCodec.BufferInfo mBufferInfo = new MediaCodec.BufferInfo();
+    private final AtomicBoolean mRunning = new AtomicBoolean(false);
+
+    private MediaCodec mCodec;
+    private Thread mThread;
+    private BlockingQueue<short[]> mQueue;
+
+    private AudioEncoderConfig mConfig;
+
+    // 待喂入的 PCM 累积缓冲
+    private short[] mAcc = new short[0];
+
+    // 已喂入编码器的总样本数（pts 基准）
+    private long mSamplesFed = 0L;
+    private boolean mFormatReported = false;
+
+    public AacEncoder(@NonNull EncodedAudioCallback callback) {
+        mCallback = callback;
+    }
+
+    @Override
+    public synchronized void start(@NonNull AudioEncoderConfig config) {
+        if (mRunning.get()) {
+            Log.w(TAG, "start: already started");
+            return;
+        }
+        mConfig = config;
+        try {
+            MediaFormat format = initMediaFormat(config);
+
+            mCodec = MediaCodec.createEncoderByType(MIME);
+            mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            mCodec.start();
+        } catch (Exception e) {
+            releaseCodec();
+            throw new IllegalStateException("AacEncoder init failed", e);
+        }
+
+        mAcc = new short[0];
+        mSamplesFed = 0L;
+        mFormatReported = false;
+        // 约 1 秒缓冲（48kHz 下 20ms 一块 → 50 块）
+        mQueue = new ArrayBlockingQueue<>(config.getFrameRate());
+        mRunning.set(true);
+        mThread = new Thread(this::encodeLoop, "AacEncoder");
+        mThread.start();
+
+        Log.d(TAG, "start: " + config);
+    }
+
+    @NonNull
+    private static MediaFormat initMediaFormat(@NonNull AudioEncoderConfig config) {
+        MediaFormat format = new MediaFormat();
+        format.setString(MediaFormat.KEY_MIME, MIME);
+        format.setInteger(MediaFormat.KEY_SAMPLE_RATE, config.getAacSampleRate());
+        format.setInteger(MediaFormat.KEY_CHANNEL_COUNT, config.getChannelCount());
+        format.setInteger(MediaFormat.KEY_BIT_RATE, config.getAacBitRate());
+        format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AAC_FRAME_SAMPLES * 2);
+        return format;
+    }
+
+    @Override
+    public void encode(@NonNull short[] pcm, long ptsUs) {
+        // ptsUs 不使用：AAC 的 pts 由编码器按已喂入样本数独立累计
+        if (mQueue == null || !mQueue.offer(pcm)) {
+            Log.w(TAG, "encode queue full, dropping frame");
+        }
+    }
+
+    /**
+     * 停止并释放资源（幂等）。尾部不足 1024 样本的部分直接丢弃（约 21ms，可忽略）
+     */
+    @Override
+    public synchronized void stop() {
+        if (!mRunning.getAndSet(false)) {
+            return;
+        }
+        if (mThread != null) {
+            mThread.interrupt();
+            try {
+                mThread.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            mThread = null;
+        }
+        mQueue = null;
+        mAcc = new short[0];
+        Log.d(TAG, "stop: released");
+    }
+
+    private void encodeLoop() {
+        try {
+            while (mRunning.get() || !mQueue.isEmpty()) {
+                short[] chunk = mQueue.poll(200, TimeUnit.MILLISECONDS);
+                if (chunk == null) {
+                    continue;
+                }
+                accumulate(chunk);
+                while (mAcc.length >= AAC_FRAME_SAMPLES) {
+                    if (!feedOneFrame()) {
+                        break; // 输入缓冲暂满，等下一轮
+                    }
+                    drainOutputs();
+                }
+            }
+            // 正常退出前把编码器内残留输出收干净
+            drainOutputs();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            mCallback.onError(e);
+        } finally {
+            releaseCodec();
+        }
+        Log.d(TAG, "encodeLoop exit");
+    }
+
+    private void accumulate(short[] chunk) {
+        short[] merged = new short[mAcc.length + chunk.length];
+        System.arraycopy(mAcc, 0, merged, 0, mAcc.length);
+        System.arraycopy(chunk, 0, merged, mAcc.length, chunk.length);
+        mAcc = merged;
+    }
+
+    /**
+     * 喂入一帧（1024 样本）到编码器
+     *
+     * @return false 表示输入缓冲暂满，样本保留在累积缓冲
+     */
+    private boolean feedOneFrame() throws MediaCodec.CodecException {
+        int index = mCodec.dequeueInputBuffer(10_000);
+        if (index < 0) {
+            return false;
+        }
+        ByteBuffer buffer = mCodec.getInputBuffer(index);
+        if (buffer == null) {
+            return false;
+        }
+        buffer.clear();
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < AAC_FRAME_SAMPLES; i++) {
+            buffer.putShort(mAcc[i]);
+        }
+
+        long ptsUs = mSamplesFed * 1_000_000L / mConfig.getAacSampleRate();
+        mCodec.queueInputBuffer(index, 0, AAC_FRAME_SAMPLES * 2, ptsUs, 0);
+        mSamplesFed += AAC_FRAME_SAMPLES;
+
+        short[] rest = new short[mAcc.length - AAC_FRAME_SAMPLES];
+        System.arraycopy(mAcc, AAC_FRAME_SAMPLES, rest, 0, rest.length);
+        mAcc = rest;
+        return true;
+    }
+
+    private void drainOutputs() {
+        while (true) {
+            int index = mCodec.dequeueOutputBuffer(mBufferInfo, 0);
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                return;
+            }
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                MediaFormat format = mCodec.getOutputFormat();
+                ByteBuffer csd = format.getByteBuffer("csd-0");
+                if (csd != null && !mFormatReported) {
+                    byte[] data = new byte[csd.remaining()];
+                    csd.get(data);
+                    mFormatReported = true;
+                    mCallback.onFormatDefined(data);
+                }
+                continue;
+            }
+            if (index < 0) {
+                return;
+            }
+            ByteBuffer out = mCodec.getOutputBuffer(index);
+            if (out != null && mBufferInfo.size > 0) {
+                out.position(mBufferInfo.offset);
+                out.limit(mBufferInfo.offset + mBufferInfo.size);
+                byte[] data = new byte[mBufferInfo.size];
+                out.get(data);
+                mCallback.onEncodedFrame(data, mBufferInfo.presentationTimeUs);
+            }
+            mCodec.releaseOutputBuffer(index, false);
+        }
+    }
+
+    private void releaseCodec() {
+        if (mCodec != null) {
+            try {
+                mCodec.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                mCodec.release();
+            } catch (Exception ignored) {
+            }
+            mCodec = null;
+        }
+    }
+}

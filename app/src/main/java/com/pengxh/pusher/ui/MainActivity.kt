@@ -12,9 +12,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.pengxh.encoder.audio.AudioCodecType
-import com.pengxh.encoder.audio.AudioDataCallback
-import com.pengxh.encoder.audio.AudioEncoder
 import com.pengxh.encoder.audio.AudioEncoderConfig
+import com.pengxh.encoder.audio.AudioPipeline
+import com.pengxh.encoder.audio.EncodedAudioCallback
 import com.pengxh.encoder.video.FrameDataCallback
 import com.pengxh.encoder.video.VideoCodecType
 import com.pengxh.encoder.video.VideoEncoder
@@ -67,7 +67,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private var watermarkController: WatermarkController? = null
 
     // 上行音频
-    private var audioEncoder: AudioEncoder? = null
+    private var audioPipeline: AudioPipeline? = null
 
     // 音频对讲播放
     private var intercomPlayer: IntercomPlayer? = null
@@ -156,7 +156,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
         override fun onEncoderError(e: Exception) {
             e.printStackTrace()
-            e.message?.show(context)
         }
     }
 
@@ -362,30 +361,49 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     private fun startRecording() {
-        if (audioEncoder != null) {
+        if (audioPipeline != null) {
             Log.w(kTag, "startRecording: 已在录音中")
             return
         }
 
         GB28181Pusher.setAudioOutput(saveRawAudioEnabled)
         val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
-        val encoder = AudioEncoder(this, config, object : AudioDataCallback {
-            override fun onFrameEncoded(g711: ByteArray, ptsUs: Long) {
-                GB28181Pusher.pushAudioEncodedFrame(g711, ptsUs)
+        val pipeline = AudioPipeline(this, config)
+        pipeline.setG711Callback(object : EncodedAudioCallback {
+            override fun onFormatDefined(csd0: ByteArray) {
+                // G.711 不会触发
+            }
+
+            override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
+                GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
             }
 
             override fun onError(e: Exception) {
                 e.printStackTrace()
-                e.message?.show(context)
             }
         })
-        audioEncoder = encoder
-        encoder.start()
+
+        pipeline.setAacCallback(object : EncodedAudioCallback {
+            override fun onFormatDefined(csd0: ByteArray) {
+                // TODO: MP4 muxer 落地时，用 csd-0 初始化 AAC 音轨（stsd/esds）
+                Log.d(kTag, "aac csd-0: ${csd0.size} bytes")
+            }
+
+            override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
+                // TODO: 送入 MP4 muxer
+            }
+
+            override fun onError(e: Exception) {
+                e.printStackTrace()
+            }
+        })
+        audioPipeline = pipeline
+        pipeline.start()
     }
 
     private fun stopAudioRecording() {
-        audioEncoder?.stop()
-        audioEncoder = null
+        audioPipeline?.stop()
+        audioPipeline = null
     }
 
     private fun stopIntercomAudio() {

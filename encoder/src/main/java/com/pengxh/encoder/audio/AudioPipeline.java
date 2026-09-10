@@ -1,0 +1,181 @@
+package com.pengxh.encoder.audio;
+
+import android.app.Activity;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+/**
+ * 音频管线门面：采集 + 扇出 + 编码
+ *
+ * <p>数据流：
+ * <pre>
+ * AudioCapturer(48k)
+ *     ├── [G.711 分支] PcmResampler(48k→8k) → 帧对齐缓冲 → G711Encoder → 回调
+ *     └── [AAC 分支]   AacEncoder(内部独立线程) → 回调
+ * </pre>
+ * 两条分支互不阻塞：G.711 同步算完立即返回；AAC 仅入队。任一分支未注册回调即不启用。
+ * </p>
+ */
+public final class AudioPipeline implements AudioCapture.PcmListener {
+    private static final String TAG = "AudioPipeline";
+
+    /**
+     * G.711 每帧 160 样本（20ms @ 8kHz），与 native 侧 G711_FRAME_SIZE 对齐
+     */
+    private static final int G711_FRAME_SAMPLES = 160;
+
+    private final AudioEncoderConfig mConfig;
+    private final AudioCapture mCapture;
+
+    private volatile EncodedAudioCallback mG711Callback;
+    private volatile EncodedAudioCallback mAacCallback;
+
+    // 以下字段仅在 start() 与 stop() 中创建/销毁，dispatch 中只读
+    private G711Encoder mG711Encoder;
+    private AacEncoder mAacEncoder;
+    private PcmResampler mResampler;
+
+    /**
+     * G.711 帧对齐缓冲：重采样初期产出不足 160 样本的部分暂存于此
+     */
+    private short[] mG711Pending = new short[0];
+    private boolean mStarted = false;
+
+    public AudioPipeline(@NonNull Activity activity, @NonNull AudioEncoderConfig config) {
+        mConfig = config;
+        mCapture = new AudioCapture(activity, config, this);
+    }
+
+    /**
+     * 采集调度线程回调：扇出到各编码分支
+     */
+    @Override
+    public void onPcmFrame(@NonNull short[] pcm, long ptsUs) {
+        dispatchPcm(pcm, ptsUs);
+    }
+
+    /**
+     * 采集调度线程回调：扇出到各编码分支
+     */
+    private void dispatchPcm(@NonNull short[] pcm, long ptsUs) {
+        G711Encoder g711 = mG711Encoder;
+        if (g711 != null && mResampler != null) {
+            short[] resampled = mResampler.push(pcm);
+            emitG711Frames(resampled, ptsUs, g711);
+        }
+
+        AacEncoder aac = mAacEncoder;
+        if (aac != null) {
+            aac.encode(pcm, ptsUs);
+        }
+    }
+
+    /**
+     * 攒够固定 160 样本才输出，保证 native 侧 G711_FRAME_SIZE 对齐。
+     * 重采样初期因滤波器预热会少产出几个样本（首帧约 153 个），
+     * 不足部分暂存 mG711Pending，预热完成后每帧恰好产出 160。
+     */
+    private void emitG711Frames(@NonNull short[] resampled, long ptsUs, @NonNull G711Encoder encoder) {
+        if (resampled.length == 0) {
+            return;
+        }
+
+        short[] merged = new short[mG711Pending.length + resampled.length];
+        System.arraycopy(mG711Pending, 0, merged, 0, mG711Pending.length);
+        System.arraycopy(resampled, 0, merged, mG711Pending.length, resampled.length);
+
+        int frames = merged.length / G711_FRAME_SAMPLES;
+        for (int i = 0; i < frames; i++) {
+            short[] frame = new short[G711_FRAME_SAMPLES];
+            System.arraycopy(merged, i * G711_FRAME_SAMPLES, frame, 0, G711_FRAME_SAMPLES);
+            encoder.encode(frame, ptsUs);
+        }
+
+        int rest = merged.length - frames * G711_FRAME_SAMPLES;
+        mG711Pending = new short[rest];
+        System.arraycopy(merged, frames * G711_FRAME_SAMPLES, mG711Pending, 0, rest);
+    }
+
+    /**
+     * 采集错误转发：优先走 G.711 回调，其次 AAC 回调，保证上层恰好收到一次通知
+     */
+    @Override
+    public void onError(@NonNull Exception e) {
+        Log.e(TAG, "audio capture error", e);
+        EncodedAudioCallback callback = mG711Callback != null ? mG711Callback : mAacCallback;
+        if (callback != null) {
+            callback.onError(e);
+        }
+    }
+
+    /**
+     * 注册 G.711 输出回调（不注册则不启用 G.711 分支）
+     */
+    public void setG711Callback(@Nullable EncodedAudioCallback callback) {
+        mG711Callback = callback;
+    }
+
+    /**
+     * 注册 AAC 输出回调（不注册则不启用 AAC 分支）
+     */
+    public void setAacCallback(@Nullable EncodedAudioCallback callback) {
+        mAacCallback = callback;
+    }
+
+    public synchronized void start() {
+        if (mStarted) {
+            Log.w(TAG, "start: already started");
+            return;
+        }
+        if (mG711Callback == null && mAacCallback == null) {
+            throw new IllegalStateException("no encoder callback registered");
+        }
+
+        mG711Pending = new short[0];
+
+        if (mG711Callback != null) {
+            mResampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
+            G711Encoder encoder = new G711Encoder(mG711Callback);
+            encoder.start(mConfig);
+            mG711Encoder = encoder;
+        }
+
+        if (mAacCallback != null) {
+            AacEncoder encoder = new AacEncoder(mAacCallback);
+            encoder.start(mConfig);
+            mAacEncoder = encoder;
+        }
+
+        mCapture.start();
+        mStarted = true;
+        Log.d(TAG, "start: " + mConfig);
+    }
+
+    public synchronized void stop() {
+        if (!mStarted) {
+            return;
+        }
+        mStarted = false;
+
+        // 先停采集（源头断流），再停编码器
+        mCapture.stop();
+
+        G711Encoder g711 = mG711Encoder;
+        mG711Encoder = null;
+        if (g711 != null) {
+            g711.stop();
+        }
+
+        AacEncoder aac = mAacEncoder;
+        mAacEncoder = null;
+        if (aac != null) {
+            aac.stop();
+        }
+
+        mResampler = null;
+        mG711Pending = new short[0];
+        Log.d(TAG, "stop: released");
+    }
+}

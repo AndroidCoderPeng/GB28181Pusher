@@ -1,0 +1,229 @@
+package com.pengxh.encoder.audio;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 音频采集引擎（只负责采集，编码由 {@link AudioEncoder} 实现类负责）
+ *
+ * <p>数据流：AudioRecord 采集 PCM → 有界队列 → 调度线程回调 PCM 帧</p>
+ *
+ * <p>架构：生产者-消费者模型
+ * <ul>
+ *   <li>生产者线程：阻塞读 {@link AudioRecord}，投递到有界队列</li>
+ *   <li>调度线程：从队列取出帧，打上 pts 后回调给监听者（AudioPipeline）</li>
+ * </ul>
+ * 有界队列提供 1 秒缓冲，隔离采集与下游编码的速率波动，避免阻塞采集线程。</p>
+ */
+public class AudioCapture {
+    /**
+     * 队列元素：一帧 PCM 样本 + 采集时刻时间戳
+     */
+    private static final class PcmFrame {
+        final short[] pcm;
+        final long ptsUs;
+
+        PcmFrame(short[] pcm, long ptsUs) {
+            this.pcm = pcm;
+            this.ptsUs = ptsUs;
+        }
+    }
+
+    /**
+     * PCM 帧监听
+     */
+    public interface PcmListener {
+        /**
+         * @param pcm   一帧 PCM 样本（16bit），监听者不得修改、不得跨帧持有引用
+         * @param ptsUs 时间戳（微秒），严格单调递增
+         */
+        void onPcmFrame(@NonNull short[] pcm, long ptsUs);
+
+        /**
+         * 采集过程出错（初始化失败 / AudioRecord 读取异常等）
+         */
+        void onError(@NonNull Exception e);
+    }
+
+    private static final String TAG = "AudioCapture";
+
+    private final AudioEncoderConfig mConfig;
+    private final PcmListener mListener;
+
+    private AudioRecord mAudioRecord;
+    private ExecutorService mExecutor;
+    private BlockingQueue<PcmFrame> mQueue;
+
+    private final Activity mActivity;
+    private final AtomicBoolean mStarted = new AtomicBoolean(false);
+
+    public AudioCapture(Activity activity, @NonNull AudioEncoderConfig config, @NonNull PcmListener listener) {
+        mActivity = activity;
+        mConfig = config;
+        mListener = listener;
+    }
+
+    /**
+     * 启动采集
+     */
+    public synchronized void start() {
+        if (mStarted.get()) {
+            Log.w(TAG, "start: already started");
+            return;
+        }
+
+        int minBufferSize = AudioRecord.getMinBufferSize(
+                mConfig.getSampleRate(),
+                mConfig.getChannelConfig(),
+                mConfig.getAudioFormat()
+        );
+        if (minBufferSize <= 0) {
+            mListener.onError(new IllegalStateException("AudioRecord.getMinBufferSize failed"));
+            return;
+        }
+
+        if (mActivity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException("Missing RECORD_AUDIO permission");
+        }
+
+        AudioRecord record = new AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                mConfig.getSampleRate(),
+                mConfig.getChannelConfig(),
+                mConfig.getAudioFormat(),
+                2 * minBufferSize
+        );
+        if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+            record.release();
+            mListener.onError(new IllegalStateException("AudioRecord init failed"));
+            return;
+        }
+        mAudioRecord = record;
+
+        // 1 秒缓冲
+        mQueue = new ArrayBlockingQueue<>(mConfig.getFrameRate());
+
+        // 两个线程：生产者 + 调度
+        mExecutor = Executors.newFixedThreadPool(2);
+        mStarted.set(true);
+
+        mExecutor.execute(this::produceLoop);
+        mExecutor.execute(this::dispatchLoop);
+
+        Log.d(TAG, "start: " + mConfig);
+    }
+
+    /**
+     * 生产者：阻塞读 AudioRecord，投递到队列
+     */
+    private void produceLoop() {
+        AudioRecord record = mAudioRecord;
+        if (record == null) {
+            return;
+        }
+
+        short[] buffer = new short[mConfig.getFrameSamples()];
+        try {
+            record.startRecording();
+            while (mStarted.get() && !Thread.currentThread().isInterrupted()) {
+                int readSize = record.read(buffer, 0, buffer.length);
+                if (readSize > 0) {
+                    short[] pcm = new short[readSize];
+                    System.arraycopy(buffer, 0, pcm, 0, readSize);
+
+                    // 与视频 pts（SurfaceTexture/CLOCK_MONOTONIC）同一时间基准，单位 us
+                    long ptsUs = System.nanoTime() / 1000L;
+
+                    // 用有界队列背压：满则丢弃（音频允许丢帧，保证实时性）
+                    if (!mQueue.offer(new PcmFrame(pcm, ptsUs))) {
+                        Log.w(TAG, "queue full, dropping frame");
+                    }
+                } else if (readSize < 0) {
+                    Log.w(TAG, "read error: " + readSize);
+                }
+            }
+        } catch (Exception e) {
+            mListener.onError(e);
+        } finally {
+            try {
+                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    record.stop();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        Log.d(TAG, "produceLoop exit");
+    }
+
+    /**
+     * 调度者：取帧 → 打 pts → 回调（G.711 同步编码 + AAC 入队都在这条线程）
+     */
+    private void dispatchLoop() {
+        try {
+            while (mStarted.get() || !mQueue.isEmpty()) {
+                PcmFrame frame = mQueue.poll(200, TimeUnit.MILLISECONDS);
+                if (frame == null) {
+                    continue;
+                }
+                try {
+                    mListener.onPcmFrame(frame.pcm, frame.ptsUs);
+                } catch (Exception e) {
+                    mListener.onError(e);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        Log.d(TAG, "dispatchLoop exit");
+    }
+
+    /**
+     * 停止采集并释放资源（幂等）
+     */
+    public synchronized void stop() {
+        if (!mStarted.getAndSet(false)) {
+            return;
+        }
+
+        AudioRecord record = mAudioRecord;
+        mAudioRecord = null;
+
+        if (record != null) {
+            try {
+                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    record.stop();
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "stop: record.stop failed", e);
+            }
+            try {
+                record.release();
+            } catch (Exception e) {
+                Log.w(TAG, "stop: record.release failed", e);
+            }
+        }
+
+        if (mExecutor != null) {
+            mExecutor.shutdownNow();
+            mExecutor = null;
+        }
+        if (mQueue != null) {
+            mQueue.clear();
+            mQueue = null;
+        }
+        Log.d(TAG, "stop: released");
+    }
+}
