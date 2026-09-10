@@ -19,36 +19,48 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>参数按常见 MP4 文件取值：AAC-LC，默认 48000Hz / 单声道 / 96kbps。</p>
  *
- * <p>关键设计：
  * <ul>
  *   <li>MediaCodec 的 dequeue 是阻塞操作，不能跑在采集调度线程上，因此 {@link #encode} 仅把 PCM 入队，实际编码在独立线程完成</li>
- *   <li>MediaCodec AAC 每次吃一帧输入（AAC 标准固定 1024 样本），而采集按 20ms（960 样本@48k）给数，内部用累积缓冲攒满 1024 再喂</li>
- *   <li>pts 按已喂入样本数独立累计（samplesFed * 1e6 / aacSampleRate），不复用采集侧 20ms 帧序 pts——AAC 帧长 21.33ms，共用会漂移</li>
- *   <li>首帧输出前 MediaCodec 会产出 BUFFER_FLAG_CODEC_CONFIG（csd-0，即 AudioSpecificConfig），通过 {@link EncodedAudioCallback#onFormatDefined} 抛出，MP4 muxer 写音轨必需</li>
- * </ul></p>
+ *   <li>MediaCodec AAC 每次吃一帧输入（AAC 标准固定 1024 样本），而采集按 20ms 给数，内部用累积缓冲攒满 1024 再喂</li>
+ *   <li>pts 继承采集时间轴（与视频同基的 CLOCK_MONOTONIC）：输出帧 pts = 该帧首样本的采集时刻。累积缓冲每清空一次就重锚定一次，丢帧/停顿时 pts 随内容跳变，漂移有界，可直接写入 MP4，无需任何重定基</li>
+ *   <li>首帧输出前 MediaCodec 会产出 BUFFER_FLAG_CODEC_CONFIG（csd-0，即AudioSpecificConfig），通过 {@link EncodedAudioCallback#onFormatDefined} 抛出，MP4 muxer 写音轨必需</li>
+ * </ul>
  */
 public final class AacEncoder implements AudioEncoder {
     private static final String TAG = "AacEncoder";
+
+    /**
+     * 队列元素：一帧 PCM 样本 + 采集时刻时间戳
+     */
+    private static final class PcmChunk {
+        final short[] pcm;
+        final long ptsUs;
+
+        PcmChunk(short[] pcm, long ptsUs) {
+            this.pcm = pcm;
+            this.ptsUs = ptsUs;
+        }
+    }
+
     private static final String MIME = MediaFormat.MIMETYPE_AUDIO_AAC;
 
     // AAC 标准固定每帧 1024 样本
     private static final int AAC_FRAME_SAMPLES = 1024;
-
     private final EncodedAudioCallback mCallback;
     private final MediaCodec.BufferInfo mBufferInfo = new MediaCodec.BufferInfo();
     private final AtomicBoolean mRunning = new AtomicBoolean(false);
 
     private MediaCodec mCodec;
     private Thread mThread;
-    private BlockingQueue<short[]> mQueue;
+    private BlockingQueue<PcmChunk> mQueue;
 
     private AudioEncoderConfig mConfig;
 
     // 待喂入的 PCM 累积缓冲
     private short[] mAcc = new short[0];
 
-    // 已喂入编码器的总样本数（pts 基准）
-    private long mSamplesFed = 0L;
+    // 累积缓冲首个样本对应的采集时间戳
+    private long mBufferHeadPtsUs = -1L;
     private boolean mFormatReported = false;
 
     public AacEncoder(@NonNull EncodedAudioCallback callback) {
@@ -74,9 +86,9 @@ public final class AacEncoder implements AudioEncoder {
         }
 
         mAcc = new short[0];
-        mSamplesFed = 0L;
+        mBufferHeadPtsUs = -1L;
         mFormatReported = false;
-        // 约 1 秒缓冲（48kHz 下 20ms 一块 → 50 块）
+        // 约 1 秒缓冲
         mQueue = new ArrayBlockingQueue<>(config.getFrameRate());
         mRunning.set(true);
         mThread = new Thread(this::encodeLoop, "AacEncoder");
@@ -99,8 +111,7 @@ public final class AacEncoder implements AudioEncoder {
 
     @Override
     public void encode(@NonNull short[] pcm, long ptsUs) {
-        // ptsUs 不使用：AAC 的 pts 由编码器按已喂入样本数独立累计
-        if (mQueue == null || !mQueue.offer(pcm)) {
+        if (mQueue == null || !mQueue.offer(new PcmChunk(pcm, ptsUs))) {
             Log.w(TAG, "encode queue full, dropping frame");
         }
     }
@@ -124,13 +135,14 @@ public final class AacEncoder implements AudioEncoder {
         }
         mQueue = null;
         mAcc = new short[0];
+        mBufferHeadPtsUs = -1L;
         Log.d(TAG, "stop: released");
     }
 
     private void encodeLoop() {
         try {
             while (mRunning.get() || !mQueue.isEmpty()) {
-                short[] chunk = mQueue.poll(200, TimeUnit.MILLISECONDS);
+                PcmChunk chunk = mQueue.poll(200, TimeUnit.MILLISECONDS);
                 if (chunk == null) {
                     continue;
                 }
@@ -154,10 +166,13 @@ public final class AacEncoder implements AudioEncoder {
         Log.d(TAG, "encodeLoop exit");
     }
 
-    private void accumulate(short[] chunk) {
-        short[] merged = new short[mAcc.length + chunk.length];
+    private void accumulate(PcmChunk chunk) {
+        if (mAcc.length == 0) {
+            mBufferHeadPtsUs = chunk.ptsUs;
+        }
+        short[] merged = new short[mAcc.length + chunk.pcm.length];
         System.arraycopy(mAcc, 0, merged, 0, mAcc.length);
-        System.arraycopy(chunk, 0, merged, mAcc.length, chunk.length);
+        System.arraycopy(chunk.pcm, 0, merged, mAcc.length, chunk.pcm.length);
         mAcc = merged;
     }
 
@@ -181,9 +196,10 @@ public final class AacEncoder implements AudioEncoder {
             buffer.putShort(mAcc[i]);
         }
 
-        long ptsUs = mSamplesFed * 1_000_000L / mConfig.getAacSampleRate();
+        // 输出帧 pts = 该帧首样本的采集时刻（AAC-LC 输入输出样本数 1:1）
+        long ptsUs = mBufferHeadPtsUs;
         mCodec.queueInputBuffer(index, 0, AAC_FRAME_SAMPLES * 2, ptsUs, 0);
-        mSamplesFed += AAC_FRAME_SAMPLES;
+        mBufferHeadPtsUs += AAC_FRAME_SAMPLES * 1_000_000L / mConfig.getAacSampleRate();
 
         short[] rest = new short[mAcc.length - AAC_FRAME_SAMPLES];
         System.arraycopy(mAcc, AAC_FRAME_SAMPLES, rest, 0, rest.length);

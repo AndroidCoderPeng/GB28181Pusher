@@ -62,6 +62,45 @@ Java_com_pengxh_media_GB28181Pusher_setVideoCodec(JNIEnv *env, jobject thiz, jst
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_setVideoParameterSets(JNIEnv *env,
+                                                          jobject thiz,
+                                                          jbyteArray csd0,
+                                                          jbyteArray csd1) {
+    // 读取 jbyteArray 到 std::vector<uint8_t>
+    const auto read_array = [](JNIEnv *e, jbyteArray arr, std::vector<uint8_t> &out) -> bool {
+        if (arr == nullptr) {
+            return false;
+        }
+        const auto len = static_cast<jsize>(e->GetArrayLength(arr));
+        if (len <= 0) {
+            return false;
+        }
+        out.resize(static_cast<size_t>(len));
+        e->GetByteArrayRegion(arr, 0, len, reinterpret_cast<jbyte *>(out.data()));
+        if (e->ExceptionCheck()) {
+            e->ExceptionClear();
+            return false;
+        }
+        return true;
+    };
+
+    std::vector<uint8_t> csd0_buffer;
+    std::vector<uint8_t> csd1_buffer;
+    const bool has_csd0 = read_array(env, csd0, csd0_buffer);
+    const bool has_csd1 = read_array(env, csd1, csd1_buffer);
+    if (!has_csd0 && !has_csd1) {
+        Logger::tag(LOG_TAG).w("parameter sets empty, nothing to cache");
+        return;
+    }
+
+    PsMuxer::get()->cache_parameter_sets(has_csd0 ? csd0_buffer.data() : nullptr,
+                                         has_csd0 ? csd0_buffer.size() : 0,
+                                         has_csd1 ? csd1_buffer.data() : nullptr,
+                                         has_csd1 ? csd1_buffer.size() : 0);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thiz, jbyteArray bytes,
                                                         jlong pts_us) {
     if (!bytes) {

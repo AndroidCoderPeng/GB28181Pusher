@@ -30,17 +30,11 @@ import com.pengxh.media.SipEventCallback
 import com.pengxh.media.SipParameter
 import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
-import com.pengxh.pusher.extensions.clear
+import com.pengxh.pusher.utils.MP4Wrapper
 import com.pengxh.pusher.utils.NetworkHelper
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,18 +42,27 @@ import java.util.Locale
 
 class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
+    private companion object {
+        // 48kHz
+        const val AAC_SAMPLE_RATE = 48000
+    }
+
     private val kTag = "MainActivity"
     private val context by lazy { this@MainActivity }
     private val gson by lazy { Gson() }
 
     private var sipParameter: SipParameter? = null
-
-    // 标记配置完成后是否自动注册（由点击注册按钮触发配置时置为 true）
     private var pendingRegister = false
 
     // SIP 注册、注销
     @Volatile
     private var isRegistered = false
+
+    @Volatile
+    private var isPushing = false
+
+    @Volatile
+    private var isRecording = false
 
     // 相机 + 编码器
     private var selectedCodec = VideoCodecType.H264
@@ -72,11 +75,11 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     // 音频对讲播放
     private var intercomPlayer: IntercomPlayer? = null
 
-    // 保存下行音频为文件
-    private var receivedRawSaveJob: Job? = null
-    private var rawAudioFile: File? = null
-    private val receivedRawChannel = Channel<ByteArray>(50)
-    private var saveRawAudioEnabled = false
+    // MP4 录制会话
+    private var mp4Wrapper: MP4Wrapper? = null
+    private var cachedVideoFormat: MediaFormat? = null
+    private var cachedAacCsd0: ByteArray? = null
+    private var recordStartPtsUs = -1L
 
     @Suppress("DEPRECATION")
     override fun setupTopBarLayout() {
@@ -147,11 +150,29 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             ptsUs: Long,
             isKeyFrame: Boolean
         ) {
-            GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
+            if (isPushing) {
+                GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
+            }
+
+            if (isRecording) {
+                val mp4 = mp4Wrapper ?: return
+                if (recordStartPtsUs < 0) {
+                    if (!isKeyFrame) {
+                        return
+                    }
+                    recordStartPtsUs = ptsUs
+                }
+                val copy = ByteArray(size)
+                val dup = buffer.duplicate()
+                dup.position(0)
+                dup.get(copy, 0, size)
+                mp4.writeVideoFrame(copy, ptsUs, isKeyFrame)
+            }
         }
 
         override fun onVideoOutputFormatChanged(format: MediaFormat) {
-
+            cachedVideoFormat = format
+            mp4Wrapper?.setVideoFormat(format)
         }
 
         override fun onEncoderError(e: Exception) {
@@ -160,23 +181,34 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     override fun initEvent() {
-        binding.saveRawAudioCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
-            saveRawAudioEnabled = isChecked
-            // 同步 native 层开关，中途切换立即生效
-            GB28181Pusher.setAudioOutput(isChecked)
-            if (!isChecked) {
-                // 停掉落盘协程并清空残留数据
-                flushRawAudioFile()
-                receivedRawChannel.clear()
-            }
-        }
-
         binding.recordCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
+            isRecording = isChecked
             if (isChecked) {
-                // TODO 开始录制音频
+                if (mp4Wrapper != null) {
+                    Log.w(kTag, "startLocalRecord: 会话已存在")
+                    return@setOnCheckedChangeListener
+                }
+                recordStartPtsUs = -1L
+
+                val videoDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
+                val file = File(videoDir, "VID_$timeStamp.mp4")
+                val wrapper = MP4Wrapper.create(file.absolutePath)
+
+                cachedVideoFormat?.let {
+                    wrapper.setVideoFormat(it)
+                }
+                cachedAacCsd0?.let {
+                    val aacFormat = MP4Wrapper.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
+                    wrapper.setAudioFormat(aacFormat)
+                }
+                mp4Wrapper = wrapper
+                "本地录像已开启".show(this)
             } else {
-                // TODO 停止录制音频
+                stopLocalRecord()
             }
+            // 录制开关变化可能拉起/停掉编码和录音
+            syncMediaPipeline()
         }
 
         binding.watermarkCheckBox.setOnCheckedChangeListener { _, isChecked ->
@@ -194,8 +226,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }
 
             // 已注册状态下禁止切换，回滚UI选中项
-            if (isRegistered) {
-                "请先注销当前推流再切换编码".show(context)
+            if (isRegistered || isRecording) {
+                "请先停止录制并注销当前推流再切换编码".show(context)
                 val id = if (selectedCodec == VideoCodecType.H264) {
                     R.id.h264RadioButton
                 } else {
@@ -212,16 +244,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             videoEncoder?.setCodecType(newCodec)
         }
 
-        binding.configButton.setOnClickListener {
-            if (isRegistered) {
-                "请先注销当前推流再修改配置".show(context)
-                return@setOnClickListener
-            }
-            // 手动配置不触发自动注册
-            pendingRegister = false
-            showConfigDialog()
-        }
-
         binding.registerButton.setOnClickListener {
             if (sipParameter == null) {
                 // 未配置参数，先进行参数配置，配置完成后自动注册
@@ -230,6 +252,16 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                 return@setOnClickListener
             }
             registerToServer()
+        }
+
+        binding.configButton.setOnClickListener {
+            if (isRegistered) {
+                "请先注销当前推流再修改配置".show(context)
+                return@setOnClickListener
+            }
+            // 手动配置不触发自动注册
+            pendingRegister = false
+            showConfigDialog()
         }
     }
 
@@ -293,25 +325,22 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         isRegistered = false
 
                         // 停止推流相关资源
-                        videoEncoder?.setEncodingEnable(false)
-                        stopAudioRecording()
+                        isPushing = false
+                        syncMediaPipeline()
                         stopIntercomAudio()
-                        flushRawAudioFile()
-                        receivedRawChannel.clear()
                         GB28181Pusher.releaseMuxer()
                     }
 
                     2100 -> { // 开始推流
-                        videoEncoder?.setEncodingEnable(true)
-                        startRecording()
+                        isPushing = true
+                        injectFrameConfig()
+                        syncMediaPipeline()
                     }
 
                     2101 -> { // 停止推流
-                        videoEncoder?.setEncodingEnable(false)
-                        stopAudioRecording()
+                        isPushing = false
+                        syncMediaPipeline()
                         stopIntercomAudio()
-                        flushRawAudioFile()
-                        receivedRawChannel.clear()
                     }
 
                     2200 -> { // 开始播放对讲语音
@@ -319,13 +348,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         intercomPlayer = IntercomPlayer(lifecycleScope).apply {
                             start()
                         }
-                        saveRawAudioFile()                // G.711 落盘独立进行
                     }
 
                     2201 -> { // 停止播放对讲语音
                         stopIntercomAudio()
-                        flushRawAudioFile()
-                        receivedRawChannel.clear()
                     }
 
                     408, 0, 2001, 2003, 2007 -> {
@@ -335,11 +361,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         binding.registerButton.text = "流媒体注册"
 
                         // 注册失败时如果之前在推流，一并收尾
-                        videoEncoder?.setEncodingEnable(false)
-                        stopAudioRecording()
+                        isPushing = false
+                        syncMediaPipeline()
                         stopIntercomAudio()
-                        flushRawAudioFile()
-                        receivedRawChannel.clear()
                         GB28181Pusher.releaseMuxer()
                     }
 
@@ -353,20 +377,57 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         }
 
         override fun onRawAudioReceived(g711: ByteArray, type: Int) {
-            val copy = g711.copyOf() // 创建副本避免数据覆盖
-            if (receivedRawChannel.trySend(copy).isFailure) {
-                Log.w(kTag, "raw channel full, dropping frame")
-            }
+
         }
     }
 
-    private fun startRecording() {
-        if (audioPipeline != null) {
-            Log.w(kTag, "startRecording: 已在录音中")
+    /**
+     * 把视频编码器的 csd-0（SPS/PPS，H.265 时再补 csd-1）预注入 native。
+     *
+     * 场景：编码器先于推流启动（先勾选录制），首个内嵌参数集的输出帧不会推给 native，
+     * 而编码器后续的 IDR 帧可能不带参数集 → PsMuxer 因参数集缓存为空永久丢 IDR。
+     * PsMuxer 在 NALU 解析阶段就会缓存 SPS/PPS（早于 IDR 等待判断），
+     * 因此推一帧纯参数集数据即可预热缓存，后续 IDR 正常组包。
+     */
+    private fun injectFrameConfig() {
+        val format = cachedVideoFormat ?: run {
+            Log.w(kTag, "injectFrameConfig: videoFormat not ready")
             return
         }
 
-        GB28181Pusher.setAudioOutput(saveRawAudioEnabled)
+        val csd0 = format.csdBytes("csd-0")
+        val csd1 = format.csdBytes("csd-1")
+        if (csd0 == null && csd1 == null) {
+            Log.w(kTag, "injectFrameConfig: no csd in format")
+            return
+        }
+
+        GB28181Pusher.setVideoParameterSets(csd0, csd1)
+    }
+
+    private fun MediaFormat.csdBytes(key: String): ByteArray? {
+        val csd = getByteBuffer(key) ?: return null
+        val dup = csd.duplicate()
+        return ByteArray(dup.remaining()).also { dup.get(it) }
+    }
+
+    private fun syncMediaPipeline() {
+        val needPipeline = isPushing || isRecording
+        if (needPipeline) {
+            startAudioPipeline()
+        } else {
+            audioPipeline?.stop()
+            audioPipeline = null
+        }
+        videoEncoder?.setEncodingEnable(needPipeline)
+    }
+
+    private fun startAudioPipeline() {
+        if (audioPipeline != null) {
+            Log.w(kTag, "startAudioPipeline: 已在运行")
+            return
+        }
+
         val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
         val pipeline = AudioPipeline(this, config)
         pipeline.setG711Callback(object : EncodedAudioCallback {
@@ -375,7 +436,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
-                GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
+                if (isPushing) {
+                    GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
+                }
             }
 
             override fun onError(e: Exception) {
@@ -385,12 +448,16 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
         pipeline.setAacCallback(object : EncodedAudioCallback {
             override fun onFormatDefined(csd0: ByteArray) {
-                // TODO: MP4 muxer 落地时，用 csd-0 初始化 AAC 音轨（stsd/esds）
-                Log.d(kTag, "aac csd-0: ${csd0.size} bytes")
+                cachedAacCsd0 = csd0
+                mp4Wrapper?.setAudioFormat(MP4Wrapper.buildAacFormat(csd0, AAC_SAMPLE_RATE, 1))
             }
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
-                // TODO: 送入 MP4 muxer
+                val mp4 = mp4Wrapper ?: return
+                if (recordStartPtsUs < 0 || ptsUs < recordStartPtsUs) {
+                    return
+                }
+                mp4.writeAudioFrame(data, ptsUs)
             }
 
             override fun onError(e: Exception) {
@@ -401,77 +468,37 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         pipeline.start()
     }
 
-    private fun stopAudioRecording() {
-        audioPipeline?.stop()
-        audioPipeline = null
+    /**
+     * 封口 MP4（幂等）。独立线程执行（文档细节 4），
+     * 保证 onDestroy 时 moov 一定写入。AacEncoder 为共享常驻编码器，不发 EOS 不排空，
+     * 尾部不足一帧（约 21ms）直接不写入，无感知
+     */
+    private fun stopLocalRecord() {
+        val wrapper = mp4Wrapper ?: return
+        mp4Wrapper = null
+        recordStartPtsUs = -1L
+        Thread {
+            wrapper.stopAndRelease()
+        }.start()
+        "本地录像已关闭".show(this)
     }
 
     private fun stopIntercomAudio() {
         intercomPlayer?.stop()
         intercomPlayer = null
-        flushRawAudioFile()          // cancel 落盘协程
-        receivedRawChannel.clear()   // 清空残留
-    }
-
-    /**
-     * 保存 G.711 音频数据到文件
-     */
-    private fun saveRawAudioFile() {
-        if (!saveRawAudioEnabled) {
-            return
-        }
-        if (receivedRawSaveJob?.isActive == true) {
-            Log.w(kTag, "saveRawAudioFile: 落盘协程已在运行，跳过")
-            return
-        }
-        receivedRawSaveJob = lifecycleScope.launch(Dispatchers.IO) {
-            var bos: BufferedOutputStream? = null
-            try {
-                while (isActive) {
-                    val rawData = receivedRawChannel.receive()  // 阻塞式，有数据才写
-                    // 首帧数据到达时才创建文件并打开流，避免产生空文件
-                    if (bos == null) {
-                        val file = rawAudioFile ?: createAudioFile().also {
-                            rawAudioFile = it
-                        }
-                        bos = BufferedOutputStream(FileOutputStream(file, true))
-                    }
-                    bos.write(rawData)
-                }
-            } finally {
-                bos?.use { it.flush() }   // 协程被 cancel 也能保证已写入数据落盘
-            }
-        }
-    }
-
-    private fun createAudioFile(): File {
-        val audioDir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
-        val file = File(audioDir, "AUD_${timeStamp}.raw")
-        try {
-            if (!file.exists()) {
-                file.createNewFile()
-            }
-        } catch (e: IOException) {
-            Log.e(kTag, "创建音频文件失败: ${file.name}", e)
-        }
-        return file
-    }
-
-    private fun flushRawAudioFile() {
-        receivedRawSaveJob?.cancel()
-        receivedRawSaveJob = null
     }
 
     override fun onDestroy() {
         super.onDestroy()
         GB28181Pusher.shutdown()
 
-        videoEncoder?.release()
-        stopAudioRecording()
-        stopIntercomAudio()
-        flushRawAudioFile()
+        isPushing = false
+        isRecording = false
+        syncMediaPipeline()   // 先停编码/录音
+        stopLocalRecord()     // 封口 MP4
+        GB28181Pusher.releaseMuxer()
 
-        receivedRawChannel.close()
+        videoEncoder?.release()
+        stopIntercomAudio()
     }
 }

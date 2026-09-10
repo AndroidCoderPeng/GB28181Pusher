@@ -56,6 +56,21 @@ public:
 
     void write_audio_frame(const uint8_t *g711, size_t len, uint64_t pts_90k);
 
+    /**
+     * @brief 每次新的点播会话（收到 INVITE）开始时调用。
+     * */
+    void reset_session();
+
+    /**
+     * @brief 显式缓存视频参数集（H.264: SPS/PPS；H.265: VPS/SPS/PPS）。
+     * @param csd0 H.264: [SPS][PPS]；H.265: [VPS][SPS]
+     * @param csd1 H.265: [PPS]，可为空
+     * */
+    void cache_parameter_sets(const uint8_t *csd0,
+                              size_t csd0_len,
+                              const uint8_t *csd1,
+                              size_t csd1_len);
+
     void release();
 
 private:

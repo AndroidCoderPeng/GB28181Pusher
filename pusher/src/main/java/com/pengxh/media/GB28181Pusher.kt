@@ -23,6 +23,19 @@ object GB28181Pusher {
     external fun setVideoCodec(codecType: String = "H264")
 
     /**
+     * 预注入视频参数集（SPS/PPS，H.265 时为 VPS/SPS/PPS）
+     *
+     * 场景：编码器先于推流启动（如先勾选本地录像）时，首个内嵌参数集的输出帧
+     * 不会推给 native，且部分设备的编码器不在每个 IDR 帧内嵌参数集，
+     * PsMuxer 会因参数集缓存为空永久丢弃 IDR。推流开始（2100）时调用本方法，
+     * 把 MediaFormat 的 csd-0/csd-1 显式写入 PsMuxer 缓存。
+     *
+     * @param csd0 H.264: [SPS][PPS]；H.265: [VPS][SPS]
+     * @param csd1 H.265: [PPS]，H.264 一般为 null
+     */
+    external fun setVideoParameterSets(csd0: ByteArray?, csd1: ByteArray?)
+
+    /**
      * @param bytes 编码后的数据，AVCC / AnnexB 均可
      * @param ptsUs 显示时间戳（微秒）
      */

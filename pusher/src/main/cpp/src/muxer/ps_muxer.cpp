@@ -310,6 +310,59 @@ void PsMuxer::build_ps_packet(const uint8_t *payload,
     }
 }
 
+void PsMuxer::reset_session() {
+    std::lock_guard<std::mutex> lock(_muxer_mutex);
+    _is_waiting_for_idr = true;
+    _is_idr_sent = false;
+    Logger::tag(LOG_TAG).i("session reset: waiting for first IDR frame");
+}
+
+void PsMuxer::cache_parameter_sets(const uint8_t *csd0,
+                                   size_t csd0_len,
+                                   const uint8_t *csd1,
+                                   size_t csd1_len) {
+    std::lock_guard<std::mutex> lock(_muxer_mutex);
+    const auto codec = _is_hevc ? frame_splitter::VideoCodec::H265
+                                : frame_splitter::VideoCodec::H264;
+
+    const uint8_t *buffers[2] = {csd0, csd1};
+    const size_t lengths[2] = {csd0_len, csd1_len};
+
+    for (int i = 0; i < 2; i++) {
+        if (buffers[i] == nullptr || lengths[i] == 0) {
+            continue;
+        }
+        std::vector<NALU> nalu_vector;
+        frame_splitter::split_frame(buffers[i], lengths[i], nalu_vector, codec);
+        for (auto &nalu : nalu_vector) {
+            if (!nalu.data) {
+                continue;
+            }
+            if (_is_hevc) {
+                if (nalu.type == 32) { // VPS
+                    _vps_cache.assign(nalu.data, nalu.data + nalu.size);
+                } else if (nalu.type == 33) { // SPS
+                    _sps_cache.assign(nalu.data, nalu.data + nalu.size);
+                } else if (nalu.type == 34) { // PPS
+                    _pps_cache.assign(nalu.data, nalu.data + nalu.size);
+                }
+            } else {
+                if (nalu.type == 7) { // SPS
+                    _sps_cache.assign(nalu.data, nalu.data + nalu.size);
+                } else if (nalu.type == 8) { // PPS
+                    _pps_cache.assign(nalu.data, nalu.data + nalu.size);
+                }
+            }
+        }
+    }
+    Logger::tag(LOG_TAG).d_box()
+            .add("cache parameter sets")
+            .add_fmt("vps: %s", bytes_to_hex(_vps_cache, _vps_cache.size()).c_str())
+            .add_fmt("sps: %s", bytes_to_hex(_sps_cache, _sps_cache.size()).c_str())
+            .add_fmt("pps: %s", bytes_to_hex(_pps_cache, _pps_cache.size()).c_str())
+            .print();
+}
+
 void PsMuxer::release() {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
 

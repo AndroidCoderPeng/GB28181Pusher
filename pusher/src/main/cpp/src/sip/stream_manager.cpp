@@ -7,6 +7,7 @@
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/audio/audio_processor.hpp"
+#include "src/muxer/ps_muxer.hpp"
 #include "src/logger.hpp"
 #include "src/rtp_sender.hpp"
 
@@ -82,6 +83,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
         return;
     }
 
+    // 新点播会话开始：强制从 IDR 起流（参数集缓存保留，Java 侧 2100 时会刷新）
+    PsMuxer::get()->reset_session();
     Logger::tag(LOG_TAG).i("RTP 发送器初始化成功，构建 SDP Answer...");
     const auto parameter = _sip_context_ptr->get_sip_parameter();
     std::string sdp_answer = sdp_parser::build_upstream_sdp(parameter.deviceCode,
