@@ -92,7 +92,7 @@ GB28181Pusher/
 │       │       ├── EglCore.java / EglRenderLayer.java / FrameEglRenderer.java
 │       │       ├── EglRenderFilter.java         # 帧处理滤镜接口（可插拔）
 │       │       ├── ShaderProgram.java / PassThroughFilter.java / FloatArray.java
-│       │       └── WatermarkFilter.java / WatermarkConfig.java / WatermarkController.java
+│       │       └── WatermarkFilter.java / WatermarkController.java
 │       └── audio/
 │           ├── AudioPipeline.java               # 音频管线门面：采集 → 扇出 → 双编码分支
 │           ├── AudioCapture.java                # AudioRecord 采集（生产者-消费者 + 有界队列）
@@ -278,7 +278,9 @@ val config = VideoEncoderConfig.Builder()
     .build()
 
 val watermark = WatermarkFilter().apply {
-    setCompany("公司名称"); setLocation("位置信息"); setShowTime(true)
+    setCompany("公司名称")
+    setLocation("位置信息")
+    setShowTime(true)
 }
 
 val encoder = VideoEncoder(
