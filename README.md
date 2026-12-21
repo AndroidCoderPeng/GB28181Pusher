@@ -149,7 +149,7 @@ GB28181Pusher/
 | Gradle                    | 8.13                                   |
 | Android Gradle Plugin     | 8.11.1                                 |
 | Kotlin                    | 2.3.20                                 |
-| JDK                       | 11                                     |
+| JDK                       | 17                                     |
 | NDK                       | 21.4.7075529                           |
 | CMake                     | 3.22.1                                 |
 | C++ 标准                    | C++14                                  |
