@@ -163,4 +163,59 @@ public class AacEncoderInstrumentedTest {
         encoder.stop();
         assertNull("运行期不应收到错误: " + error.get(), error.get());
     }
+
+    @Test
+    public void inputGapResetsAccumulatorAndReanchorsPts() throws Exception {
+        final List<Long> pts = Collections.synchronizedList(new ArrayList<>());
+        final AtomicInteger formats = new AtomicInteger();
+        final AtomicReference<Throwable> error = new AtomicReference<>();
+
+        AacEncoder encoder = new AacEncoder(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+                formats.incrementAndGet();
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                pts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                error.compareAndSet(null, e);
+            }
+        });
+        encoder.start(AudioEncoderConfig.createDefault());
+
+        short[] chunk = new short[960];
+        long base = 1_000_000L;
+        // 前 12 个 chunk 正常：11520 样本 → 11 帧，累积缓冲残 256 样本
+        for (int i = 0; i < 12; i++) {
+            encoder.encode(chunk, base + i * 20_000L);
+            Thread.sleep(20);
+        }
+        // 跳过 i=12，制造 40ms 间隔（相对期望 20ms 漂移 20ms）
+        for (int i = 13; i < 30; i++) {
+            encoder.encode(chunk, base + i * 20_000L);
+            Thread.sleep(20);
+        }
+        encoder.stop();
+
+        assertNull(String.valueOf(error.get()), error.get());
+        assertEquals(1, formats.get());
+        assertFalse(pts.isEmpty());
+
+        long expectedReanchorPts = base + 13 * 20_000L; // 1,260,000
+        boolean reanchored = false;
+        long prev = Long.MIN_VALUE;
+        for (long p : pts) {
+            assertTrue("pts 应严格递增: " + prev + " -> " + p, p > prev);
+            prev = p;
+            if (p == expectedReanchorPts) {
+                reanchored = true;
+            }
+        }
+        assertTrue("gap 后应丢弃残量并重锚定到 chunk13 的 pts=" + expectedReanchorPts + "，实际=" + pts, reanchored);
+    }
 }

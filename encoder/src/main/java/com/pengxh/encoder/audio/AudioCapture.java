@@ -23,10 +23,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>架构：生产者-消费者模型
  * <ul>
- *   <li>生产者线程：阻塞读 {@link AudioRecord}，投递到有界队列</li>
- *   <li>调度线程：从队列取出帧，打上 pts 后回调给监听者（AudioPipeline）</li>
+ *   <li>生产者线程：阻塞读 {@link AudioRecord}，打上块首样本 pts 后投递到有界队列</li>
+ *   <li>调度线程：从队列取出帧，回调给监听者（AudioPipeline）</li>
  * </ul>
- * 有界队列提供 1 秒缓冲，隔离采集与下游编码的速率波动，避免阻塞采集线程。</p>
+ * 有界队列提供 5 帧（约 100ms）缓冲，隔离采集与下游编码的速率波动；队列满时丢弃最旧帧，
+ * 保证端到端延迟有界且始终处理最新采集的音频。</p>
  */
 public class AudioCapture {
     /**
@@ -60,6 +61,7 @@ public class AudioCapture {
 
     private static final String TAG = "AudioCapture";
     private static final int QUEUE_CAPACITY_FRAMES = 5;
+
     private final AudioEncoderConfig mConfig;
     private final PcmListener mListener;
 
@@ -168,6 +170,7 @@ public class AudioCapture {
 
         short[] buffer = new short[mConfig.getFrameSamples()];
         long droppedFrames = 0L;
+        long lastChunkPtsUs = Long.MIN_VALUE;
         try {
             record.startRecording();
             while (mStarted.get() && !Thread.currentThread().isInterrupted()) {
@@ -176,8 +179,12 @@ public class AudioCapture {
                     short[] pcm = new short[readSize];
                     System.arraycopy(buffer, 0, pcm, 0, readSize);
 
-                    // 与视频 pts（SurfaceTexture/CLOCK_MONOTONIC）同一时间基准，单位 us
-                    long ptsUs = System.nanoTime() / 1000L;
+                    long chunkDurationUs = (long) readSize * 1_000_000L / mConfig.getSampleRate();
+                    long ptsUs = System.nanoTime() / 1000L - chunkDurationUs;
+                    if (ptsUs <= lastChunkPtsUs) {
+                        ptsUs = lastChunkPtsUs + 1L;
+                    }
+                    lastChunkPtsUs = ptsUs;
 
                     // 队列满时丢最旧、保最新，避免下游卡顿时延迟累积
                     if (DropOldestQueue.offer(queue, new PcmFrame(pcm, ptsUs))) {

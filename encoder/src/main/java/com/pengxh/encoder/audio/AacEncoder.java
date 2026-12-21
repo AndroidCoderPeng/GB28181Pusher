@@ -48,6 +48,11 @@ public final class AacEncoder implements AudioEncoder {
     private static final int ENCODE_QUEUE_CAPACITY_FRAMES = 5;
     // AAC 标准固定每帧 1024 样本
     private static final int AAC_FRAME_SAMPLES = 1024;
+    // 相邻 chunk 时间戳允许的最大偏差：10ms（小于半个 chunk）。超过说明发生了丢帧/调度停顿
+    private static final long AAC_CHUNK_GAP_THRESHOLD_US = 10_000L;
+
+    private long mLastChunkPtsUs = -1L;
+    private int mLastChunkSamples = 0;
     private final EncodedAudioCallback mCallback;
     private final MediaCodec.BufferInfo mBufferInfo = new MediaCodec.BufferInfo();
     private final AtomicBoolean mRunning = new AtomicBoolean(false);
@@ -98,6 +103,8 @@ public final class AacEncoder implements AudioEncoder {
         mQueue = new ArrayBlockingQueue<>(ENCODE_QUEUE_CAPACITY_FRAMES);
         mDroppedChunks.set(0L);
         mRunning.set(true);
+        mLastChunkPtsUs = -1L;
+        mLastChunkSamples = 0;
         final MediaCodec workerCodec = codec;
         final BlockingQueue<PcmChunk> workerQueue = mQueue;
         mThread = new Thread(() -> encodeLoop(workerCodec, workerQueue), "AacEncoder");
@@ -164,6 +171,8 @@ public final class AacEncoder implements AudioEncoder {
         mQueue = null;
         mAcc = new short[0];
         mBufferHeadPtsUs = -1L;
+        mLastChunkPtsUs = -1L;
+        mLastChunkSamples = 0;
         Log.d(TAG, "stop: released");
     }
 
@@ -182,8 +191,6 @@ public final class AacEncoder implements AudioEncoder {
                     drainOutputs(codec);
                 }
             }
-            // 正常退出前把编码器内残留输出收干净
-            drainOutputs(codec);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
@@ -195,9 +202,24 @@ public final class AacEncoder implements AudioEncoder {
     }
 
     private void accumulate(PcmChunk chunk) {
+        final int sampleRate = mConfig.getAacSampleRate();
+        if (mLastChunkPtsUs >= 0) {
+            long expectedPtsUs = mLastChunkPtsUs + (long) mLastChunkSamples * 1_000_000L / sampleRate;
+            long driftUs = chunk.ptsUs - expectedPtsUs;
+            if (Math.abs(driftUs) > AAC_CHUNK_GAP_THRESHOLD_US) {
+                if (mAcc.length > 0) {
+                    Log.w(TAG, "input discontinuity, drop " + mAcc.length + " stale samples, drift=" + driftUs + "us");
+                }
+                mAcc = new short[0];
+            }
+        }
+
         if (mAcc.length == 0) {
             mBufferHeadPtsUs = chunk.ptsUs;
         }
+        mLastChunkPtsUs = chunk.ptsUs;
+        mLastChunkSamples = chunk.pcm.length;
+
         short[] merged = new short[mAcc.length + chunk.pcm.length];
         System.arraycopy(mAcc, 0, merged, 0, mAcc.length);
         System.arraycopy(chunk.pcm, 0, merged, mAcc.length, chunk.pcm.length);
