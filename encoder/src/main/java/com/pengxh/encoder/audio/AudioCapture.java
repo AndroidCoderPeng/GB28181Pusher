@@ -78,11 +78,14 @@ public class AudioCapture {
 
     /**
      * 启动采集
+     *
+     * @return true 启动成功；false 初始化失败（失败原因已通过 {@link PcmListener#onError} 通知）
+     * @throws SecurityException 缺少 RECORD_AUDIO 权限
      */
-    public synchronized void start() {
+    public synchronized boolean start() {
         if (mStarted.get()) {
             Log.w(TAG, "start: already started");
-            return;
+            return true;
         }
 
         int minBufferSize = AudioRecord.getMinBufferSize(
@@ -92,38 +95,64 @@ public class AudioCapture {
         );
         if (minBufferSize <= 0) {
             mListener.onError(new IllegalStateException("AudioRecord.getMinBufferSize failed"));
-            return;
+            return false;
         }
 
         if (mActivity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             throw new SecurityException("Missing RECORD_AUDIO permission");
         }
 
-        AudioRecord record = new AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                mConfig.getSampleRate(),
-                mConfig.getChannelConfig(),
-                mConfig.getAudioFormat(),
-                2 * minBufferSize
-        );
-        if (record.getState() != AudioRecord.STATE_INITIALIZED) {
-            record.release();
-            mListener.onError(new IllegalStateException("AudioRecord init failed"));
-            return;
+        AudioRecord record = null;
+        try {
+            record = new AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    mConfig.getSampleRate(),
+                    mConfig.getChannelConfig(),
+                    mConfig.getAudioFormat(),
+                    2 * minBufferSize
+            );
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                record.release();
+                record = null;
+                mListener.onError(new IllegalStateException("AudioRecord init failed"));
+                return false;
+            }
+            mAudioRecord = record;
+
+            // 5 帧缓冲
+            mQueue = new ArrayBlockingQueue<>(QUEUE_CAPACITY_FRAMES);
+
+            // 两个线程：生产者 + 调度
+            mExecutor = Executors.newFixedThreadPool(2);
+            mStarted.set(true);
+            mExecutor.execute(this::produceLoop);
+            mExecutor.execute(this::dispatchLoop);
+
+            Log.d(TAG, "start: " + mConfig);
+            return true;
+        } catch (RuntimeException | Error e) {
+            // 启动过程任一步失败都要回滚，避免 AudioRecord/线程/队列残留
+            mStarted.set(false);
+            mAudioRecord = null;
+            mQueue = null;
+            if (mExecutor != null) {
+                mExecutor.shutdownNow();
+                mExecutor = null;
+            }
+            if (record != null) {
+                try {
+                    if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                        record.stop();
+                    }
+                } catch (Exception ignored) {
+                }
+                try {
+                    record.release();
+                } catch (Exception ignored) {
+                }
+            }
+            throw e;
         }
-        mAudioRecord = record;
-
-        // 5 帧缓冲
-        mQueue = new ArrayBlockingQueue<>(QUEUE_CAPACITY_FRAMES);
-
-        // 两个线程：生产者 + 调度
-        mExecutor = Executors.newFixedThreadPool(2);
-        mStarted.set(true);
-
-        mExecutor.execute(this::produceLoop);
-        mExecutor.execute(this::dispatchLoop);
-
-        Log.d(TAG, "start: " + mConfig);
     }
 
     /**

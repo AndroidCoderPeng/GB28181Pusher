@@ -169,22 +169,62 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         mG711Pending = new short[0];
         mG711PendingPtsUs = 0L;
 
-        if (g711Enabled) {
-            mResampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
-            G711Encoder encoder = new G711Encoder(mG711Callback);
-            encoder.start(mConfig);
-            mG711Encoder = encoder;
-        }
+        G711Encoder g711 = null;
+        AacEncoder aac = null;
+        try {
+            if (g711Enabled) {
+                PcmResampler resampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
+                g711 = new G711Encoder(mG711Callback);
+                g711.start(mConfig);
+                mResampler = resampler;
+                mG711Encoder = g711;
+            }
 
-        if (aacEnabled) {
-            AacEncoder encoder = new AacEncoder(mAacCallback);
-            encoder.start(mConfig);
-            mAacEncoder = encoder;
-        }
+            if (aacEnabled) {
+                aac = new AacEncoder(mAacCallback);
+                aac.start(mConfig);
+                mAacEncoder = aac;
+            }
 
-        mCapture.start();
-        mStarted = true;
-        Log.d(TAG, "start: " + mConfig);
+            if (!mCapture.start()) {
+                rollbackEncoders(g711, aac);
+                return;
+            }
+            mStarted = true;
+            Log.d(TAG, "start: " + mConfig);
+        } catch (RuntimeException | Error e) {
+            stopCaptureQuietly();
+            rollbackEncoders(g711, aac);
+            throw e;
+        }
+    }
+
+    private void rollbackEncoders(G711Encoder g711, AacEncoder aac) {
+        mG711Encoder = null;
+        mAacEncoder = null;
+        mResampler = null;
+        mG711Pending = new short[0];
+        mG711PendingPtsUs = 0L;
+        if (g711 != null) {
+            try {
+                g711.stop();
+            } catch (Exception ignored) {
+            }
+        }
+        if (aac != null) {
+            try {
+                aac.stop();
+            } catch (Exception ignored) {
+            }
+        }
+        mStarted = false;
+    }
+
+    private void stopCaptureQuietly() {
+        try {
+            mCapture.stop();
+        } catch (Exception ignored) {
+        }
     }
 
     public synchronized void stop() {
