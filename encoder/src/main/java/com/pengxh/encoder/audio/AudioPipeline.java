@@ -26,6 +26,17 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      */
     private static final int G711_FRAME_SAMPLES = 160;
 
+    /**
+     * G.711 单样本时长（微秒）：1_000_000 / 8000 = 125us
+     */
+    private static final long G711_SAMPLE_PERIOD_US = 1_000_000L / AudioEncoderConfig.G711_SAMPLE_RATE;
+
+    /**
+     * G.711 时间戳允许的最大偏差：15ms（小于 1 帧 20ms）。
+     * 超过说明发生了采集丢帧、调度停顿或硬件时钟漂移，需要重锚以避免偏差永久累积。
+     */
+    private static final long G711_PTS_REANCHOR_THRESHOLD_US = 15_000L;
+
     private final AudioEncoderConfig mConfig;
     private final AudioCapture mCapture;
 
@@ -83,9 +94,19 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             return;
         }
 
-        // pending 为空时，本 chunk 首样本就是下一帧的起点，锚定其采集时间；之后帧首样本时间一律按采样时钟每帧 +20ms 递推，不受 chunk 读取抖动影响
-        if (mG711Pending.length == 0) {
+        long pendingLen = mG711Pending.length;
+        if (pendingLen == 0) {
+            // pending 为空时，本 chunk 首样本就是下一帧的起点，锚定其采集时间
             mG711PendingPtsUs = ptsUs;
+        } else {
+            // 当前 chunk 首样本在合并流中的预期时刻 = pending 起点 + pending 样本时长
+            long expectedChunkPtsUs = mG711PendingPtsUs + pendingLen * G711_SAMPLE_PERIOD_US;
+            long driftUs = ptsUs - expectedChunkPtsUs;
+            if (Math.abs(driftUs) > G711_PTS_REANCHOR_THRESHOLD_US) {
+                // 采集丢帧/调度停顿/时钟漂移：pending 起点对齐到当前采集时间轴，避免偏差永久累积
+                mG711PendingPtsUs = ptsUs - pendingLen * G711_SAMPLE_PERIOD_US;
+                Log.w(TAG, "G.711 pts drifted " + driftUs + "us, re-anchor");
+            }
         }
 
         short[] merged = new short[mG711Pending.length + resampled.length];
@@ -93,7 +114,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         System.arraycopy(resampled, 0, merged, mG711Pending.length, resampled.length);
 
         int frames = merged.length / G711_FRAME_SAMPLES;
-        long frameStepUs = G711_FRAME_SAMPLES * 1_000_000L / AudioEncoderConfig.G711_SAMPLE_RATE; // 20ms
+        long frameStepUs = G711_FRAME_SAMPLES * G711_SAMPLE_PERIOD_US; // 20ms
         for (int i = 0; i < frames; i++) {
             short[] frame = new short[G711_FRAME_SAMPLES];
             System.arraycopy(merged, i * G711_FRAME_SAMPLES, frame, 0, G711_FRAME_SAMPLES);

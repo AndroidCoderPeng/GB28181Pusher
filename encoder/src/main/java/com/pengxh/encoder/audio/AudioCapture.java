@@ -59,7 +59,7 @@ public class AudioCapture {
     }
 
     private static final String TAG = "AudioCapture";
-
+    private static final int QUEUE_CAPACITY_FRAMES = 5;
     private final AudioEncoderConfig mConfig;
     private final PcmListener mListener;
 
@@ -113,8 +113,8 @@ public class AudioCapture {
         }
         mAudioRecord = record;
 
-        // 1 秒缓冲
-        mQueue = new ArrayBlockingQueue<>(mConfig.getFrameRate());
+        // 5 帧缓冲
+        mQueue = new ArrayBlockingQueue<>(QUEUE_CAPACITY_FRAMES);
 
         // 两个线程：生产者 + 调度
         mExecutor = Executors.newFixedThreadPool(2);
@@ -131,11 +131,13 @@ public class AudioCapture {
      */
     private void produceLoop() {
         AudioRecord record = mAudioRecord;
-        if (record == null) {
+        BlockingQueue<PcmFrame> queue = mQueue;
+        if (record == null || queue == null) {
             return;
         }
 
         short[] buffer = new short[mConfig.getFrameSamples()];
+        long droppedFrames = 0L;
         try {
             record.startRecording();
             while (mStarted.get() && !Thread.currentThread().isInterrupted()) {
@@ -147,9 +149,12 @@ public class AudioCapture {
                     // 与视频 pts（SurfaceTexture/CLOCK_MONOTONIC）同一时间基准，单位 us
                     long ptsUs = System.nanoTime() / 1000L;
 
-                    // 用有界队列背压：满则丢弃（音频允许丢帧，保证实时性）
-                    if (!mQueue.offer(new PcmFrame(pcm, ptsUs))) {
-                        Log.w(TAG, "queue full, dropping frame");
+                    // 队列满时丢最旧、保最新，避免下游卡顿时延迟累积
+                    if (DropOldestQueue.offer(queue, new PcmFrame(pcm, ptsUs))) {
+                        droppedFrames++;
+                        if ((droppedFrames & 0x3F) == 1) {
+                            Log.w(TAG, "queue full, dropped oldest frame (total=" + droppedFrames + ")");
+                        }
                     }
                 } else if (readSize < 0) {
                     Log.w(TAG, "read error: " + readSize);
@@ -172,9 +177,13 @@ public class AudioCapture {
      * 调度者：取帧 → 打 pts → 回调（G.711 同步编码 + AAC 入队都在这条线程）
      */
     private void dispatchLoop() {
+        BlockingQueue<PcmFrame> queue = mQueue;
+        if (queue == null) {
+            return;
+        }
         try {
-            while (mStarted.get() || !mQueue.isEmpty()) {
-                PcmFrame frame = mQueue.poll(200, TimeUnit.MILLISECONDS);
+            while (mStarted.get() || !queue.isEmpty()) {
+                PcmFrame frame = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (frame == null) {
                     continue;
                 }

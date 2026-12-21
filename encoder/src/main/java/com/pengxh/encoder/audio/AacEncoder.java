@@ -43,7 +43,8 @@ public final class AacEncoder implements AudioEncoder {
     }
 
     private static final String MIME = MediaFormat.MIMETYPE_AUDIO_AAC;
-
+    // AAC 编码输入队列容量：5 个 20ms chunk ≈ 100ms，满时丢弃最旧 chunk
+    private static final int ENCODE_QUEUE_CAPACITY_FRAMES = 5;
     // AAC 标准固定每帧 1024 样本
     private static final int AAC_FRAME_SAMPLES = 1024;
     private final EncodedAudioCallback mCallback;
@@ -62,6 +63,7 @@ public final class AacEncoder implements AudioEncoder {
     // 累积缓冲首个样本对应的采集时间戳
     private long mBufferHeadPtsUs = -1L;
     private boolean mFormatReported = false;
+    private long mDroppedChunks = 0L;
 
     public AacEncoder(@NonNull EncodedAudioCallback callback) {
         mCallback = callback;
@@ -88,8 +90,9 @@ public final class AacEncoder implements AudioEncoder {
         mAcc = new short[0];
         mBufferHeadPtsUs = -1L;
         mFormatReported = false;
-        // 约 1 秒缓冲
-        mQueue = new ArrayBlockingQueue<>(config.getFrameRate());
+        // 约 100ms 缓冲
+        mQueue = new ArrayBlockingQueue<>(ENCODE_QUEUE_CAPACITY_FRAMES);
+        mDroppedChunks = 0L;
         mRunning.set(true);
         mThread = new Thread(this::encodeLoop, "AacEncoder");
         mThread.start();
@@ -111,8 +114,15 @@ public final class AacEncoder implements AudioEncoder {
 
     @Override
     public void encode(@NonNull short[] pcm, long ptsUs) {
-        if (mQueue == null || !mQueue.offer(new PcmChunk(pcm, ptsUs))) {
-            Log.w(TAG, "encode queue full, dropping frame");
+        BlockingQueue<PcmChunk> queue = mQueue;
+        if (queue == null) {
+            return; // 未启动或已停止，静默忽略
+        }
+        PcmChunk chunk = new PcmChunk(pcm, ptsUs);
+        if (DropOldestQueue.offer(queue, chunk)) {
+            if ((++mDroppedChunks & 0x3F) == 1) {
+                Log.w(TAG, "encode queue full, dropped oldest chunk (total=" + mDroppedChunks + ")");
+            }
         }
     }
 
@@ -140,9 +150,13 @@ public final class AacEncoder implements AudioEncoder {
     }
 
     private void encodeLoop() {
+        final BlockingQueue<PcmChunk> queue = mQueue;
+        if (queue == null) {
+            return;
+        }
         try {
-            while (mRunning.get() || !mQueue.isEmpty()) {
-                PcmChunk chunk = mQueue.poll(200, TimeUnit.MILLISECONDS);
+            while (mRunning.get() || !queue.isEmpty()) {
+                PcmChunk chunk = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (chunk == null) {
                     continue;
                 }
