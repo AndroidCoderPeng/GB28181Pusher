@@ -33,7 +33,7 @@ class IntercomPlayer(private val scope: CoroutineScope) {
     }
 
     private val buffer = ArrayDeque<ShortArray>(MAX_BUFFER_FRAMES)
-    private val lock = Object()
+    private val lock = Any()
 
     @Volatile
     private var running = false
