@@ -154,12 +154,76 @@ public class AudioPipelineInstrumentedTest {
         assertNull("运行期不应收到错误: " + lastError[0], lastError[0]);
     }
 
-    private static boolean isThreadAlive(String name) {
+    static boolean isThreadAlive(String name) {
         for (Thread t : Thread.getAllStackTraces().keySet()) {
             if (name.equals(t.getName()) && t.isAlive()) {
                 return true;
             }
         }
         return false;
+    }
+
+    @Test
+    public void noCallbacksAfterStopAndRapidRestartIsClean() throws Exception {
+        Intent intent = new Intent(ApplicationProvider.getApplicationContext(), TestHostActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        TestHostActivity activity = (TestHostActivity) InstrumentationRegistry.getInstrumentation().startActivitySync(intent);
+
+        final List<Long> g711Pts = Collections.synchronizedList(new ArrayList<>());
+        final List<Long> aacPts = Collections.synchronizedList(new ArrayList<>());
+        final Throwable[] lastError = new Throwable[1];
+
+        AudioPipeline pipeline = new AudioPipeline(activity, AudioEncoderConfig.createDefault());
+        pipeline.setG711Callback(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                g711Pts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                lastError[0] = e;
+            }
+        });
+        pipeline.setAacCallback(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                aacPts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                lastError[0] = e;
+            }
+        });
+
+        for (int cycle = 0; cycle < 10; cycle++) {
+            pipeline.start();
+            int base = g711Pts.size();
+            long deadline = System.currentTimeMillis() + 1500;
+            while (g711Pts.size() < base + 3 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue("第 " + cycle + " 轮未能正常出帧",
+                    g711Pts.size() >= base + 3);
+
+            pipeline.stop();
+            int g711AfterStop = g711Pts.size();
+            int aacAfterStop = aacPts.size();
+            Thread.sleep(100);
+
+            assertEquals("stop 返回后不应再有 G.711 回调 (cycle=" + cycle + ")", g711AfterStop, g711Pts.size());
+            assertEquals("stop 返回后不应再有 AAC 回调 (cycle=" + cycle + ")", aacAfterStop, aacPts.size());
+            assertFalse("stop 后不应残留 AacEncoder 线程 (cycle=" + cycle + ")", isThreadAlive("AacEncoder"));
+        }
+        assertNull("运行期不应收到错误: " + lastError[0], lastError[0]);
     }
 }

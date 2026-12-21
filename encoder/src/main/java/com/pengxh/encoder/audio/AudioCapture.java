@@ -69,6 +69,7 @@ public class AudioCapture {
 
     private final Activity mActivity;
     private final AtomicBoolean mStarted = new AtomicBoolean(false);
+    private static final long WORKER_JOIN_TIMEOUT_MS = 1500L;
 
     public AudioCapture(Activity activity, @NonNull AudioEncoderConfig config, @NonNull PcmListener listener) {
         mActivity = activity;
@@ -216,6 +217,9 @@ public class AudioCapture {
                 if (frame == null) {
                     continue;
                 }
+                if (!mStarted.get()) {
+                    break; // stop 已开始，丢弃残留帧，不再向上回调
+                }
                 try {
                     mListener.onPcmFrame(frame.pcm, frame.ptsUs);
                 } catch (Exception e) {
@@ -238,7 +242,10 @@ public class AudioCapture {
 
         AudioRecord record = mAudioRecord;
         mAudioRecord = null;
+        BlockingQueue<PcmFrame> queue = mQueue;
+        mQueue = null;
 
+        // 先 record.stop() 解阻塞 produceLoop 的 read()；暂不 release，避免与 read() 并发
         if (record != null) {
             try {
                 if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
@@ -247,20 +254,32 @@ public class AudioCapture {
             } catch (Exception e) {
                 Log.w(TAG, "stop: record.stop failed", e);
             }
+        }
+
+        // 丢弃残留帧并中断工作线程，等待其退出，保证 stop 返回后不再有回调/读取
+        if (queue != null) {
+            queue.clear();
+        }
+        ExecutorService executor = mExecutor;
+        mExecutor = null;
+        if (executor != null) {
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(WORKER_JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                    Log.w(TAG, "stop: worker threads not terminated within timeout");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        // 线程退出后再释放 record，避免 read()/release 并发
+        if (record != null) {
             try {
                 record.release();
             } catch (Exception e) {
                 Log.w(TAG, "stop: record.release failed", e);
             }
-        }
-
-        if (mExecutor != null) {
-            mExecutor.shutdownNow();
-            mExecutor = null;
-        }
-        if (mQueue != null) {
-            mQueue.clear();
-            mQueue = null;
         }
         Log.d(TAG, "stop: released");
     }

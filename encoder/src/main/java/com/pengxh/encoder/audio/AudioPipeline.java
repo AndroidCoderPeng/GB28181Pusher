@@ -43,10 +43,9 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     private volatile EncodedAudioCallback mG711Callback;
     private volatile EncodedAudioCallback mAacCallback;
 
-    // 以下字段仅在 start() 与 stop() 中创建/销毁，dispatch 中只读
-    private G711Encoder mG711Encoder;
-    private AacEncoder mAacEncoder;
-    private PcmResampler mResampler;
+    private volatile G711Encoder mG711Encoder;
+    private volatile AacEncoder mAacEncoder;
+    private volatile PcmResampler mResampler;
 
     /**
      * G.711 帧对齐缓冲：重采样初期产出不足 160 样本的部分暂存于此
@@ -73,8 +72,9 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      */
     private void dispatchPcm(@NonNull short[] pcm, long ptsUs) {
         G711Encoder g711 = mG711Encoder;
-        if (g711 != null && mResampler != null) {
-            short[] resampled = mResampler.push(pcm);
+        PcmResampler resampler = mResampler;
+        if (g711 != null && resampler != null) {
+            short[] resampled = resampler.push(pcm);
             emitG711Frames(resampled, ptsUs, g711);
         }
 

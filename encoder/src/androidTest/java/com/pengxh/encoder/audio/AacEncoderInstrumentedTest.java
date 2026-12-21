@@ -1,5 +1,6 @@
 package com.pengxh.encoder.audio;
 
+import static com.pengxh.encoder.audio.AudioPipelineInstrumentedTest.isThreadAlive;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -14,6 +15,9 @@ import org.junit.runner.RunWith;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -96,5 +100,67 @@ public class AacEncoderInstrumentedTest {
             Thread.sleep(5);
             encoder.stop();
         }
+    }
+
+    @Test
+    public void stopWhileCallbackBlockedDefersCleanupAndBlocksRestart() throws Exception {
+        final AtomicBoolean blockCallback = new AtomicBoolean(true);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final AtomicReference<Throwable> error = new AtomicReference<>();
+
+        AacEncoder encoder = new AacEncoder(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                if (blockCallback.get()) {
+                    entered.countDown();
+                    // 忽略中断阻塞 1.5s，超过 stop 的 1s join 超时
+                    long end = System.currentTimeMillis() + 1500;
+                    while (System.currentTimeMillis() < end) {
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException ignored) {
+                        }
+                    }
+                }
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                error.compareAndSet(null, e);
+            }
+        });
+
+        encoder.start(AudioEncoderConfig.createDefault());
+        short[] chunk = new short[960];
+        for (int i = 0; i < 30; i++) {
+            encoder.encode(chunk, 1_000_000L + i * 20_000L);
+            Thread.sleep(10);
+        }
+        assertTrue("应进入帧回调", entered.await(2, TimeUnit.SECONDS));
+
+        encoder.stop(); // join 超时，旧线程仍存活
+        boolean rejected = false;
+        try {
+            encoder.start(AudioEncoderConfig.createDefault());
+        } catch (IllegalStateException expected) {
+            rejected = true;
+        }
+        assertTrue("旧线程存活期间 start 应被拒绝", rejected);
+
+        blockCallback.set(false);
+        long deadline = System.currentTimeMillis() + 3000;
+        while (isThreadAlive("AacEncoder") && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        assertFalse("旧编码线程最终应退出", isThreadAlive("AacEncoder"));
+
+        // 旧线程退出后可正常重启
+        encoder.start(AudioEncoderConfig.createDefault());
+        encoder.stop();
+        assertNull("运行期不应收到错误: " + error.get(), error.get());
     }
 }
