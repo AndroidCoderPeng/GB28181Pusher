@@ -45,63 +45,49 @@ public final class G711Encoder implements AudioEncoder {
     }
 
     /**
-     * 线性 PCM → G.711 A-law（原 AudioEncoder 中实现，原样迁移）
+     * 线性 PCM → G.711 A-law
      */
     private static byte linearToAlaw(short pcm) {
-        int sign = (pcm >> 8) & 0x80;
-        int magnitude;
-        if (sign != 0) {
-            magnitude = -((int) pcm);
+        int pcmVal = pcm >> 3;
+        int mask;
+        if (pcmVal >= 0) {
+            mask = 0xD5;
         } else {
-            magnitude = pcm;
+            mask = 0x55;
+            pcmVal = -pcmVal - 1;
         }
-        if (magnitude > 32635) {
-            magnitude = 32635;
-        }
-        magnitude >>= 1;
-
         int exponent;
-        if ((magnitude & 0x2000) != 0) {
+        if (pcmVal > 0x7FF) {
             exponent = 7;
-        } else if ((magnitude & 0x1000) != 0) {
+        } else if (pcmVal > 0x3FF) {
             exponent = 6;
-        } else if ((magnitude & 0x0800) != 0) {
+        } else if (pcmVal > 0x1FF) {
             exponent = 5;
-        } else if ((magnitude & 0x0400) != 0) {
+        } else if (pcmVal > 0xFF) {
             exponent = 4;
-        } else if ((magnitude & 0x0200) != 0) {
+        } else if (pcmVal > 0x7F) {
             exponent = 3;
-        } else if ((magnitude & 0x0100) != 0) {
+        } else if (pcmVal > 0x3F) {
             exponent = 2;
-        } else if ((magnitude & 0x0080) != 0) {
+        } else if (pcmVal > 0x1F) {
             exponent = 1;
         } else {
             exponent = 0;
         }
-
-        int mantissa;
-        if (exponent == 0) {
-            mantissa = (magnitude >> 4) & 0x0F;
-        } else {
-            mantissa = (magnitude >> (exponent + 3)) & 0x0F;
-        }
-
-        int alaw = sign | (exponent << 4) | mantissa;
-        return (byte) (alaw ^ 0x55);
+        int mantissa = (exponent < 2) ? (pcmVal >> 1) & 0x0F : (pcmVal >> exponent) & 0x0F;
+        return (byte) (((exponent << 4) | mantissa) ^ mask);
     }
 
     /**
-     * 线性 PCM → G.711 μ-law（原 AudioEncoder 中实现，原样迁移）
+     * 线性 PCM → G.711 μ-law
      */
     private static byte linearToUlaw(short pcm) {
         int sign = (pcm >> 8) & 0x80;
-        int magnitude;
-        if (sign != 0) {
-            magnitude = -((int) pcm);
-        } else {
-            magnitude = pcm;
+        int magnitude = (sign != 0) ? -(int) pcm : (int) pcm;
+        if (magnitude > 32635) {
+            magnitude = 32635;
         }
-        magnitude += 33;
+        magnitude += 0x84;
 
         int exponent;
         if ((magnitude & 0x4000) != 0) {
@@ -122,14 +108,7 @@ public final class G711Encoder implements AudioEncoder {
             exponent = 0;
         }
 
-        int mantissa;
-        if (exponent == 0) {
-            mantissa = (magnitude >> 4) & 0x0F;
-        } else {
-            mantissa = (magnitude >> (exponent + 3)) & 0x0F;
-        }
-
-        int ulaw = sign | (exponent << 4) | mantissa;
-        return (byte) (~ulaw);
+        int mantissa = (exponent == 0) ? (magnitude >> 3) & 0x0F : (magnitude >> (exponent + 3)) & 0x0F;
+        return (byte) ~(sign | (exponent << 4) | mantissa);
     }
 }
