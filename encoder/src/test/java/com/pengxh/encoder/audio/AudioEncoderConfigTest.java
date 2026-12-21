@@ -42,4 +42,64 @@ public class AudioEncoderConfigTest {
         assertEquals(64000, config.getAacBitRate());
         assertFalse(config.isAacEnabled());
     }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsStereo() {
+        new AudioEncoderConfig.Builder()
+                .setChannelConfig(AudioFormat.CHANNEL_IN_STEREO)
+                .build();
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsNon16BitAudioFormat() {
+        new AudioEncoderConfig.Builder()
+                .setAudioFormat(AudioFormat.ENCODING_PCM_8BIT)
+                .build();
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsBothBranchesDisabled() {
+        new AudioEncoderConfig.Builder()
+                .setG711Enabled(false)
+                .setAacEnabled(false)
+                .build();
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsNon8000MultipleSampleRateWhenG711Enabled() {
+        new AudioEncoderConfig.Builder()
+                .setSampleRate(44100)
+                .setAacSampleRate(44100)
+                .build();
+    }
+
+    @Test
+    public void allowsNon8kMultipleSampleRateWhenG711Disabled() {
+        AudioEncoderConfig config = new AudioEncoderConfig.Builder()
+                .setSampleRate(44100)
+                .setAacSampleRate(44100)
+                .setG711Enabled(false)
+                .build();
+        assertEquals(44100, config.getSampleRate());
+        assertEquals(882, config.getFrameSamples());
+        assertEquals(50, config.getFrameRate());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsAacSampleRateMismatchWhenAacEnabled() {
+        new AudioEncoderConfig.Builder()
+                .setAacSampleRate(44100)
+                .build();
+    }
+
+    @Test
+    public void allowsAacSampleRateMismatchWhenAacDisabled() {
+        AudioEncoderConfig config = new AudioEncoderConfig.Builder()
+                .setSampleRate(16000)
+                .setG711Enabled(true)
+                .setAacEnabled(false)
+                .build();
+        assertEquals(16000, config.getSampleRate());
+        assertEquals(48000, config.getAacSampleRate());
+    }
 }

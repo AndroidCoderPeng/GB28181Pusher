@@ -137,21 +137,25 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             Log.w(TAG, "start: already started");
             return;
         }
-        if (mG711Callback == null && mAacCallback == null) {
-            throw new IllegalStateException("no encoder callback registered");
+
+        // 分支启用条件：配置开关开启 且 已注册回调；两者缺一都不启用
+        final boolean g711Enabled = mConfig.isG711Enabled() && mG711Callback != null;
+        final boolean aacEnabled = mConfig.isAacEnabled() && mAacCallback != null;
+        if (!g711Enabled && !aacEnabled) {
+            throw new IllegalStateException("no encoder branch enabled (check callbacks and config flags)");
         }
 
         mG711Pending = new short[0];
         mG711PendingPtsUs = 0L;
 
-        if (mG711Callback != null) {
+        if (g711Enabled) {
             mResampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
             G711Encoder encoder = new G711Encoder(mG711Callback);
             encoder.start(mConfig);
             mG711Encoder = encoder;
         }
 
-        if (mAacCallback != null) {
+        if (aacEnabled) {
             AacEncoder encoder = new AacEncoder(mAacCallback);
             encoder.start(mConfig);
             mAacEncoder = encoder;
