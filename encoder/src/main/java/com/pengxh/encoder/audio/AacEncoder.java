@@ -148,10 +148,11 @@ public final class AacEncoder implements AudioEncoder {
      */
     @Override
     public synchronized void stop() {
-        if (!mRunning.getAndSet(false)) {
+        final boolean wasRunning = mRunning.getAndSet(false);
+        Thread thread = mThread;
+        if (!wasRunning && thread == null) {
             return;
         }
-        Thread thread = mThread;
         if (thread != null) {
             thread.interrupt();
             try {
@@ -177,23 +178,37 @@ public final class AacEncoder implements AudioEncoder {
     }
 
     private void encodeLoop(@NonNull MediaCodec codec, @NonNull BlockingQueue<PcmChunk> queue) {
+        boolean fedAnyFrame = false;
         try {
             while (mRunning.get() || !queue.isEmpty()) {
                 PcmChunk chunk = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (chunk == null) {
+                    // 等待期间也把 codec 已就绪的输出取走，避免输出积压；
+                    // 仅在本次会话已喂过帧且仍在运行态时排水，避免空编码器启动/停止阶段吐出 csd
+                    if (fedAnyFrame && mRunning.get()) {
+                        drainOutputs(codec);
+                    }
                     continue;
                 }
                 accumulate(chunk);
                 while (mAcc.length >= AAC_FRAME_SAMPLES) {
                     if (!feedOneFrame(codec)) {
-                        break; // 输入缓冲暂满，等下一轮
+                        // 输入缓冲暂满：先排水再等下一轮，已就绪的输出不积压
+                        if (fedAnyFrame) {
+                            drainOutputs(codec);
+                        }
+                        break;
                     }
+                    fedAnyFrame = true;
                     drainOutputs(codec);
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
+            // 编码线程异常退出：进入停止态拒绝后续入队，清理残留并通知上层
+            mRunning.set(false);
+            queue.clear();
             mCallback.onError(e);
         } finally {
             releaseCodec(codec);
@@ -238,6 +253,9 @@ public final class AacEncoder implements AudioEncoder {
         }
         ByteBuffer buffer = codec.getInputBuffer(index);
         if (buffer == null) {
+            // 归还已 dequeue 的输入槽（size=0），避免槽位丢失导致后续 dequeueInputBuffer 永久失败
+            codec.queueInputBuffer(index, 0, 0, 0L, 0);
+            Log.w(TAG, "getInputBuffer returned null, input slot released");
             return false;
         }
         buffer.clear();
