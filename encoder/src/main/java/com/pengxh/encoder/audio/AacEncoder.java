@@ -227,6 +227,25 @@ public final class AacEncoder implements AudioEncoder {
             if (index < 0) {
                 return;
             }
+
+            // 少数机型会把 csd-0 作为带 CODEC_CONFIG 标志的输出 buffer 再吐一次（pts=0），
+            // 不能当作音频帧回调；若此前还没上报过格式，则用它补报一次
+            if ((mBufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                if (!mFormatReported && mBufferInfo.size > 0) {
+                    ByteBuffer cfg = mCodec.getOutputBuffer(index);
+                    if (cfg != null) {
+                        cfg.position(mBufferInfo.offset);
+                        cfg.limit(mBufferInfo.offset + mBufferInfo.size);
+                        byte[] data = new byte[mBufferInfo.size];
+                        cfg.get(data);
+                        mFormatReported = true;
+                        mCallback.onFormatDefined(data);
+                    }
+                }
+                mCodec.releaseOutputBuffer(index, false);
+                continue;
+            }
+
             ByteBuffer out = mCodec.getOutputBuffer(index);
             if (out != null && mBufferInfo.size > 0) {
                 out.position(mBufferInfo.offset);

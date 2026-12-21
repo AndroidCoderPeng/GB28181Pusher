@@ -41,6 +41,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      * G.711 帧对齐缓冲：重采样初期产出不足 160 样本的部分暂存于此
      */
     private short[] mG711Pending = new short[0];
+    private long mG711PendingPtsUs = 0L;
     private boolean mStarted = false;
 
     public AudioPipeline(@NonNull Activity activity, @NonNull AudioEncoderConfig config) {
@@ -82,15 +83,22 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             return;
         }
 
+        // pending 为空时，本 chunk 首样本就是下一帧的起点，锚定其采集时间；之后帧首样本时间一律按采样时钟每帧 +20ms 递推，不受 chunk 读取抖动影响
+        if (mG711Pending.length == 0) {
+            mG711PendingPtsUs = ptsUs;
+        }
+
         short[] merged = new short[mG711Pending.length + resampled.length];
         System.arraycopy(mG711Pending, 0, merged, 0, mG711Pending.length);
         System.arraycopy(resampled, 0, merged, mG711Pending.length, resampled.length);
 
         int frames = merged.length / G711_FRAME_SAMPLES;
+        long frameStepUs = G711_FRAME_SAMPLES * 1_000_000L / AudioEncoderConfig.G711_SAMPLE_RATE; // 20ms
         for (int i = 0; i < frames; i++) {
             short[] frame = new short[G711_FRAME_SAMPLES];
             System.arraycopy(merged, i * G711_FRAME_SAMPLES, frame, 0, G711_FRAME_SAMPLES);
-            encoder.encode(frame, ptsUs);
+            encoder.encode(frame, mG711PendingPtsUs);
+            mG711PendingPtsUs += frameStepUs;
         }
 
         int rest = merged.length - frames * G711_FRAME_SAMPLES;
@@ -134,6 +142,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         }
 
         mG711Pending = new short[0];
+        mG711PendingPtsUs = 0L;
 
         if (mG711Callback != null) {
             mResampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
@@ -176,6 +185,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
 
         mResampler = null;
         mG711Pending = new short[0];
+        mG711PendingPtsUs = 0L;
         Log.d(TAG, "stop: released");
     }
 }

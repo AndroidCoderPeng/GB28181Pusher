@@ -1,0 +1,100 @@
+package com.pengxh.encoder.audio;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import androidx.annotation.NonNull;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+@RunWith(AndroidJUnit4.class)
+public class AacEncoderInstrumentedTest {
+    @Test
+    public void encodesFramesWithSingleFormatAnd21333usPtsStep() throws Exception {
+        final List<byte[]> frames = Collections.synchronizedList(new ArrayList<>());
+        final List<Long> pts = Collections.synchronizedList(new ArrayList<>());
+        final AtomicInteger formatCount = new AtomicInteger();
+        final AtomicReference<Throwable> error = new AtomicReference<>();
+
+        AacEncoder encoder = new AacEncoder(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+                assertTrue("csd-0 不应为空", csd0.length > 0);
+                formatCount.incrementAndGet();
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                if (formatCount.get() == 0) {
+                    error.compareAndSet(null, new AssertionError("onFormatDefined 必须先于首帧"));
+                }
+                if (data.length == 0) {
+                    error.compareAndSet(null, new AssertionError("空编码帧"));
+                }
+                frames.add(data);
+                pts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                error.compareAndSet(null, e);
+            }
+        });
+
+        encoder.start(AudioEncoderConfig.createDefault());
+        short[] chunk = new short[960]; // 20ms @ 48k
+        long t = 1_000_000L;
+        for (int i = 0; i < 50 && frames.size() < 20; i++) {
+            encoder.encode(chunk, t);
+            t += 20_000L;
+            Thread.sleep(20);
+        }
+        encoder.stop();
+
+        assertNull(String.valueOf(error.get()), error.get());
+        assertEquals("csd-0 只应上报一次", 1, formatCount.get());
+        assertFalse("应至少编码出 1 帧", frames.isEmpty());
+        assertTrue("首帧 pts 不应为 0 等异常值: " + pts.get(0), pts.get(0) >= 1_000_000L);
+        for (int i = 1; i < pts.size(); i++) {
+            long delta = pts.get(i) - pts.get(i - 1);
+            assertTrue("第 " + i + " 帧 pts 间隔异常: " + delta, delta >= 15_000L && delta <= 30_000L);
+        }
+        assertTrue(pts.size() >= 2);
+        double avgDelta = (pts.get(pts.size() - 1) - pts.get(0)) / (double) (pts.size() - 1);
+        assertEquals("平均帧间隔应约为 1024/48k", 21_333.0, avgDelta, 1_000.0);
+    }
+
+    @Test
+    public void repeatedStartStopStressDoesNotThrow() throws Exception {
+        for (int i = 0; i < 30; i++) {
+            AacEncoder encoder = new AacEncoder(new EncodedAudioCallback() {
+                @Override
+                public void onFormatDefined(@NonNull byte[] csd0) {
+                }
+
+                @Override
+                public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                }
+
+                @Override
+                public void onError(@NonNull Exception e) {
+                    throw new AssertionError("unexpected error", e);
+                }
+            });
+            encoder.start(AudioEncoderConfig.createDefault());
+            encoder.encode(new short[960], 1_000_000L);
+            Thread.sleep(5);
+            encoder.stop();
+        }
+    }
+}
