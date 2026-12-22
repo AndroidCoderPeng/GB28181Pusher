@@ -1,6 +1,8 @@
 package com.pengxh.media
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.pengxh.media.sip.SipEventCallback
+import com.pengxh.media.sip.SipParameter
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith

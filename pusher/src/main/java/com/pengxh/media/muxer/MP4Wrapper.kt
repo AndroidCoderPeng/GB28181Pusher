@@ -1,4 +1,4 @@
-package com.pengxh.media
+package com.pengxh.media.muxer
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo

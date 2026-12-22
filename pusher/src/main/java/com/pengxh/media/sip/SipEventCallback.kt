@@ -1,4 +1,4 @@
-package com.pengxh.media
+package com.pengxh.media.sip
 
 interface SipEventCallback {
     fun onEventReceived(code: Int, content: String?)

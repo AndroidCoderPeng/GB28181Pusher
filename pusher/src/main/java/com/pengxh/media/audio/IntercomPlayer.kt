@@ -1,4 +1,4 @@
-package com.pengxh.media
+package com.pengxh.media.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
