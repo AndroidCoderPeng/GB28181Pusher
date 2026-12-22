@@ -6,7 +6,7 @@
 
 #include <string>
 
-#include "src/logger.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-H264Splitter"
 

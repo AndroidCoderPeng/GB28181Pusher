@@ -5,7 +5,7 @@
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/sdp_parser.hpp"
 #include "src/sip/utils/xml_builder.hpp"
-#include "src/logger.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-ResponseSender"
 

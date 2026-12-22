@@ -7,7 +7,7 @@
 
 #include <jni.h>
 
-#include "src/global_definition.hpp"
+#include "src/common/global_definition.hpp"
 
 namespace parameter_parser {
     /**

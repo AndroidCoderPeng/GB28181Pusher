@@ -10,14 +10,14 @@
 #include <eXosip2/eX_setup.h>
 
 #include "src/sip/utils/sdp_parser.hpp"
-#include "src/sip/utils/worker_thread.hpp"
+#include "src/common/global_definition.hpp"
+#include "src/common/worker_thread.hpp"
 #include "src/sip/event_dispatcher.hpp"
 #include "src/sip/heartbeat_manager.hpp"
 #include "src/sip/register_manager.hpp"
 #include "src/sip/sip_context.hpp"
 #include "src/sip/stream_manager.hpp"
-#include "src/global_definition.hpp"
-#include "java_callback.hpp"
+#include "jni/java_callback.hpp"
 
 class SipManager : public WorkerThread {
 public:

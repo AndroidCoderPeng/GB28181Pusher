@@ -9,7 +9,7 @@
 #include <mutex>
 
 #include "src/sip/sip_context.hpp"
-#include "src/global_definition.hpp"
+#include "src/common/global_definition.hpp"
 
 class RegisterManager {
 public:

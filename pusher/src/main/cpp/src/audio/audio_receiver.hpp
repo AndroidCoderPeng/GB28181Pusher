@@ -10,7 +10,7 @@
 #include <string>
 #include <thread>
 
-#include "src/audio/ring_buffer.hpp"
+#include "src/common/ring_buffer.hpp"
 
 class AudioReceiver {
 public:

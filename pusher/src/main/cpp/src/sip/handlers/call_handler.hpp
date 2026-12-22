@@ -6,7 +6,7 @@
 #define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_CALL_HANDLER_HPP_
 
 #include "src/sip/handlers/sip_event_handler.hpp"
-#include "src/global_definition.hpp"
+#include "src/common/global_definition.hpp"
 
 class StreamManager;
 

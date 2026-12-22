@@ -7,7 +7,7 @@
 #include <random>
 #include <sstream>
 
-#include "src/logger.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-SdpParser"
 

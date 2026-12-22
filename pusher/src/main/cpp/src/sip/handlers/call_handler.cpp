@@ -4,8 +4,8 @@
 
 #include "call_handler.hpp"
 
+#include "src/common/logger.hpp"
 #include "src/sip/stream_manager.hpp"
-#include "src/logger.hpp"
 
 #define LOG_TAG "JNI-CallHandler"
 

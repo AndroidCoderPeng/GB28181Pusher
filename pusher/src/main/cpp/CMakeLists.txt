@@ -20,17 +20,18 @@ set_target_properties(libosip2 PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/
 add_library(libosipparser2 SHARED IMPORTED)
 set_target_properties(libosipparser2 PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libosipparser2.so)
 
-# JNI入口以及回调
-set(JNI_ENTRY_FUNCTION_SOURCE
-        GB28181Pusher.cpp
-        java_callback.cpp
+# JNI 桥接层：对外 API、Java 回调、Java 参数解析
+set(JNI_SOURCES
+        jni/GB28181Pusher.cpp
+        jni/java_callback.cpp
+        jni/parameter_parser.cpp
 )
 
-# 基础源文件
-set(BASE_SOURCES
-        src/logger.cpp
-        src/pugixml.cpp
-        src/rtp_sender.cpp
+# 通用基础设施：日志、常量、线程基类、环形缓冲区
+set(COMMON_SOURCES
+        src/common/logger.cpp
+        src/common/ring_buffer.cpp
+        src/common/worker_thread.cpp
 )
 
 # 视频模块源文件
@@ -42,7 +43,6 @@ set(VIDEO_SOURCES
 set(AUDIO_SOURCES
         src/audio/audio_processor.cpp
         src/audio/audio_receiver.cpp
-        src/audio/ring_buffer.cpp
 )
 
 # PS流模块源文件
@@ -51,14 +51,17 @@ set(MUXER_SOURCES
         src/muxer/ps_muxer.cpp
 )
 
+# RTP 传输模块源文件
+set(TRANSPORT_SOURCES
+        src/transport/rtp_sender.cpp
+)
+
 # SIP模块源文件
 set(SIP_SOURCES
         src/sip/utils/response_sender.cpp
         src/sip/utils/sdp_parser.cpp
         src/sip/utils/state_code.cpp
-        src/sip/utils/parameter_parser.cpp
         src/sip/utils/xml_builder.cpp
-        src/sip/utils/worker_thread.cpp
         src/sip/handlers/call_handler.cpp
         src/sip/handlers/default_handler.cpp
         src/sip/handlers/message_handler.cpp
@@ -71,14 +74,30 @@ set(SIP_SOURCES
         src/sip/stream_manager.cpp
 )
 
+# 第三方源码（vendored）
+set(THIRD_PARTY_SOURCES
+        third_party/pugixml/pugixml.cpp
+)
+
 # 合并所有源文件
-set(ALL_SOURCES ${JNI_ENTRY_FUNCTION_SOURCE} ${BASE_SOURCES} ${VIDEO_SOURCES} ${AUDIO_SOURCES} ${MUXER_SOURCES} ${SIP_SOURCES})
+set(ALL_SOURCES
+        ${JNI_SOURCES}
+        ${COMMON_SOURCES}
+        ${VIDEO_SOURCES}
+        ${AUDIO_SOURCES}
+        ${MUXER_SOURCES}
+        ${TRANSPORT_SOURCES}
+        ${SIP_SOURCES}
+        ${THIRD_PARTY_SOURCES}
+)
 
 # 创建单一的共享库目标
 add_library(${CMAKE_PROJECT_NAME} SHARED ${ALL_SOURCES})
 
-# 包含头文件路径
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# 包含头文件路径：cpp 根目录（src/...、jni/...、third_party/...）+ third_party 根（eXosip2/...、osipparser2/...）
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 
 # 链接库
 target_link_libraries(${CMAKE_PROJECT_NAME}

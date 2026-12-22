@@ -8,8 +8,8 @@
 #include <string>
 
 #include "src/sip/handlers/sip_event_handler.hpp"
-#include "src/global_definition.hpp"
-#include "src/pugixml.hpp"
+#include "src/common/global_definition.hpp"
+#include "third_party/pugixml/pugixml.hpp"
 
 class SipContext;
 

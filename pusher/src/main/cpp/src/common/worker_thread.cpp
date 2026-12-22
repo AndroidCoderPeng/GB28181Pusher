@@ -4,7 +4,7 @@
 
 #include "worker_thread.hpp"
 
-#include "src/logger.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-WorkerThread"
 

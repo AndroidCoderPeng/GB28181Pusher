@@ -6,7 +6,7 @@
 
 #include <netinet/in.h>
 
-#include "src/logger.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-SipContext"
 

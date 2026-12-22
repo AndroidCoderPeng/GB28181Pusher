@@ -13,9 +13,9 @@
 #include "src/sip/handlers/message_handler.hpp"
 #include "src/sip/handlers/registration_handler.hpp"
 #include "src/sip/utils/response_sender.hpp"
-#include "src/sip/utils/parameter_parser.hpp"
 #include "src/sip/utils/state_code.hpp"
-#include "src/logger.hpp"
+#include "src/common/logger.hpp"
+#include "jni/parameter_parser.hpp"
 
 #define LOG_TAG "JNI-SipManager"
 

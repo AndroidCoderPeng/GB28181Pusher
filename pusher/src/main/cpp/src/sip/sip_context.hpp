@@ -7,7 +7,7 @@
 
 #include <eXosip2/eX_setup.h>
 
-#include "src/global_definition.hpp"
+#include "src/common/global_definition.hpp"
 
 class SipContext {
 public:

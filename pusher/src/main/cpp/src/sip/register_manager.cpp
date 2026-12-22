@@ -6,8 +6,8 @@
 
 #include <eXosip2/eX_register.h>
 
-#include "src/global_definition.hpp"
-#include "src/logger.hpp"
+#include "src/common/global_definition.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-RegisterManager"
 

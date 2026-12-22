@@ -7,8 +7,8 @@
 #include <iomanip>
 #include <sstream>
 
-#include "src/logger.hpp"
-#include "src/pugixml.hpp"
+#include "third_party/pugixml/pugixml.hpp"
+#include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-XmlBuilder"
 

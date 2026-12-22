@@ -7,9 +7,9 @@
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/audio/audio_processor.hpp"
+#include "src/common/logger.hpp"
 #include "src/muxer/ps_muxer.hpp"
-#include "src/logger.hpp"
-#include "src/rtp_sender.hpp"
+#include "src/transport/rtp_sender.hpp"
 
 #define LOG_TAG "JNI-StreamManager"
 
