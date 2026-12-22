@@ -184,7 +184,7 @@ public class FrameEglRenderer {
         mCameraTexture.getTransformMatrix(mTransformMatrix);
 
         // 滤镜处理（输出到离屏 FBO 的纹理）
-        int processedTexture = mFilter.onDraw(mCameraTextureId, mTransformMatrix, mEncodeWidth, mEncodeHeight, mCameraTexture.getTimestamp());
+        int processedTexture = mFilter.onDraw(mCameraTextureId, mTransformMatrix, mEncodeWidth, mEncodeHeight, mCameraTexture.getTimestamp() / 1000);
 
         // 渲染到编码器：严格按照用户设置的编码尺寸，viewport = 帧尺寸，不做缩放
         if (mEncoderSurface != EGL14.EGL_NO_SURFACE) {
