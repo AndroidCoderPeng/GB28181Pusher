@@ -11,6 +11,51 @@
 
 #define LOG_TAG "JNI-JavaCallback"
 
+namespace {
+    struct ThreadJniEnv {
+        JavaVM *vm = nullptr;
+        JNIEnv *env = nullptr;
+        bool attached = false;
+
+        ~ThreadJniEnv() {
+            if (attached && vm != nullptr) {
+                vm->DetachCurrentThread();
+            }
+        }
+    };
+
+    /**
+     * 获取当前线程 JNIEnv；原生线程首次调用时 Attach，线程退出时由 thread_local 析构 Detach
+     */
+    JNIEnv *get_thread_env(JavaVM *vm, int &status) {
+        thread_local ThreadJniEnv cached;
+        if (cached.env != nullptr && cached.vm == vm) {
+            status = JNI_OK;
+            return cached.env;
+        }
+
+        JNIEnv *env = nullptr;
+        status = vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
+        if (status == JNI_OK) {
+            cached.vm = vm;
+            cached.env = env;
+            cached.attached = false;
+            return env;
+        }
+
+        if (status == JNI_EDETACHED) {
+            status = vm->AttachCurrentThread(&env, nullptr);
+            if (status == JNI_OK) {
+                cached.vm = vm;
+                cached.env = env;
+                cached.attached = true;
+                return env;
+            }
+        }
+        return nullptr;
+    }
+}
+
 JavaCallback::~JavaCallback() {
     // 应该在 JNIEnv 可用的上下文中显式调用
     Logger::tag(LOG_TAG).i("JNI 回调已析构");
@@ -132,27 +177,33 @@ JavaVM *JavaCallback::get_jvm() const {
 }
 
 void JavaCallback::on_sip_event_to_java(int code) {
-    std::lock_guard<std::mutex> lock(_callback_mutex);
-
-    if (!_callback_obj || !_jvm_ptr || !_method_event) {
-        Logger::tag(LOG_TAG).w_fmt("Java 回调未初始化，事件已丢弃，code=%d", code);
-        return;
-    }
-
     JNIEnv *env = nullptr;
-    bool need_detach = false;
+    jobject callback = nullptr;
+    jmethodID method = nullptr;
 
-    int status = _jvm_ptr->GetEnv((void **) &env, JNI_VERSION_1_6);
-    if (status == JNI_EDETACHED) {
-        status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
-        if (status != JNI_OK) {
-            Logger::tag(LOG_TAG).e_fmt("AttachCurrentThread 失败，status=%d code=%d", status, code);
+    {
+        std::lock_guard<std::mutex> lock(_callback_mutex);
+        if (!_callback_obj || !_jvm_ptr || !_method_event) {
+            Logger::tag(LOG_TAG).w_fmt("Java 回调未初始化，事件已丢弃，code=%d", code);
             return;
         }
-        need_detach = true;
-    } else if (status != JNI_OK) {
-        Logger::tag(LOG_TAG).e_fmt("Failed to get JNI env: %d", status);
-        return;
+
+        int status = JNI_OK;
+        env = get_thread_env(_jvm_ptr, status);
+        if (!env) {
+            Logger::tag(LOG_TAG).e_fmt("获取 JNIEnv 失败，status=%d code=%d", status, code);
+            return;
+        }
+
+        method = _method_event;
+        callback = env->NewLocalRef(_callback_obj);
+        if (!callback) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            Logger::tag(LOG_TAG).e_fmt("创建回调局部引用失败，code=%d", code);
+            return;
+        }
     }
 
     const auto msg = state_code::to_string(code);
@@ -162,14 +213,12 @@ void JavaCallback::on_sip_event_to_java(int code) {
             env->ExceptionClear();
         }
         Logger::tag(LOG_TAG).e_fmt("NewStringUTF 失败，code=%d", code);
-        if (need_detach) {
-            _jvm_ptr->DetachCurrentThread();
-        }
+        env->DeleteLocalRef(callback);
         return;
     }
 
     Logger::tag(LOG_TAG).i("调用 Java onEventReceived");
-    env->CallVoidMethod(_callback_obj, _method_event, code, j_msg);
+    env->CallVoidMethod(callback, method, code, j_msg);
 
     if (env->ExceptionCheck()) {
         Logger::tag(LOG_TAG).w_fmt("Java onEventReceived 抛出异常，code=%d", code);
@@ -178,40 +227,46 @@ void JavaCallback::on_sip_event_to_java(int code) {
     }
 
     env->DeleteLocalRef(j_msg);
-
-    if (need_detach) {
-        _jvm_ptr->DetachCurrentThread();
-    }
+    env->DeleteLocalRef(callback);
 }
 
 void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
-    std::lock_guard<std::mutex> lock(_callback_mutex);
-
-    if (!_callback_obj || !_jvm_ptr || !_method_pcm || !pcm || samples == 0) {
+    if (!pcm || samples == 0) {
         Logger::tag(LOG_TAG).w("PCM 回调未初始化或参数无效，数据已丢弃");
         return;
     }
-
-    // jsize 为 32 位有符号，超出会导致数组创建失败
     if (samples > static_cast<size_t>(INT_MAX)) {
         Logger::tag(LOG_TAG).w_fmt("PCM 采样数溢出: %zu", samples);
         return;
     }
 
     JNIEnv *env = nullptr;
-    bool need_detach = false;
+    jobject callback = nullptr;
+    jmethodID method = nullptr;
 
-    int status = _jvm_ptr->GetEnv((void **) &env, JNI_VERSION_1_6);
-    if (status == JNI_EDETACHED) {
-        status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
-        if (status != JNI_OK) {
-            Logger::tag(LOG_TAG).e_fmt("Failed to attach thread: %d", status);
+    {
+        std::lock_guard<std::mutex> lock(_callback_mutex);
+        if (!_callback_obj || !_jvm_ptr || !_method_pcm) {
+            Logger::tag(LOG_TAG).w("PCM 回调未初始化或参数无效，数据已丢弃");
             return;
         }
-        need_detach = true;
-    } else if (status != JNI_OK) {
-        Logger::tag(LOG_TAG).e_fmt("Failed to get JNI env: %d", status);
-        return;
+
+        int status = JNI_OK;
+        env = get_thread_env(_jvm_ptr, status);
+        if (!env) {
+            Logger::tag(LOG_TAG).e_fmt("获取 JNIEnv 失败，status=%d", status);
+            return;
+        }
+
+        method = _method_pcm;
+        callback = env->NewLocalRef(_callback_obj);
+        if (!callback) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            Logger::tag(LOG_TAG).e("创建回调局部引用失败");
+            return;
+        }
     }
 
     auto length = static_cast<jsize>(samples);
@@ -221,9 +276,7 @@ void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
             env->ExceptionClear();
         }
         Logger::tag(LOG_TAG).e("NewShortArray 失败");
-        if (need_detach) {
-            _jvm_ptr->DetachCurrentThread();
-        }
+        env->DeleteLocalRef(callback);
         return;
     }
 
@@ -231,7 +284,7 @@ void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
                              0,
                              length,
                              reinterpret_cast<const jshort *>(pcm));
-    env->CallVoidMethod(_callback_obj, _method_pcm, j_audio_buffer);
+    env->CallVoidMethod(callback, method, j_audio_buffer);
 
     if (env->ExceptionCheck()) {
         Logger::tag(LOG_TAG).w("Java onAudioReceived 抛出异常");
@@ -240,39 +293,44 @@ void JavaCallback::on_pcm_data_to_java(int16_t *pcm, size_t samples) {
     }
 
     env->DeleteLocalRef(j_audio_buffer);
-
-    if (need_detach) {
-        _jvm_ptr->DetachCurrentThread();
-    }
+    env->DeleteLocalRef(callback);
 }
 
 void JavaCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
-    std::lock_guard<std::mutex> lock(_callback_mutex);
-
-    if (!_callback_obj || !_jvm_ptr || !_method_g711 || !g711 || len == 0) {
+    if (!g711 || len == 0) {
         Logger::tag(LOG_TAG).w("G711 回调未初始化或参数无效，数据已丢弃");
         return;
     }
-
     if (len > static_cast<size_t>(INT_MAX)) {
         Logger::tag(LOG_TAG).w_fmt("G711 数据长度溢出: %zu", len);
         return;
     }
 
     JNIEnv *env = nullptr;
-    bool need_detach = false;
+    jobject callback = nullptr;
+    jmethodID method = nullptr;
 
-    int status = _jvm_ptr->GetEnv((void **) &env, JNI_VERSION_1_6);
-    if (status == JNI_EDETACHED) {
-        status = _jvm_ptr->AttachCurrentThread(&env, nullptr);
-        if (status != JNI_OK) {
-            Logger::tag(LOG_TAG).e_fmt("Failed to attach thread: %d", status);
+    {
+        std::lock_guard<std::mutex> lock(_callback_mutex);
+        if (!_callback_obj || !_jvm_ptr || !_method_g711) {
+            Logger::tag(LOG_TAG).w("G711 回调未初始化或参数无效，数据已丢弃");
             return;
         }
-        need_detach = true;
-    } else if (status != JNI_OK) {
-        Logger::tag(LOG_TAG).e_fmt("Failed to get JNI env: %d", status);
-        return;
+        int status = JNI_OK;
+        env = get_thread_env(_jvm_ptr, status);
+        if (!env) {
+            Logger::tag(LOG_TAG).e_fmt("获取 JNIEnv 失败，status=%d", status);
+            return;
+        }
+        method = _method_g711;
+        callback = env->NewLocalRef(_callback_obj);
+        if (!callback) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            Logger::tag(LOG_TAG).e("创建回调局部引用失败");
+            return;
+        }
     }
 
     auto length = static_cast<jsize>(len);
@@ -282,9 +340,7 @@ void JavaCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
             env->ExceptionClear();
         }
         Logger::tag(LOG_TAG).e("NewByteArray 失败");
-        if (need_detach) {
-            _jvm_ptr->DetachCurrentThread();
-        }
+        env->DeleteLocalRef(callback);
         return;
     }
 
@@ -292,15 +348,12 @@ void JavaCallback::on_g711_data_to_java(uint8_t *g711, size_t len, int type) {
                             0,
                             length,
                             reinterpret_cast<const jbyte *>(g711));
-    env->CallVoidMethod(_callback_obj, _method_g711, j_g711_buffer, type);
+    env->CallVoidMethod(callback, method, j_g711_buffer, type);
 
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
     }
 
     env->DeleteLocalRef(j_g711_buffer);
-
-    if (need_detach) {
-        _jvm_ptr->DetachCurrentThread();
-    }
+    env->DeleteLocalRef(callback);
 }

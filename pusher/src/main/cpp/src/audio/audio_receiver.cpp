@@ -109,7 +109,7 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
         FD_SET(_receive_socket_fd, &write_fds);
 
         timeval timeout{ };
-        timeout.tv_sec = 5;  // 5秒超时
+        timeout.tv_sec = 2;  // 2秒超时
         timeout.tv_usec = 0;
 
         int select_ret = select(_receive_socket_fd + 1, nullptr, &write_fds, nullptr, &timeout);
