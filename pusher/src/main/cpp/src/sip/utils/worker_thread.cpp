@@ -43,7 +43,13 @@ void WorkerThread::stop() {
     }
 
     if (thread_to_join && thread_to_join->joinable()) {
-        thread_to_join->join();
+        if (thread_to_join->get_id() == std::this_thread::get_id()) {
+            // 工作线程内部调用 stop：不能自 join，detach 后继续退出
+            Logger::tag(LOG_TAG).w("WorkerThread::stop() 在当前工作线程内调用，跳过 join");
+            thread_to_join->detach();
+        } else {
+            thread_to_join->join();
+        }
     }
     Logger::tag(LOG_TAG).i("WorkerThread stopped");
 }
