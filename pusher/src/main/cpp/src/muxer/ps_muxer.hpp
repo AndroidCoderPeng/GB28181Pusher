@@ -2,8 +2,8 @@
 // Created by pengx on 2025/12/9.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_MUXER_PS_MUXER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_MUXER_PS_MUXER_HPP_
+#ifndef GB28181PUSHER_SRC_MUXER_PS_MUXER_HPP
+#define GB28181PUSHER_SRC_MUXER_PS_MUXER_HPP
 
 #include <functional>
 #include <mutex>
@@ -122,4 +122,4 @@ private:
     std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 };
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_MUXER_PS_MUXER_HPP_
+#endif // GB28181PUSHER_SRC_MUXER_PS_MUXER_HPP

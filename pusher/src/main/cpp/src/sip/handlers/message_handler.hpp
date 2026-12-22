@@ -2,8 +2,8 @@
 // Created by pengx on 2026/8/28.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP
+#define GB28181PUSHER_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP
 
 #include <string>
 
@@ -22,7 +22,7 @@ public:
     MessageHandler(SipContext *sip_context, StreamManager *stream_manager,
                    SipEventCallback callback);
 
-    std::vector<int> handled_event_types() const override;
+    [[nodiscard]] std::vector<int> handled_event_types() const override;
 
     void handle(eXosip_event_t *event) override;
 
@@ -39,4 +39,4 @@ private:
     void process_notify_message(const pugi::xml_document &xml);
 };
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP_
+#endif // GB28181PUSHER_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP

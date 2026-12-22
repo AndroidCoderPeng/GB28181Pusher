@@ -71,7 +71,7 @@ echo "==> 编译单测"
 
 "${clangxx}" \
     --target="${target}" \
-    -std=c++14 \
+    -std=c++17 \
     -O1 \
     -static-libstdc++ \
     -I "$(win_path "${CPP_DIR}")" \

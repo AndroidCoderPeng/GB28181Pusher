@@ -2,8 +2,8 @@
 // Created by pengx on 2025/9/26.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_XML_BUILDER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_XML_BUILDER_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_UTILS_XML_BUILDER_HPP
+#define GB28181PUSHER_SRC_SIP_UTILS_XML_BUILDER_HPP
 
 #include <string>
 
@@ -27,4 +27,4 @@ namespace xml_builder {
     std::string build_heartbeat(const std::string &sn, const std::string &device_code);
 } // namespace xml_builder
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_XML_BUILDER_HPP_
+#endif // GB28181PUSHER_SRC_SIP_UTILS_XML_BUILDER_HPP

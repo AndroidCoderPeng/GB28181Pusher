@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/9.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_SIP_CONTEXT_HPP
+#define GB28181PUSHER_SRC_SIP_SIP_CONTEXT_HPP
 
 #include <eXosip2/eX_setup.h>
 
@@ -24,24 +24,24 @@ public:
 
     void destroy();
 
-    eXosip_t *get_context_ptr() const { return _ex_context_ptr; }
+    [[nodiscard]] eXosip_t *get_context_ptr() const { return _ex_context_ptr; }
 
-    bool is_valid() const { return _ex_context_ptr != nullptr; }
+    [[nodiscard]] bool is_valid() const { return _ex_context_ptr != nullptr; }
 
     // URI 推导：现算，始终与 _parameter 一致
-    std::string get_from_uri() const {
+    [[nodiscard]] std::string get_from_uri() const {
         return "sip:" + _parameter.deviceCode + "@" + _parameter.serverDomain;
     }
 
-    std::string get_to_uri() const {
+    [[nodiscard]] std::string get_to_uri() const {
         return "sip:" + _parameter.serverCode + "@" + _parameter.serverDomain;
     }
 
-    std::string get_proxy_uri() const {
+    [[nodiscard]] std::string get_proxy_uri() const {
         return "sip:" + _parameter.serverHost + ":" + std::to_string(_parameter.serverPort);
     }
 
-    const SipParameter &get_sip_parameter() const {
+    [[nodiscard]] const SipParameter &get_sip_parameter() const {
         return _parameter;
     }
 
@@ -55,4 +55,4 @@ private:
     eXosip_t *_ex_context_ptr = nullptr;
 };
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_SIP_CONTEXT_HPP_
+#endif // GB28181PUSHER_SRC_SIP_SIP_CONTEXT_HPP

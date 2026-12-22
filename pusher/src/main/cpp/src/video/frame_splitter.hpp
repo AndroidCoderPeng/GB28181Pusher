@@ -2,8 +2,8 @@
 // Created by pengx on 2026/2/11.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_FRAME_SPLITTER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_FRAME_SPLITTER_HPP_
+#ifndef GB28181PUSHER_SRC_VIDEO_FRAME_SPLITTER_HPP
+#define GB28181PUSHER_SRC_VIDEO_FRAME_SPLITTER_HPP
 
 #include <cstdint>
 #include <vector>
@@ -52,4 +52,4 @@ namespace frame_splitter {
     bool avcc_to_annexB(const uint8_t *avcc, size_t avcc_size, std::vector<uint8_t> &annexB);
 }
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_VIDEO_FRAME_SPLITTER_HPP_
+#endif // GB28181PUSHER_SRC_VIDEO_FRAME_SPLITTER_HPP

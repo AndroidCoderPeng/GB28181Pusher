@@ -2,8 +2,8 @@
 // Created by pengx on 2026/3/2.
 //
 
-#ifndef GB28181PUSHER_JNI_CALLBACK_HPP
-#define GB28181PUSHER_JNI_CALLBACK_HPP
+#ifndef GB28181PUSHER_JNI_JAVA_CALLBACK_HPP
+#define GB28181PUSHER_JNI_JAVA_CALLBACK_HPP
 
 #include <cstddef>
 #include <cstdint>
@@ -42,4 +42,4 @@ private:
     void clear_locked(JNIEnv *env);
 };
 
-#endif //GB28181PUSHER_JNI_CALLBACK_HPP
+#endif // GB28181PUSHER_JNI_JAVA_CALLBACK_HPP

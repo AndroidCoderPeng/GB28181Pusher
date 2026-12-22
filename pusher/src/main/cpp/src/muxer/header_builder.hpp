@@ -2,8 +2,8 @@
 // Created by Administrator on 2025/12/18.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_MUXER_HEADER_BUILDER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_MUXER_HEADER_BUILDER_HPP_
+#ifndef GB28181PUSHER_SRC_MUXER_HEADER_BUILDER_HPP
+#define GB28181PUSHER_SRC_MUXER_HEADER_BUILDER_HPP
 
 #include <cstdint>
 #include <vector>
@@ -27,4 +27,4 @@ namespace header_builder {
     std::vector<uint8_t> build_ps_pack_header(uint64_t pts_90k);
 };
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_MUXER_HEADER_BUILDER_HPP_
+#endif // GB28181PUSHER_SRC_MUXER_HEADER_BUILDER_HPP

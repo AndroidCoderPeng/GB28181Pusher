@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 project(GB28181Pusher)
 
 # 设置 C++ 标准
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 ############################### 以下所有库均基于Android 8（API 26）编译 ###############################

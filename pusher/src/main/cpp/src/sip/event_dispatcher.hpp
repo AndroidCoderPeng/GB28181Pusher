@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/3/6.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_EVENT_DISPATCHER_HPP
+#define GB28181PUSHER_SRC_SIP_EVENT_DISPATCHER_HPP
 
 #include <memory>
 #include <unordered_map>
@@ -49,4 +49,4 @@ private:
     std::unordered_map<int, std::shared_ptr<SipEventHandler>> _handlers;
 };
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_EVENT_DISPATCHER_HPP_
+#endif // GB28181PUSHER_SRC_SIP_EVENT_DISPATCHER_HPP

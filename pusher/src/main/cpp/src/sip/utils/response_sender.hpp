@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/3/9.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_RESPONSE_SENDER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_RESPONSE_SENDER_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_UTILS_RESPONSE_SENDER_HPP
+#define GB28181PUSHER_SRC_SIP_UTILS_RESPONSE_SENDER_HPP
 
 #include <functional>
 #include <string>
@@ -95,6 +95,6 @@ namespace response_sender {
      * @return true=成功, false=失败
      */
     bool send_ack(SipContext *context, int dialog_id);
-};
+}
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_RESPONSE_SENDER_HPP_
+#endif // GB28181PUSHER_SRC_SIP_UTILS_RESPONSE_SENDER_HPP

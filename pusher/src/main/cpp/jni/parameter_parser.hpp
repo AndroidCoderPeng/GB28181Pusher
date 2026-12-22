@@ -2,8 +2,8 @@
 // Created by Administrator on 2026/8/29.
 //
 
-#ifndef GB28181PUSHER_PARAMETER_PARSER_HPP
-#define GB28181PUSHER_PARAMETER_PARSER_HPP
+#ifndef GB28181PUSHER_JNI_PARAMETER_PARSER_HPP
+#define GB28181PUSHER_JNI_PARAMETER_PARSER_HPP
 
 #include <jni.h>
 
@@ -20,4 +20,4 @@ namespace parameter_parser {
     bool parse(JNIEnv *env, jobject obj, SipParameter &out);
 }
 
-#endif //GB28181PUSHER_PARAMETER_PARSER_HPP
+#endif // GB28181PUSHER_JNI_PARAMETER_PARSER_HPP

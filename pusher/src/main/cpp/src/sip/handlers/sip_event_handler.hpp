@@ -2,8 +2,8 @@
 // Created by pengx on 2026/8/28.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_SIP_EVENT_HANDLER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_SIP_EVENT_HANDLER_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_HANDLERS_SIP_EVENT_HANDLER_HPP
+#define GB28181PUSHER_SRC_SIP_HANDLERS_SIP_EVENT_HANDLER_HPP
 
 #include <functional>
 #include <string>
@@ -15,9 +15,9 @@ public:
     virtual ~SipEventHandler() = default;
 
     // 本 handler 负责的 eXosip 事件类型集合
-    virtual std::vector<int> handled_event_types() const = 0;
+    [[nodiscard]] virtual std::vector<int> handled_event_types() const = 0;
 
     virtual void handle(eXosip_event_t *event) = 0;
 };
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_HANDLERS_SIP_EVENT_HANDLER_HPP_
+#endif // GB28181PUSHER_SRC_SIP_HANDLERS_SIP_EVENT_HANDLER_HPP

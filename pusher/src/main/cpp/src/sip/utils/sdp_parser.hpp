@@ -2,8 +2,8 @@
 // Created by pengx on 2025/9/26.
 //
 
-#ifndef GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
-#define GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
+#ifndef GB28181PUSHER_SRC_SIP_UTILS_SDP_PARSER_HPP
+#define GB28181PUSHER_SRC_SIP_UTILS_SDP_PARSER_HPP
 
 #include <cstdint>
 #include <map>
@@ -40,4 +40,4 @@ namespace sdp_parser {
                                      bool alaw);
 } // namespace sdp_parser
 
-#endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_SIP_UTILS_SDP_PARSER_HPP_
+#endif // GB28181PUSHER_SRC_SIP_UTILS_SDP_PARSER_HPP
