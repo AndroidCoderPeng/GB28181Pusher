@@ -43,15 +43,16 @@ namespace response_sender {
          */
         osip_message_set_content_type(msg, "Application/MANSCDP+xml");
         osip_message_set_body(msg, body.c_str(), body.length());
-        const int result = eXosip_message_send_request(context->get_context_ptr(), msg);
+        const int tid = eXosip_message_send_request(context->get_context_ptr(), msg);
         context->unlock();
 
-        if (result != OSIP_SUCCESS) {
-            Logger::tag(LOG_TAG).e_fmt("MESSAGE 发送失败: %d", result);
+        // eXosip_message_send_request 成功时返回事务 id（正数），失败返回负值
+        if (tid < 0) {
+            Logger::tag(LOG_TAG).e_fmt("MESSAGE 发送失败: %d", tid);
             return false;
         }
 
-        Logger::tag(LOG_TAG).i("MESSAGE 已发送");
+        Logger::tag(LOG_TAG).i_fmt("MESSAGE 已发送 (tid=%d)", tid);
         return true;
     }
 
@@ -131,14 +132,12 @@ namespace response_sender {
         osip_message_set_body(msg, heartbeat_xml.c_str(), heartbeat_xml.length());
 
         // 发送心跳
-        const int result = eXosip_message_send_request(context->get_context_ptr(), msg);
+        const int tid = eXosip_message_send_request(context->get_context_ptr(), msg);
         context->unlock();
 
-        if (result != OSIP_SUCCESS) {
-            Logger::tag(LOG_TAG).e_fmt("心跳发送失败: %d (register id: %d, sn: %d)",
-                                       result,
-                                       rid,
-                                       sn);
+        // eXosip_message_send_request 成功时返回事务 id（正数），失败返回负值
+        if (tid < 0) {
+            Logger::tag(LOG_TAG).e_fmt("心跳发送失败: %d (register id: %d, sn: %d)", tid, rid, sn);
             return false;
         }
 

@@ -26,11 +26,12 @@ AudioReceiver::~AudioReceiver() {
 }
 
 int AudioReceiver::initialize() {
-    _receive_socket_fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (_receive_socket_fd < 0) {
+    const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) {
         Logger::tag(LOG_TAG).e_fmt("创建 TCP socket 失败: %s", strerror(errno));
         return -1;
     }
+    _receive_socket_fd = fd;
 
     // 绑定到指定端口
     struct sockaddr_in local_addr{ };
@@ -38,7 +39,7 @@ int AudioReceiver::initialize() {
     local_addr.sin_addr.s_addr = htonl(INADDR_ANY);
     local_addr.sin_port = htons(0);
 
-    if (bind(_receive_socket_fd, (struct sockaddr *) &local_addr, sizeof(local_addr)) < 0) {
+    if (bind(fd, (struct sockaddr *) &local_addr, sizeof(local_addr)) < 0) {
         Logger::tag(LOG_TAG).e_fmt("绑定 TCP socket 失败: %s", strerror(errno));
         close_socket();
         return -1;
@@ -48,7 +49,7 @@ int AudioReceiver::initialize() {
     int audio_port;
     struct sockaddr_in bound_addr{ };
     socklen_t addr_len = sizeof(bound_addr);
-    if (getsockname(_receive_socket_fd, (struct sockaddr *) &bound_addr, &addr_len) == 0) {
+    if (getsockname(fd, (struct sockaddr *) &bound_addr, &addr_len) == 0) {
         audio_port = ntohs(bound_addr.sin_port);
     } else {
         Logger::tag(LOG_TAG).e_fmt("获取 socket 名称失败: %s", strerror(errno));
@@ -57,8 +58,8 @@ int AudioReceiver::initialize() {
     }
 
     // 设置为非阻塞模式
-    int flags = fcntl(_receive_socket_fd, F_GETFL, 0);
-    if (flags == -1 || fcntl(_receive_socket_fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
         Logger::tag(LOG_TAG).e_fmt("设置非阻塞模式失败: %s", strerror(errno));
         close_socket();
         return -1;
@@ -81,7 +82,8 @@ int AudioReceiver::initialize() {
 }
 
 bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) {
-    if (_receive_socket_fd <= 0) {
+    const int fd = _receive_socket_fd.load();
+    if (fd <= 0) {
         Logger::tag(LOG_TAG).w("socket 未初始化，请先调用 initialize()");
         return false;
     }
@@ -95,38 +97,18 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
         return false;
     }
 
-    int ret = connect(_receive_socket_fd, (struct sockaddr *) &server_addr, sizeof(server_addr));
-    if (ret < 0 && errno != EINPROGRESS) {
+    const int ret = connect(fd, (struct sockaddr *) &server_addr, sizeof(server_addr));
+    if (ret < 0 && errno != EINPROGRESS && errno != EINTR) {
         Logger::tag(LOG_TAG).e_fmt("连接平台失败: %s", strerror(errno));
         close_socket();
         return false;
     }
 
-    // 如果连接正在进行,等待连接完成
-    if (ret < 0 && errno == EINPROGRESS) {
-        fd_set write_fds;
-        FD_ZERO(&write_fds);
-        FD_SET(_receive_socket_fd, &write_fds);
-
-        timeval timeout{ };
-        timeout.tv_sec = 5;  // 5秒超时
-        timeout.tv_usec = 0;
-
-        int select_ret = select(_receive_socket_fd + 1, nullptr, &write_fds, nullptr, &timeout);
-        if (select_ret <= 0) {
-            Logger::tag(LOG_TAG).e("连接超时或失败");
-            close_socket();
-            return false;
-        }
-
-        // 检查socket错误
-        int error = 0;
-        socklen_t len = sizeof(error);
-        if (getsockopt(_receive_socket_fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
-            Logger::tag(LOG_TAG).e_fmt("连接失败: %s", strerror(error));
-            close_socket();
-            return false;
-        }
+    // 非阻塞 connect 进行中：立即返回，握手等待放到接收线程
+    _is_connecting = (ret < 0);
+    if (_is_connecting) {
+        Logger::tag(LOG_TAG).i("平台音频连接已发起，等待接收线程完成握手");
+        return true;
     }
 
     Logger::tag(LOG_TAG).d_box()
@@ -137,7 +119,9 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
     return true;
 }
 
-void AudioReceiver::start(AudioDataCallback callback) {
+void AudioReceiver::start(AudioStateCallback connected_callback,
+                          AudioDataCallback callback,
+                          AudioStateCallback error_callback) {
     if (_receive_socket_fd.load() <= 0) {
         Logger::tag(LOG_TAG).w("socket 未初始化，请先调用 initialize()");
         return;
@@ -148,6 +132,8 @@ void AudioReceiver::start(AudioDataCallback callback) {
     }
 
     _audio_callback = std::move(callback);
+    _connected_callback = std::move(connected_callback);
+    _error_callback = std::move(error_callback);
     _is_thread_running = true;
 
     try {
@@ -158,6 +144,11 @@ void AudioReceiver::start(AudioDataCallback callback) {
         _is_thread_running = false;
         close_socket();
         Logger::tag(LOG_TAG).e_fmt("创建接收线程失败: %s", e.what());
+        if (_error_callback) {
+            _error_callback();
+        }
+        _connected_callback = { };
+        _error_callback = { };
         return;
     }
     Logger::tag(LOG_TAG).i("接收线程已启动");
@@ -165,6 +156,60 @@ void AudioReceiver::start(AudioDataCallback callback) {
 
 void AudioReceiver::data_receive_loop() {
     Logger::tag(LOG_TAG).i("接收循环开始");
+
+    if (_is_connecting.exchange(false)) {
+        const int fd = _receive_socket_fd.load();
+        if (fd <= 0) {
+            // stop() 在连接等待期间关闭了 socket
+            Logger::tag(LOG_TAG).i("连接尚未完成 socket 已关闭，退出接收循环");
+            return;
+        }
+
+        fd_set write_fds;
+        FD_ZERO(&write_fds);
+        FD_SET(fd, &write_fds);
+
+        timeval timeout{ };
+        timeout.tv_sec = 5; // 在接收线程等待，不阻塞 SIP 事件线程
+        timeout.tv_usec = 0;
+
+        const int select_ret = select(fd + 1, nullptr, &write_fds, nullptr, &timeout);
+        if (select_ret <= 0) {
+            if (_is_thread_running.load()) {
+                Logger::tag(LOG_TAG).e_fmt("等待平台音频连接失败: %s",
+                                           select_ret == 0 ? "连接超时" : strerror(errno));
+                close_socket();
+                if (_error_callback) {
+                    _error_callback();
+                }
+            } else {
+                Logger::tag(LOG_TAG).i("等待连接期间已请求停止，退出接收循环");
+            }
+            return;
+        }
+
+        int error = 0;
+        socklen_t len = sizeof(error);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
+            if (_is_thread_running.load()) {
+                Logger::tag(LOG_TAG).e_fmt("平台音频连接失败: %s",
+                                           strerror(error != 0 ? error : errno));
+                close_socket();
+                if (_error_callback) {
+                    _error_callback();
+                }
+            }
+            return;
+        }
+
+        Logger::tag(LOG_TAG).i("平台音频连接已建立");
+        if (_is_thread_running.load() && _connected_callback) {
+            _connected_callback();
+        }
+    } else if (_is_thread_running.load() && _connected_callback) {
+        // connect() 立即成功的情况：仍由接收线程在 ACK 发出后通知 2200
+        _connected_callback();
+    }
 
     // 临时接收缓冲区（8KB，避免频繁系统调用）
     std::vector<uint8_t> temp_buffer(8192);
@@ -336,6 +381,9 @@ void AudioReceiver::stop() {
         _receive_thread_ptr.reset();
     }
 
+    _is_connecting = false;
+    _connected_callback = { };
+    _error_callback = { };
     _ring_buffer.clear();
     _frame_count = 0;
 

@@ -240,9 +240,6 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
         }
         return;
     }
-    if (_event_callback) {
-        _event_callback(2200);
-    }
 
     /**
      * GB28181 常用音频编码：
@@ -281,22 +278,36 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
 
     Logger::tag(LOG_TAG).i("等待平台发送音频流...");
     thread_local std::vector<int16_t> pcm_buffer;
-    _audio_receiver_ptr->start([this, decode_type](uint8_t *buffer, size_t len) -> void {
+    const auto on_connected = [this]() {
+        if (_event_callback) {
+            _event_callback(2200);
+        }
+    };
+    const auto on_data_callback = [this, decode_type](uint8_t *buffer, size_t length) {
         if (_need_g711.load(std::memory_order_relaxed) && _g711_callback) {
-            _g711_callback(buffer, len, decode_type);
+            _g711_callback(buffer, length, decode_type);
         }
 
         // PCM 必须回传到上层，底层只负责解码不负责播放
-        pcm_buffer.resize(len); // 分配PCM缓冲区（需要len个int16_t空间）
+        pcm_buffer.resize(length); // 分配PCM缓冲区（需要len个int16_t空间）
         if (decode_type == 8) {
-            audio_processor::alaw_to_pcm(buffer, len, pcm_buffer.data());
+            audio_processor::alaw_to_pcm(buffer, length, pcm_buffer.data());
         } else {
-            audio_processor::ulaw_to_pcm(buffer, len, pcm_buffer.data());
+            audio_processor::ulaw_to_pcm(buffer, length, pcm_buffer.data());
         }
         if (_pcm_callback) {
-            _pcm_callback(pcm_buffer.data(), len);
+            _pcm_callback(pcm_buffer.data(), length);
         }
-    });
+    };
+    const auto on_connect_error = [this]() {
+        Logger::tag(LOG_TAG).w("音频下行 TCP 连接失败，复位音频会话");
+        _audio_call_id = -1;
+        _audio_dialog_id = -1;
+        if (_event_callback) {
+            _event_callback(2203);
+        }
+    };
+    _audio_receiver_ptr->start(on_connected, on_data_callback, on_connect_error);
 }
 
 void StreamManager::call_closed(const int cid) {
