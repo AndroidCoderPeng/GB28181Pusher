@@ -432,10 +432,8 @@ public class VideoEncoder {
                         if (outBufferIndex >= 0) {
                             ByteBuffer buf = codec.getOutputBuffer(outBufferIndex);
                             if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                                buf.position(0);
-                                if (mDataCallback != null) {
-                                    mDataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, true);
-                                }
+                                // CODEC_CONFIG 是 SPS/PPS 参数集，不是 IDR 帧；
+                                // 参数集已通过 onVideoOutputFormatChanged 的 csd-0/csd-1 上报
                                 codec.releaseOutputBuffer(outBufferIndex, false);
                                 continue;
                             }
