@@ -331,8 +331,9 @@ void PsMuxer::cache_parameter_sets(const uint8_t *csd0,
                                    const uint8_t *csd1,
                                    size_t csd1_len) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
-    const auto codec = _is_hevc ? frame_splitter::VideoCodec::H265
-                                : frame_splitter::VideoCodec::H264;
+    const auto codec = _is_hevc
+                       ? frame_splitter::VideoCodec::H265
+                       : frame_splitter::VideoCodec::H264;
 
     const uint8_t *buffers[2] = {csd0, csd1};
     const size_t lengths[2] = {csd0_len, csd1_len};
