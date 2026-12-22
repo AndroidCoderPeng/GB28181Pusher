@@ -172,7 +172,12 @@ void AudioReceiver::data_receive_loop() {
         if (writable < 2048) {
             Logger::tag(LOG_TAG).w_fmt("环形缓冲区使用率过高(%zu%%)，丢弃旧数据",
                                        100 - (writable * 100 / RING_BUFFER_SIZE));
-            _ring_buffer.discard(RING_BUFFER_SIZE / 4);  // 丢弃25%
+
+            // 丢弃约 25%，向下对齐到 160 字节 G.711 帧边界，避免从帧中间截断导致后续错位/杂音
+            constexpr size_t kDiscardTarget = RING_BUFFER_SIZE / 4;
+            constexpr size_t
+                    kFrameAlignedDiscard = (kDiscardTarget / G711_FRAME_SIZE) * G711_FRAME_SIZE;
+            _ring_buffer.discard(kFrameAlignedDiscard);
             writable = _ring_buffer.writable_size();
         }
 
