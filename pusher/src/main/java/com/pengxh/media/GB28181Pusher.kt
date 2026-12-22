@@ -3,6 +3,7 @@ package com.pengxh.media
 import android.util.Log
 import com.pengxh.media.sip.SipEventCallback
 import com.pengxh.media.sip.SipParameter
+import com.pengxh.media.utils.DeviceId
 import com.pengxh.media.utils.NetworkHelper
 import java.nio.ByteBuffer
 
@@ -25,6 +26,7 @@ object GB28181Pusher {
     fun register(parameter: SipParameter, callback: SipEventCallback) {
         NetworkHelper.tryGetLocalHost(parameter.serverHost, parameter.serverPort)?.let {
             parameter.localHost = it
+            parameter.serialNumber = DeviceId.serialNumber()
         }
         Log.d(kTag, "register: localHost=${parameter.localHost}")
         nativeRegister(parameter, callback)

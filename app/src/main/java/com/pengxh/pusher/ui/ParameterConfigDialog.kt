@@ -2,9 +2,7 @@ package com.pengxh.pusher.ui
 
 import android.app.Dialog
 import android.content.Context
-import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import com.pengxh.kt.lite.extensions.binding
 import com.pengxh.kt.lite.extensions.initDialogLayoutParams
@@ -14,7 +12,6 @@ import com.pengxh.kt.lite.utils.SaveKeyValues
 import com.pengxh.media.sip.SipParameter
 import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.DialogGbConfigBinding
-import java.security.MessageDigest
 
 /**
  * SIP参数配置对话框，继承 [AlertDialog] 实现，配置完成后通过 [onConfirm] 回调返回配置结果
@@ -29,7 +26,6 @@ class ParameterConfigDialog(
     private val onConfirm: (SipParameter) -> Unit
 ) : Dialog(context) {
 
-    private val kTag = "ParameterConfigDialog"
     private val binding: DialogGbConfigBinding by binding()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +74,7 @@ class ParameterConfigDialog(
                 serverId,
                 domainId,
                 deviceId,
-                generateSerialNumber(),
+                "",
                 deviceName,
                 password,
                 longitude.toDouble(),
@@ -91,27 +87,5 @@ class ParameterConfigDialog(
 
             onConfirm(parameter)
         }
-    }
-
-    private fun generateSerialNumber(): String {
-        val hardwareInfo = StringBuilder()
-
-        // 添加基础硬件信息
-        hardwareInfo.append(Build.BOARD)
-        hardwareInfo.append(Build.BRAND)
-        hardwareInfo.append(Build.DEVICE)
-        hardwareInfo.append(Build.MODEL)
-        hardwareInfo.append(Build.PRODUCT)
-
-        // 添加系统属性
-        hardwareInfo.append(Build.FINGERPRINT)
-        hardwareInfo.append(Build.HARDWARE)
-
-        // 生成MD5哈希作为设备序列号
-        val md5 = MessageDigest.getInstance("MD5")
-        val hashBytes = md5.digest(hardwareInfo.toString().toByteArray())
-        val serialNumber = hashBytes.joinToString("") { "%02x".format(it) }
-        Log.d(kTag, "SerialNumber: $serialNumber")
-        return serialNumber
     }
 }
