@@ -61,9 +61,10 @@ public:
 
     /**
      * 获取 SIP Contact URI
+     * 固定为 TCP 传输方式，端口为 5060
      */
     [[nodiscard]] std::string get_contact_uri() const {
-        return "sip:" + _parameter.deviceCode + "@" + _parameter.localHost + ":5060";
+        return "<sip:" + _parameter.deviceCode + "@" + _parameter.localHost + ":5060;transport=tcp>";
     }
 
     /**
