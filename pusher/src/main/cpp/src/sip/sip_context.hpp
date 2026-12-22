@@ -24,23 +24,51 @@ public:
 
     void destroy();
 
-    [[nodiscard]] eXosip_t *get_context_ptr() const { return _ex_context_ptr; }
+    /**
+     * 获取 eXosip2 上下文指针
+     */
+    [[nodiscard]] eXosip_t *get_context_ptr() const {
+        return _ex_context_ptr;
+    }
 
-    [[nodiscard]] bool is_valid() const { return _ex_context_ptr != nullptr; }
+    /**
+     * 判断 eXosip2 上下文是否有效
+     */
+    [[nodiscard]] bool is_valid() const {
+        return _ex_context_ptr != nullptr;
+    }
 
-    // URI 推导：现算，始终与 _parameter 一致
+    /**
+     * 获取 SIP To URI
+     */
     [[nodiscard]] std::string get_from_uri() const {
         return "sip:" + _parameter.deviceCode + "@" + _parameter.serverDomain;
     }
 
+    /**
+     * 获取 SIP To URI
+     */
     [[nodiscard]] std::string get_to_uri() const {
         return "sip:" + _parameter.serverCode + "@" + _parameter.serverDomain;
     }
 
+    /**
+     * 获取 SIP Proxy URI
+     */
     [[nodiscard]] std::string get_proxy_uri() const {
         return "sip:" + _parameter.serverHost + ":" + std::to_string(_parameter.serverPort);
     }
 
+    /**
+     * 获取 SIP Contact URI
+     */
+    [[nodiscard]] std::string get_contact_uri() const {
+        return "sip:" + _parameter.deviceCode + "@" + _parameter.localHost + ":5060";
+    }
+
+    /**
+     * 获取 SIP 参数
+     */
     [[nodiscard]] const SipParameter &get_sip_parameter() const {
         return _parameter;
     }

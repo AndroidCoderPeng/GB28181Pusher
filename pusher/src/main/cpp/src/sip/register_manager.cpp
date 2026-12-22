@@ -75,10 +75,12 @@ void RegisterManager::send_register_request(uint16_t expires) {
 
     osip_message_t *reg_request = nullptr;
     if (is_register) {
+        const std::string contact = _sip_context_ptr->get_contact_uri();
+        Logger::tag(LOG_TAG).d_fmt("REGISTER Contact: %s", contact.c_str());
         const int rid = eXosip_register_build_initial_register(_sip_context_ptr->get_context_ptr(),
                                                                _sip_context_ptr->get_from_uri().c_str(),
                                                                _sip_context_ptr->get_proxy_uri().c_str(),
-                                                               nullptr,
+                                                               contact.c_str(),
                                                                expires,
                                                                &reg_request);
         if (rid < 0) {
