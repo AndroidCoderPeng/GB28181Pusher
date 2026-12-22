@@ -29,7 +29,7 @@ public:
     void stop();
 
 private:
-    int _receive_socket_fd = -1;
+    std::atomic<int> _receive_socket_fd{-1};
     std::atomic<bool> _is_thread_running{false};
     std::unique_ptr<std::thread> _receive_thread_ptr = nullptr;
     AudioDataCallback _audio_callback;

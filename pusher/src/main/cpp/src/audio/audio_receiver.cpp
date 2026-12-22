@@ -138,19 +138,28 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
 }
 
 void AudioReceiver::start(AudioDataCallback callback) {
-    if (_receive_socket_fd <= 0) {
+    if (_receive_socket_fd.load() <= 0) {
         Logger::tag(LOG_TAG).w("socket 未初始化，请先调用 initialize()");
         return;
     }
 
-    if (_is_thread_running) {
+    if (_is_thread_running.load()) {
         stop();  // 先停止之前的接收
     }
 
     _audio_callback = std::move(callback);
     _is_thread_running = true;
 
-    _receive_thread_ptr = std::make_unique<std::thread>(&AudioReceiver::data_receive_loop, this);
+    try {
+        _receive_thread_ptr =
+                std::make_unique<std::thread>(&AudioReceiver::data_receive_loop, this);
+    } catch (const std::exception &e) {
+        // 线程创建失败：回滚状态并关闭已连接的 socket，避免异常跨 SIP 线程传播 terminate
+        _is_thread_running = false;
+        close_socket();
+        Logger::tag(LOG_TAG).e_fmt("创建接收线程失败: %s", e.what());
+        return;
+    }
     Logger::tag(LOG_TAG).i("接收线程已启动");
 }
 
@@ -161,7 +170,8 @@ void AudioReceiver::data_receive_loop() {
     std::vector<uint8_t> temp_buffer(8192);
 
     while (_is_thread_running.load()) {
-        if (_receive_socket_fd <= 0) {
+        const int fd = _receive_socket_fd.load();
+        if (fd <= 0) {
             // stop() 会主动关闭 socket 触发此处退出，属于正常停止路径
             Logger::tag(LOG_TAG).i("socket 已关闭，退出接收循环");
             break;
@@ -183,8 +193,7 @@ void AudioReceiver::data_receive_loop() {
 
         // 读取数据到临时缓冲区，然后写入环形缓冲
         const size_t to_read = std::min(temp_buffer.size(), writable);
-        const ssize_t received = recv(_receive_socket_fd, temp_buffer.data(), to_read,
-                                      MSG_DONTWAIT);
+        const ssize_t received = recv(fd, temp_buffer.data(), to_read, MSG_DONTWAIT);
 
         if (received > 0) {
             // 写入环形缓冲区
@@ -205,8 +214,7 @@ void AudioReceiver::data_receive_loop() {
             }
 
             if (_is_thread_running.load()) {
-                Logger::tag(LOG_TAG).w_fmt("接收错误: %s (fd=%d)",
-                                           strerror(errno), _receive_socket_fd);
+                Logger::tag(LOG_TAG).w_fmt("接收错误: %s (fd=%d)", strerror(errno), fd);
             }
 
             // 如果是致命错误，退出循环
@@ -308,10 +316,10 @@ void AudioReceiver::handle_audio_frames() {
 }
 
 void AudioReceiver::close_socket() {
-    if (_receive_socket_fd >= 0) {
-        shutdown(_receive_socket_fd, SHUT_RDWR);
-        close(_receive_socket_fd);
-        _receive_socket_fd = -1;
+    const int fd = _receive_socket_fd.exchange(-1);
+    if (fd >= 0) {
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
     }
 }
 
