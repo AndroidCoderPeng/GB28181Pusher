@@ -549,7 +549,7 @@ public class VideoEncoder {
         }
 
         mCodecReleased = true;
-        stopEncode();
+        updateState(EncoderState.IDLE);
 
         closeCameraSession();
         if (mCamera != null) {
@@ -559,6 +559,16 @@ public class VideoEncoder {
                 Log.w(TAG, "Failed to close camera", e);
             }
             mCamera = null;
+        }
+
+        // 同步释放 MediaCodec 和输入 Surface
+        if (mCodec != null || mCodecSurface != null) {
+            safeReleaseCodec();
+        }
+
+        // 清掉还没执行的 startEncode/stopEncode/releaseCodec 任务
+        if (mCodecHandler != null) {
+            mCodecHandler.removeCallbacksAndMessages(null);
         }
 
         if (mCodecThread != null) {
