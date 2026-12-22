@@ -173,6 +173,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         override fun onVideoOutputFormatChanged(format: MediaFormat) {
             cachedVideoFormat = format
             mp4Wrapper?.setVideoFormat(format)
+            if (isPushing) {
+                injectFrameConfig()
+            }
         }
 
         override fun onEncoderError(e: Exception) {
@@ -181,7 +184,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     override fun initEvent() {
-        binding.recordCheckBox.setOnCheckedChangeListener { buttonView, isChecked ->
+        binding.recordCheckBox.setOnCheckedChangeListener { _, isChecked ->
             isRecording = isChecked
             if (isChecked) {
                 if (mp4Wrapper != null) {
@@ -333,8 +336,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
                     2100 -> { // 开始推流
                         isPushing = true
-                        injectFrameConfig()
                         syncMediaPipeline()
+                        injectFrameConfig()
                     }
 
                     2101 -> { // 停止推流
