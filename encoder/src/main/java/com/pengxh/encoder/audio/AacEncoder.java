@@ -108,7 +108,15 @@ public final class AacEncoder implements AudioEncoder {
         final MediaCodec workerCodec = codec;
         final BlockingQueue<PcmChunk> workerQueue = mQueue;
         mThread = new Thread(() -> encodeLoop(workerCodec, workerQueue), "AacEncoder");
-        mThread.start();
+        try {
+            mThread.start();
+        } catch (RuntimeException | Error e) {
+            mThread = null;
+            mQueue = null;
+            mRunning.set(false);
+            releaseCodec(codec);
+            throw new IllegalStateException("AacEncoder thread start failed", e);
+        }
 
         Log.d(TAG, "start: " + config);
     }
