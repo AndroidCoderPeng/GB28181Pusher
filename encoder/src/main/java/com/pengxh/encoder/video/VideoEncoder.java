@@ -295,9 +295,14 @@ public class VideoEncoder {
                     initCodecAsync(new CodecInitCallback() {
                         @Override
                         public void onDone(boolean success) {
-                            if (!success || mCodec == null || mCodecSurface == null) {
+                            if (!success) {
+                                // 失败原因已由 initCodecAsync 清理并通知上层
+                                return;
+                            }
+
+                            if (mCodec == null || mCodecSurface == null) {
                                 updateState(EncoderState.IDLE);
-                                notifyError(new Exception("Codec init failed"));
+                                notifyError(new IllegalStateException("Codec init failed"));
                                 return;
                             }
                             // codec 初始化完成，构建双输出 session
@@ -334,23 +339,46 @@ public class VideoEncoder {
                     return;
                 }
 
+                MediaCodec codec = null;
+                Surface surface = null;
                 try {
                     MediaFormat format = createVideoFormat();
-                    mCodec = MediaCodec.createEncoderByType(mCodecType.getMimeType());
-                    mCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                    mCodecSurface = mCodec.createInputSurface();
+                    codec = MediaCodec.createEncoderByType(mCodecType.getMimeType());
+                    codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    surface = codec.createInputSurface();
+
+                    mCodec = codec;
+                    mCodecSurface = surface;
 
                     // 编码器输入 Surface 交给 GL 层作为渲染目标
-                    mGlLayer.setEncoderOutputSurface(mCodecSurface);
+                    mGlLayer.setEncoderOutputSurface(surface);
 
                     Log.d(TAG, "MediaCodec initialized successfully");
                     callback.onDone(true);
-                } catch (IOException e) {
+                } catch (Exception e) {
+                    // 机型不支持编码器、参数不被接受等都会走到这里
+                    if (codec != null) {
+                        try {
+                            codec.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+
+                    if (surface != null) {
+                        try {
+                            surface.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+
+                    mCodec = null;
+                    mCodecSurface = null;
+                    mGlLayer.setEncoderOutputSurface(null);
+
                     String errorMsg = "Codec initialization failed: " + e.getMessage();
                     Log.e(TAG, errorMsg, e);
-                    if (mDataCallback != null) {
-                        mDataCallback.onEncoderError(new IllegalStateException(errorMsg, e));
-                    }
+                    updateState(EncoderState.IDLE);
+                    notifyError(new IllegalStateException(errorMsg, e));
                     callback.onDone(false);
                 }
             }
