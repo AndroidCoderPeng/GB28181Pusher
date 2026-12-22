@@ -24,15 +24,15 @@ namespace response_sender {
         context->lock();
 
         osip_message_t *msg = nullptr;
-        eXosip_message_build_request(context->get_context_ptr(),
-                                     &msg,
-                                     "MESSAGE",
-                                     context->get_to_uri().c_str(),
-                                     context->get_from_uri().c_str(),
-                                     context->get_proxy_uri().c_str());
-        if (!msg) {
+        const int build_result = eXosip_message_build_request(context->get_context_ptr(),
+                                                              &msg,
+                                                              "MESSAGE",
+                                                              context->get_to_uri().c_str(),
+                                                              context->get_from_uri().c_str(),
+                                                              context->get_proxy_uri().c_str());
+        if (build_result != OSIP_SUCCESS || !msg) {
             context->unlock();
-            Logger::tag(LOG_TAG).e("构建 MESSAGE 请求失败");
+            Logger::tag(LOG_TAG).e_fmt("构建 MESSAGE 请求失败: %d", build_result);
             return false;
         }
 
@@ -43,8 +43,14 @@ namespace response_sender {
          */
         osip_message_set_content_type(msg, "Application/MANSCDP+xml");
         osip_message_set_body(msg, body.c_str(), body.length());
-        eXosip_message_send_request(context->get_context_ptr(), msg);
+        const int result = eXosip_message_send_request(context->get_context_ptr(), msg);
         context->unlock();
+
+        if (result != OSIP_SUCCESS) {
+            Logger::tag(LOG_TAG).e_fmt("MESSAGE 发送失败: %d", result);
+            return false;
+        }
+
         Logger::tag(LOG_TAG).i("MESSAGE 已发送");
         return true;
     }
@@ -106,15 +112,15 @@ namespace response_sender {
         context->lock();
 
         osip_message_t *msg = nullptr;
-        eXosip_message_build_request(context->get_context_ptr(),
-                                     &msg,
-                                     "MESSAGE",
-                                     context->get_to_uri().c_str(),
-                                     context->get_from_uri().c_str(),
-                                     context->get_proxy_uri().c_str());
-        if (!msg) {
+        const int build_result = eXosip_message_build_request(context->get_context_ptr(),
+                                                              &msg,
+                                                              "MESSAGE",
+                                                              context->get_to_uri().c_str(),
+                                                              context->get_from_uri().c_str(),
+                                                              context->get_proxy_uri().c_str());
+        if (build_result != OSIP_SUCCESS || !msg) {
             context->unlock();
-            Logger::tag(LOG_TAG).e("构建心跳 MESSAGE 请求失败");
+            Logger::tag(LOG_TAG).e_fmt("构建心跳 MESSAGE 请求失败: %d", build_result);
             return false;
         }
 
@@ -125,8 +131,17 @@ namespace response_sender {
         osip_message_set_body(msg, heartbeat_xml.c_str(), heartbeat_xml.length());
 
         // 发送心跳
-        eXosip_message_send_request(context->get_context_ptr(), msg);
+        const int result = eXosip_message_send_request(context->get_context_ptr(), msg);
         context->unlock();
+
+        if (result != OSIP_SUCCESS) {
+            Logger::tag(LOG_TAG).e_fmt("心跳发送失败: %d (register id: %d, sn: %d)",
+                                       result,
+                                       rid,
+                                       sn);
+            return false;
+        }
+
         Logger::tag(LOG_TAG).d_box()
                 .add("心跳已发送")
                 .add_fmt("register id: %d", rid)
