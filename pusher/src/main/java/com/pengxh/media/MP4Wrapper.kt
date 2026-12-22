@@ -1,11 +1,10 @@
-package com.pengxh.pusher.utils
+package com.pengxh.media
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.util.Log
-import com.pengxh.pusher.utils.MP4Wrapper.Companion.buildAacFormat
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -26,10 +25,10 @@ class MP4Wrapper private constructor(private val outputPath: String) {
         private const val MAX_SAMPLE_SIZE = 2 * 1024 * 1024
 
         /**
-         * 由 [com.pengxh.encoder.audio.AacEncoder] 回调的 csd-0 构建 AAC 音频轨道格式
+         * 构建 AAC 音频轨道格式
          *
-         * @param csd0 AudioSpecificConfig
-         * @param sampleRate 输出采样率
+         * @param csd0 AAC AudioSpecificConfig（通常由编码器输出的 csd-0）
+         * @param sampleRate 采样率
          * @param channelCount 声道数
          */
         fun buildAacFormat(csd0: ByteArray, sampleRate: Int, channelCount: Int): MediaFormat {
@@ -80,9 +79,9 @@ class MP4Wrapper private constructor(private val outputPath: String) {
     }
 
     /**
-     * 设置视频轨道格式（video/avc 或 video/hevc，必须含 csd-0）
+     * 设置视频轨道格式（H.264/H.265，必须含 csd-0/csd-1）
      *
-     * 可直接透传编码器 [com.pengxh.encoder.video.FrameDataCallback.onVideoOutputFormatChanged] 的 format
+     * 通常用 [MediaCodec.getOutputFormat] 获取
      */
     fun setVideoFormat(format: MediaFormat) {
         synchronized(lock) {
