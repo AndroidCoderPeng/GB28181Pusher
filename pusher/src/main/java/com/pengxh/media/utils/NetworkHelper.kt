@@ -5,7 +5,7 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 
-object NetworkHelper {
+internal object NetworkHelper {
     /**
      * 获取本地设备的 IPv4 地址
      * @param serverHost SIP 服务器地址

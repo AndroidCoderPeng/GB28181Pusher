@@ -1,10 +1,14 @@
 package com.pengxh.media
 
+import android.util.Log
 import com.pengxh.media.sip.SipEventCallback
 import com.pengxh.media.sip.SipParameter
+import com.pengxh.media.utils.NetworkHelper
 import java.nio.ByteBuffer
 
 object GB28181Pusher {
+    private val kTag = "GB28181Pusher"
+
     init {
         // 按依赖顺序，不能乱序，否则会报错
         System.loadLibrary("osipparser2") // 最底层的解析器
@@ -15,7 +19,18 @@ object GB28181Pusher {
         System.loadLibrary("GB28181Pusher")
     }
 
-    external fun register(parameter: SipParameter, callback: SipEventCallback)
+    /**
+     * 注册到国标平台。
+     */
+    fun register(parameter: SipParameter, callback: SipEventCallback) {
+        NetworkHelper.tryGetLocalHost(parameter.serverHost, parameter.serverPort)?.let {
+            parameter.localHost = it
+        }
+        Log.d(kTag, "register: localHost=${parameter.localHost}")
+        nativeRegister(parameter, callback)
+    }
+
+    private external fun nativeRegister(parameter: SipParameter, callback: SipEventCallback)
 
     /**
      * 注销

@@ -4,7 +4,7 @@ import androidx.annotation.Keep
 
 /**
  * SIP注册参数对象
- * @param localHost         本地IP
+ * @param localHost         本地IP，由库注册时自动解析，调用方无需填写
  * @param serverHost        SIP服务器IP
  * @param serverPort        SIP服务器端口
  * @param serverCode        SIP服务器账号

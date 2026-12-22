@@ -29,7 +29,6 @@ import com.pengxh.media.audio.IntercomPlayer
 import com.pengxh.media.muxer.MP4Wrapper
 import com.pengxh.media.sip.SipEventCallback
 import com.pengxh.media.sip.SipParameter
-import com.pengxh.media.utils.NetworkHelper
 import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
@@ -291,15 +290,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         // 防止快速重复点击
         binding.registerButton.isEnabled = false
 
-        val localHost = NetworkHelper.tryGetLocalHost(parameter.serverHost, parameter.serverPort)
-        Log.d(kTag, "registerToServer: localHost=$localHost")
-        if (localHost.isNullOrBlank()) {
-            "无法获取设备IP，注册失败".show(context)
-            binding.registerButton.isEnabled = true
-            return
-        }
-
-        parameter.localHost = localHost
         lifecycleScope.launch(Dispatchers.IO) {
             if (!isRegistered) {
                 GB28181Pusher.register(parameter, sipEventCallback)
@@ -358,7 +348,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                         stopIntercomAudio()
                     }
 
-                    408, 0, 2001, 2003, 2007 -> {
+                    408, 0, 2001, 2003, 2007, 3005 -> {
                         // 注册超时/发送失败/认证失败
                         binding.registerButton.isEnabled = true
                         isRegistered = false

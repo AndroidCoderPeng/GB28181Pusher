@@ -32,8 +32,8 @@ static std::mutex sip_manager_mutex;
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject parameter,
-                                             jobject callback) {
+Java_com_pengxh_media_GB28181Pusher_nativeRegister(JNIEnv *env, jobject thiz, jobject parameter,
+                                                   jobject callback) {
     try {
         std::shared_ptr<SipManager> mgr;
         std::shared_ptr<SipManager> stale;
