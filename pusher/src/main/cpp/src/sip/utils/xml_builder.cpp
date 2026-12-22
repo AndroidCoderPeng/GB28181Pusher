@@ -40,10 +40,7 @@ namespace {
 } // namespace
 
 namespace xml_builder {
-    std::string build_device_status(const std::string &sn,
-                                    const std::string &device_code,
-                                    const std::string &device_name,
-                                    const std::string &serial_number) {
+    std::string build_device_status(const std::string &sn, const std::string &device_code) {
         pugi::xml_document xml;
         add_xml_declaration(xml);
 

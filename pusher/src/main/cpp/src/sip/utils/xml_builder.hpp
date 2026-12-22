@@ -11,10 +11,7 @@
  * GB28181 XML 构造工具，namespace 静态函数，无状态。
  */
 namespace xml_builder {
-    std::string build_device_status(const std::string &sn,
-                                    const std::string &device_code,
-                                    const std::string &device_name,
-                                    const std::string &serial_number);
+    std::string build_device_status(const std::string &sn,const std::string &device_code);
 
     std::string build_device_info(const std::string &sn,
                                   const std::string &device_code,

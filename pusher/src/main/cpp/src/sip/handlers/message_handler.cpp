@@ -246,9 +246,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
             return;
         }
     } else if (cmd_type == "DeviceStatus") {
-        response_xml = xml_builder::build_device_status(sn, parameter.deviceCode,
-                                                        parameter.deviceName,
-                                                        parameter.serialNumber);
+        response_xml = xml_builder::build_device_status(sn, parameter.deviceCode);
         if (response_xml.empty()) {
             Logger::tag(LOG_TAG).e("构建 DeviceStatus 响应失败");
             return;
