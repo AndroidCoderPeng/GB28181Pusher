@@ -72,22 +72,22 @@ namespace header_builder {
 
         // PTS【5字节】，所以附加信息长度就是5。MPEG-2 PTS 只有 33 位，必须 mask 掉高位，避免溢出
         /**
-         * 00000000 00000000 00000000 00000000 00000000
-         * [0010][32..30][1][29..15][1][14..0][1]
+         * 标准在 ISO/IEC 13818-1 / GB28181 PS 封装里，对应 ISO 原文的语法是
+         * '0010'  PTS[32..30]  marker_bit  PTS[29..15]  marker_bit  PTS[14..0]  marker_bit
+         *
+         * 所以字节布局是：
+         * [9 ]  0 0 1 0 | PTS[32] PTS[31] PTS[30] | 1
+         * [10]  PTS[29] PTS[28] ... PTS[22]
+         * [11]  PTS[21] PTS[20] ... PTS[15] | 1
+         * [12]  PTS[14] PTS[13] ... PTS[7]
+         * [13]  PTS[6]  PTS[5]  ... PTS[0]  | 1
          */
-        auto pts = pts_90k & 0x1FFFFFFFFULL;
-        pes_header[9] = 0x20 | ((pts >> 29) & 0x0E) | 0x01;
-
-        pes_header[10] = (pts >> 22) & 0xFF; // 获取第28-21位
-        pes_header[10] |= 0x01 << 7; // 加上marker_bit
-
-        pes_header[11] = (pts >> 14) & 0xFE; // 获取第20-14位, 注意第一位之后需要加marker_bit
-        pes_header[11] |= 0x01; // 加上marker_bit
-
-        pes_header[12] = (pts >> 7) & 0xFF; // 获取第13-7位
-        pes_header[12] |= 0x01 << 7; // 加上marker_bit
-
-        pes_header[13] = (pts & 0xFE) | 0x01; // 获取第6-0位, 并在最后加上marker_bit
+        const auto pts = pts_90k & 0x1FFFFFFFFULL;// 33 位
+        pes_header[9] = 0x20 | ((pts >> 29) & 0x0E) | 0x01; // 0010 + PTS[32..30] + 1
+        pes_header[10] = (pts >> 22) & 0xFF;                 // PTS[29..22]
+        pes_header[11] = ((pts >> 14) & 0xFE) | 0x01;        // PTS[21..15] + 1
+        pes_header[12] = (pts >> 7) & 0xFF;                  // PTS[14..7]
+        pes_header[13] = ((pts << 1) & 0xFE) | 0x01;         // PTS[6..0] + 1
         return pes_header;
     }
 

@@ -18,6 +18,15 @@
 
 #define LOG_TAG "JNI-GB28181Pusher"
 
+namespace {
+    // 将微秒时间戳转换为 90kHz 时间戳
+    uint64_t us_to_90k(uint64_t pts_us) {
+        const auto x = static_cast<uint64_t>(pts_us / 1000) * 90;
+        const auto y = static_cast<uint64_t>(pts_us % 1000) * 90 / 1000;
+        return x + y;
+    }
+}
+
 static std::unique_ptr<SipManager> sip_manager_ptr;
 static std::mutex sip_manager_mutex;
 
@@ -139,8 +148,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
         return;
     }
 
-    // 90kHz = 90/1000 μs，先除法避免溢出
-    uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+    uint64_t pts_90kHz = us_to_90k(pts_us);
 
     auto format = frame_splitter::detect_format(h264_buffer.data(), len);
     if (format == frame_splitter::FrameFormat::AnnexB) {
@@ -170,8 +178,7 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
         return;
     }
 
-    // 90kHz = 90/1000 μs，先除法避免溢出
-    uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+    uint64_t pts_90kHz = us_to_90k(pts_us);
 
     // 拷贝到本地 vector
     auto *src = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
@@ -233,8 +240,7 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioOriginalFrame(JNIEnv *env,
     audio_processor::pcm_to_ulaw(pcm_buffer.data(), samples, g711_buffer.data());
 //    audio_processor::pcm_to_alaw(pcm_buffer.data(), samples, g711_buffer.data());
 
-    // 90kHz = 90/1000 μs，先除法避免溢出
-    uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+    uint64_t pts_90kHz = us_to_90k(pts_us);
 
     // 封装 G.711μ 帧
     PsMuxer::get()->write_audio_frame(g711_buffer.data(), g711_buffer.size(), pts_90kHz);
@@ -266,8 +272,7 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioEncodedFrame(JNIEnv *env,
         return;
     }
 
-    // 90kHz = 90/1000 μs，先除法避免溢出
-    uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+    uint64_t pts_90kHz = us_to_90k(pts_us);
 
     // 数据已是编码后的 G.711 帧，直接封装
     PsMuxer::get()->write_audio_frame(audio_buffer.data(), audio_buffer.size(), pts_90kHz);
