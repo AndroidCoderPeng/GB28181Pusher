@@ -27,7 +27,6 @@ import androidx.annotation.NonNull;
  * </p>
  */
 public class VideoEncoderConfig {
-    private static final String TAG = "VideoEncoderConfig";
     private final int cameraFacing;
     private final int width;
     private final int height;

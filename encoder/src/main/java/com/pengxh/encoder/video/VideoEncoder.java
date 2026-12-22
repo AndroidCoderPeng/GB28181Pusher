@@ -80,6 +80,7 @@ public class VideoEncoder {
 
     private final Activity mActivity;
     private volatile boolean mCodecReleased = false;
+    private boolean mStarted = false;
     private final AtomicInteger mSessionGeneration = new AtomicInteger(0);
 
     /**
@@ -108,11 +109,16 @@ public class VideoEncoder {
     /**
      * 初始化编码引擎
      */
-    public void start() {
+    public synchronized void start() {
         if (mCodecReleased) {
             Log.w(TAG, "Cannot init: engine already released");
             return;
         }
+        if (mStarted) {
+            Log.w(TAG, "start: already started");
+            return;
+        }
+        mStarted = true;
 
         mCodecThread = new HandlerThread("CodecWorker");
         mCodecThread.start();
@@ -165,7 +171,7 @@ public class VideoEncoder {
                     Log.d(TAG, "Camera opened: " + camera.getId());
                     try {
                         configureCamera(cameraManager);
-                        buildSession(false, null);
+                        buildSession(null);
                     } catch (CameraAccessException | RuntimeException e) {
                         Log.e(TAG, "Camera configure failed", e);
                         notifyError(e);
@@ -226,10 +232,9 @@ public class VideoEncoder {
     /**
      * 构建 CaptureSession
      *
-     * @param withEncodeSurface true=预览+编码；false=仅预览
-     * @param readyCallback     会话 onConfigured 就绪回调；传 null 不回调
+     * @param readyCallback 会话 onConfigured 就绪回调；传 null 不回调
      */
-    private void buildSession(boolean withEncodeSurface, SessionReadyCallback readyCallback) {
+    private void buildSession(SessionReadyCallback readyCallback) {
         if (mCamera == null) {
             Log.w(TAG, "Cannot build session: camera device is null");
             return;
@@ -254,7 +259,7 @@ public class VideoEncoder {
 
                     mSession = session;
                     submitPreviewRequest();
-                    Log.d(TAG, "buildSession ok, withEncode:" + withEncodeSurface);
+                    Log.d(TAG, "buildSession ok");
 
                     if (readyCallback != null) {
                         readyCallback.onSessionReady();
@@ -335,7 +340,7 @@ public class VideoEncoder {
                     }
                 }
 
-                buildSession(true, new SessionReadyCallback() {
+                buildSession(new SessionReadyCallback() {
                     @Override
                     public void onSessionReady() {
                         onSessionReadyStartCodecWork();
@@ -495,7 +500,7 @@ public class VideoEncoder {
                 updateState(EncoderState.STOPPING);
                 safeReleaseCodec();
                 updateState(EncoderState.IDLE);
-                buildSession(false, null);
+                buildSession(null);
             }
         });
     }
