@@ -180,6 +180,10 @@ void SipManager::logout() const {
  * - 不回调UI（APP正在退出，UI可能已销毁）
  */
 void SipManager::shutdown() {
+    if (_shutdown.exchange(true, std::memory_order_acq_rel)) {
+        return;
+    }
+
     _initialized = false;
 
     // 先注销

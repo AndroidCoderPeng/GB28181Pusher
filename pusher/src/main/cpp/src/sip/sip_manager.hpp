@@ -64,6 +64,9 @@ private:
     // 通道编号
     std::atomic<int> _sn_counter{1};
 
+    // JNI 显式 shutdown() 与析构中的 shutdown() 只清理一次
+    std::atomic<bool> _shutdown{false};
+
     /**
      * 登录成功的逻辑（启动心跳、回调 Java）
      * */
