@@ -8,6 +8,21 @@
 
 #define LOG_TAG "JNI-ParameterParser"
 
+namespace {
+    struct LocalRefGuard {
+        JNIEnv *env;
+        jobject ref;
+
+        LocalRefGuard(JNIEnv *e, jobject r) : env(e), ref(r) { }
+
+        ~LocalRefGuard() {
+            if (env != nullptr && ref != nullptr) {
+                env->DeleteLocalRef(ref);
+            }
+        }
+    };
+}
+
 namespace parameter_parser {
     bool parse(JNIEnv *env, jobject obj, SipParameter &out) {
         if (!obj) {
@@ -17,9 +32,13 @@ namespace parameter_parser {
 
         jclass cls = env->GetObjectClass(obj);
         if (!cls) {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
             Logger::tag(LOG_TAG).e("Failed to get object class");
             return false;
         }
+        LocalRefGuard cls_guard(env, cls);
 
         // 字段信息：名称、签名、是否必填
         struct FieldInfo {
@@ -30,17 +49,17 @@ namespace parameter_parser {
 
         // 获取所有字段 ID
         FieldInfo fieldInfos[] = {
-                {"localHost",    "Ljava/lang/String;", true},
-                {"serverHost",   "Ljava/lang/String;", true},
-                {"serverPort",   "I",                  true},
-                {"serverCode",   "Ljava/lang/String;", true},
+                {"localHost", "Ljava/lang/String;", true},
+                {"serverHost", "Ljava/lang/String;", true},
+                {"serverPort", "I", true},
+                {"serverCode", "Ljava/lang/String;", true},
                 {"serverDomain", "Ljava/lang/String;", true},
-                {"deviceCode",   "Ljava/lang/String;", true},
+                {"deviceCode", "Ljava/lang/String;", true},
                 {"serialNumber", "Ljava/lang/String;", true},
-                {"deviceName",   "Ljava/lang/String;", true},
-                {"password",     "Ljava/lang/String;", true},
-                {"longitude",    "D",                  true},
-                {"latitude",     "D",                  true}
+                {"deviceName", "Ljava/lang/String;", true},
+                {"password", "Ljava/lang/String;", true},
+                {"longitude", "D", true},
+                {"latitude", "D", true}
         };
 
         const int fieldCount = 11;
@@ -49,6 +68,9 @@ namespace parameter_parser {
         for (int i = 0; i < fieldCount; i++) {
             fieldIds[i] = env->GetFieldID(cls, fieldInfos[i].name, fieldInfos[i].sig);
             if (!fieldIds[i]) {
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                }
                 Logger::tag(LOG_TAG).e_fmt("Field ID not found: %s (sig=%s)",
                                            fieldInfos[i].name,
                                            fieldInfos[i].sig);
@@ -62,16 +84,24 @@ namespace parameter_parser {
         auto read_string = [&](int index, std::string &dest) -> bool {
             auto jstr = (jstring) env->GetObjectField(obj, fieldIds[index]);
             if (!jstr) {
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                }
                 Logger::tag(LOG_TAG).w_fmt("String field is null: %s", fieldInfos[index].name);
                 return false;
             }
             const char *cstr = env->GetStringUTFChars(jstr, nullptr);
             if (!cstr) {
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                }
+                env->DeleteLocalRef(jstr);
                 Logger::tag(LOG_TAG).e_fmt("GetStringUTFChars failed: %s", fieldInfos[index].name);
                 return false;
             }
             dest = cstr;
             env->ReleaseStringUTFChars(jstr, cstr);
+            env->DeleteLocalRef(jstr);
             box.add_fmt("%s = %s", fieldInfos[index].name, dest.c_str());
             return true;
         };

@@ -178,17 +178,32 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
         return;
     }
 
+    if (size <= 4) {
+        Logger::tag(LOG_TAG).w_fmt("Invalid frame size: %d, frame dropped", size);
+        return;
+    }
+
     uint64_t pts_90kHz = us_to_90k(pts_us);
 
     // 拷贝到本地 vector
     auto *src = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
-    const auto data_size = static_cast<size_t>(size);
-    if (src == nullptr || data_size <= 4) {
-        Logger::tag(LOG_TAG).w_fmt("Invalid direct buffer (addr=%p, size=%zu), frame dropped",
-                                   src, data_size);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        Logger::tag(LOG_TAG).w("GetDirectBufferAddress failed, frame dropped");
         return;
     }
 
+    const jlong capacity = env->GetDirectBufferCapacity(buffer);
+    if (src == nullptr || capacity < static_cast<jlong>(size)) {
+        Logger::tag(LOG_TAG).w_fmt(
+                "Invalid direct buffer (addr=%p, size=%d, capacity=%lld), frame dropped",
+                src,
+                size,
+                static_cast<long long>(capacity));
+        return;
+    }
+
+    const auto data_size = static_cast<size_t>(size);
     std::vector<uint8_t> frame_buffer(src, src + data_size);
     const auto length = frame_buffer.size();
 
