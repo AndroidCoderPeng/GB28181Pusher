@@ -166,10 +166,15 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         mAacCallback = callback;
     }
 
-    public synchronized void start() {
+    /**
+     * 启动音频管线
+     *
+     * @return true 启动成功（或已在运行）；false 采集初始化失败，编码器已回滚
+     */
+    public synchronized boolean start() {
         if (mStarted) {
             Log.w(TAG, "start: already started");
-            return;
+            return false;
         }
 
         // 分支启用条件：配置开关开启 且 已注册回调；两者缺一都不启用
@@ -202,10 +207,11 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             mAcceptFrames = true;
             if (!mCapture.start()) {
                 rollbackEncoders(g711, aac);
-                return;
+                return false;
             }
             mStarted = true;
             Log.d(TAG, "start: " + mConfig);
+            return true;
         } catch (RuntimeException | Error e) {
             stopCaptureQuietly();
             rollbackEncoders(g711, aac);

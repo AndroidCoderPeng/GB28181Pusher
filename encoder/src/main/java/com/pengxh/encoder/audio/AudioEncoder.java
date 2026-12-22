@@ -7,7 +7,7 @@ import androidx.annotation.NonNull;
  */
 public interface AudioEncoder {
     /**
-     * 初始化编码器资源（幂等：重复调用直接返回当前编码器实例）
+     * 初始化编码器资源（幂等：重复调用直接返回）
      */
     void start(@NonNull AudioEncoderConfig config);
 

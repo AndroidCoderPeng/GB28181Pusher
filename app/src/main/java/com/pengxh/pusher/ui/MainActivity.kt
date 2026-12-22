@@ -464,8 +464,16 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                 e.printStackTrace()
             }
         })
+        try {
+            if (!pipeline.start()) {
+                Log.w(kTag, "startAudioPipeline: 启动失败")
+                return
+            }
+        } catch (e: RuntimeException) {
+            Log.e(kTag, "startAudioPipeline: 启动异常", e)
+            return
+        }
         audioPipeline = pipeline
-        pipeline.start()
     }
 
     /**
