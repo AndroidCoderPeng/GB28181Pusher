@@ -27,6 +27,8 @@ import com.pengxh.kt.lite.utils.SaveKeyValues
 import com.pengxh.media.GB28181Pusher
 import com.pengxh.media.audio.IntercomPlayer
 import com.pengxh.media.muxer.MP4Wrapper
+import com.pengxh.media.session.SessionCoordinator
+import com.pengxh.media.session.SessionEffect
 import com.pengxh.media.sip.SipEventCallback
 import com.pengxh.media.sip.SipParameter
 import com.pengxh.pusher.R
@@ -49,19 +51,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     private val kTag = "MainActivity"
     private val context by lazy { this@MainActivity }
     private val gson by lazy { Gson() }
+    private val sessionCoordinator = SessionCoordinator()
 
     private var sipParameter: SipParameter? = null
     private var pendingRegister = false
-
-    // SIP 注册、注销
-    @Volatile
-    private var isRegistered = false
-
-    @Volatile
-    private var isPushing = false
-
-    @Volatile
-    private var isRecording = false
 
     // 相机 + 编码器
     private var selectedCodec = VideoCodecType.H264
@@ -149,11 +142,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             ptsUs: Long,
             isKeyFrame: Boolean
         ) {
-            if (isPushing) {
+            val state = sessionCoordinator.currentState
+            if (state.isPushing) {
                 GB28181Pusher.pushVideoFrameBuffer(buffer, size, ptsUs)
             }
 
-            if (isRecording) {
+            if (state.isRecording) {
                 val mp4 = mp4Wrapper ?: return
                 if (recordStartPtsUs < 0) {
                     if (!isKeyFrame) {
@@ -172,7 +166,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         override fun onVideoOutputFormatChanged(format: MediaFormat) {
             cachedVideoFormat = format
             mp4Wrapper?.setVideoFormat(format)
-            if (isPushing) {
+            if (sessionCoordinator.currentState.isPushing) {
                 injectFrameConfig()
             }
         }
@@ -184,33 +178,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
     override fun initEvent() {
         binding.recordCheckBox.setOnCheckedChangeListener { _, isChecked ->
-            isRecording = isChecked
-            if (isChecked) {
-                if (mp4Wrapper != null) {
-                    Log.w(kTag, "startLocalRecord: 会话已存在")
-                    return@setOnCheckedChangeListener
-                }
-                recordStartPtsUs = -1L
-
-                val videoDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
-                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
-                val file = File(videoDir, "VID_$timeStamp.mp4")
-                val wrapper = MP4Wrapper.create(file.absolutePath)
-
-                cachedVideoFormat?.let {
-                    wrapper.setVideoFormat(it)
-                }
-                cachedAacCsd0?.let {
-                    val aacFormat = MP4Wrapper.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
-                    wrapper.setAudioFormat(aacFormat)
-                }
-                mp4Wrapper = wrapper
-                "本地录像已开启".show(this)
-            } else {
-                stopLocalRecord()
-            }
-            // 录制开关变化可能拉起/停掉编码和录音
-            syncMediaPipeline()
+            sessionCoordinator.setRecording(isChecked).forEach(::executeEffect)
         }
 
         binding.watermarkCheckBox.setOnCheckedChangeListener { _, isChecked ->
@@ -227,8 +195,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
                 return@setOnCheckedChangeListener
             }
 
-            // 已注册状态下禁止切换，回滚UI选中项
-            if (isRegistered || isRecording) {
+            // 已注册或录制中禁止切换，回滚UI选中项
+            if (!sessionCoordinator.currentState.canSwitchCodec) {
                 "请先停止录制并注销当前推流再切换编码".show(context)
                 val id = if (selectedCodec == VideoCodecType.H264) {
                     R.id.h264RadioButton
@@ -257,7 +225,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         }
 
         binding.configButton.setOnClickListener {
-            if (isRegistered) {
+            if (!sessionCoordinator.currentState.canModifyConfig) {
                 "请先注销当前推流再修改配置".show(context)
                 return@setOnClickListener
             }
@@ -290,6 +258,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         // 防止快速重复点击
         binding.registerButton.isEnabled = false
 
+        val isRegistered = sessionCoordinator.currentState.isRegistered
         lifecycleScope.launch(Dispatchers.IO) {
             if (!isRegistered) {
                 GB28181Pusher.register(parameter, sipEventCallback)
@@ -306,63 +275,23 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             lifecycleScope.launch(Dispatchers.Main) {
                 "响应码：$code，$content".show(context)
 
+                val effects = sessionCoordinator.onSipEvent(code)
                 when (code) {
-                    1000 -> { // 注册成功
+                    1000 -> {
                         binding.registerButton.isEnabled = true
-                        isRegistered = true
                         binding.registerButton.text = "注销流媒体"
                     }
 
-                    201 -> { // 注销成功
+                    201, 408, 0, 2001, 2003, 2007, 3005 -> {
                         binding.registerButton.isEnabled = true
                         binding.registerButton.text = "流媒体注册"
-                        isRegistered = false
-
-                        // 停止推流相关资源
-                        isPushing = false
-                        syncMediaPipeline()
-                        stopIntercomAudio()
-                        GB28181Pusher.releaseMuxer()
                     }
 
-                    2100 -> { // 开始推流
-                        isPushing = true
-                        syncMediaPipeline()
-                        injectFrameConfig()
-                    }
-
-                    2101 -> { // 停止推流
-                        isPushing = false
-                        syncMediaPipeline()
-                        stopIntercomAudio()
-                    }
-
-                    2200 -> { // 开始播放对讲语音
-                        stopIntercomAudio()               // 先停旧的
-                        intercomPlayer = IntercomPlayer(lifecycleScope).apply {
-                            start()
-                        }
-                    }
-
-                    2201 -> { // 停止播放对讲语音
-                        stopIntercomAudio()
-                    }
-
-                    408, 0, 2001, 2003, 2007, 3005 -> {
-                        // 注册超时/发送失败/认证失败
-                        binding.registerButton.isEnabled = true
-                        isRegistered = false
-                        binding.registerButton.text = "流媒体注册"
-
-                        // 注册失败时如果之前在推流，一并收尾
-                        isPushing = false
-                        syncMediaPipeline()
-                        stopIntercomAudio()
-                        GB28181Pusher.releaseMuxer()
-                    }
+                    2100, 2101, 2200, 2201 -> Unit
 
                     else -> binding.registerButton.isEnabled = true
                 }
+                effects.forEach(::executeEffect)
             }
         }
 
@@ -372,6 +301,18 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
         override fun onRawAudioReceived(g711: ByteArray, type: Int) {
 
+        }
+    }
+
+    private fun executeEffect(effect: SessionEffect) {
+        when (effect) {
+            SessionEffect.SyncMediaPipeline -> syncMediaPipeline()
+            SessionEffect.InjectVideoParameterSets -> injectFrameConfig()
+            SessionEffect.StartRecording -> startLocalRecord()
+            SessionEffect.StopRecording -> stopLocalRecord()
+            SessionEffect.StartIntercom -> startIntercomAudio()
+            SessionEffect.StopIntercom -> stopIntercomAudio()
+            SessionEffect.ReleaseMuxer -> GB28181Pusher.releaseMuxer()
         }
     }
 
@@ -406,7 +347,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     private fun syncMediaPipeline() {
-        val needPipeline = isPushing || isRecording
+        val needPipeline = sessionCoordinator.currentState.needPipeline
         if (needPipeline) {
             startAudioPipeline()
         } else {
@@ -430,7 +371,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             }
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
-                if (isPushing) {
+                if (sessionCoordinator.currentState.isPushing) {
                     GB28181Pusher.pushAudioEncodedFrame(data, ptsUs)
                 }
             }
@@ -470,6 +411,29 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         audioPipeline = pipeline
     }
 
+    private fun startLocalRecord() {
+        if (mp4Wrapper != null) {
+            Log.w(kTag, "startLocalRecord: 会话已存在")
+            return
+        }
+        recordStartPtsUs = -1L
+
+        val videoDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
+        val file = File(videoDir, "VID_$timeStamp.mp4")
+        val wrapper = MP4Wrapper.create(file.absolutePath)
+
+        cachedVideoFormat?.let {
+            wrapper.setVideoFormat(it)
+        }
+        cachedAacCsd0?.let {
+            val aacFormat = MP4Wrapper.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
+            wrapper.setAudioFormat(aacFormat)
+        }
+        mp4Wrapper = wrapper
+        "本地录像已开启".show(this)
+    }
+
     /**
      * 封口 MP4（幂等）。独立线程执行（文档细节 4），
      * 保证 onDestroy 时 moov 一定写入。AacEncoder 为共享常驻编码器，不发 EOS 不排空，
@@ -485,6 +449,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         "本地录像已关闭".show(this)
     }
 
+    private fun startIntercomAudio() {
+        intercomPlayer = IntercomPlayer(lifecycleScope).apply {
+            start()
+        }
+    }
+
     private fun stopIntercomAudio() {
         intercomPlayer?.stop()
         intercomPlayer = null
@@ -494,8 +464,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         super.onDestroy()
         GB28181Pusher.shutdown()
 
-        isPushing = false
-        isRecording = false
+        sessionCoordinator.reset()
         syncMediaPipeline()   // 先停编码/录音
         stopLocalRecord()     // 封口 MP4
         GB28181Pusher.releaseMuxer()
