@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.pengxh.encoder.audio.AudioCodecType
@@ -24,6 +26,7 @@ import com.pengxh.encoder.video.gl.WatermarkController
 import com.pengxh.encoder.video.gl.WatermarkFilter
 import com.pengxh.kt.lite.base.KotlinBaseActivity
 import com.pengxh.kt.lite.extensions.show
+import com.pengxh.kt.lite.extensions.toJson
 import com.pengxh.kt.lite.utils.SaveKeyValues
 import com.pengxh.media.GB28181Pusher
 import com.pengxh.media.audio.IntercomPlayer
@@ -34,6 +37,7 @@ import com.pengxh.media.sip.SipEventCallback
 import com.pengxh.media.sip.SipParameter
 import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
+import com.pengxh.pusher.databinding.DialogGbConfigBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import pub.devrel.easypermissions.EasyPermissions
@@ -295,14 +299,57 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
      * 弹出SIP参数配置对话框，配置完成后写入 sipParameter
      */
     private fun showConfigDialog() {
-        ParameterConfigDialog(this, sipParameter) { newParameter ->
-            sipParameter = newParameter
+        val content = layoutInflater.inflate(R.layout.dialog_gb_config, null, false)
+        val configBinding = DialogGbConfigBinding.bind(content)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(content)
+            .setCancelable(false)
+            .create()
+
+        sipParameter?.let { parameter ->
+            configBinding.serverIpView.setText(parameter.serverHost)
+            configBinding.serverPortView.setText(parameter.serverPort.toString())
+            configBinding.serverIdView.setText(parameter.serverCode)
+            configBinding.domainIdView.setText(parameter.serverDomain)
+            configBinding.deviceIdView.setText(parameter.deviceCode)
+            configBinding.deviceNameView.setText(parameter.deviceName)
+            configBinding.passwordView.setText(parameter.password)
+            configBinding.longitudeView.setText(parameter.longitude.toString())
+            configBinding.latitudeView.setText(parameter.latitude.toString())
+        }
+
+        configBinding.cancelButton.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        configBinding.confirmButton.setOnClickListener {
+            val parameter = SipParameter(
+                "",
+                configBinding.serverIpView.text.toString(),
+                configBinding.serverPortView.text.toString().toInt(),
+                configBinding.serverIdView.text.toString(),
+                configBinding.domainIdView.text.toString(),
+                configBinding.deviceIdView.text.toString(),
+                "",
+                configBinding.deviceNameView.text.toString(),
+                configBinding.passwordView.text.toString(),
+                configBinding.longitudeView.text.toString().toDouble(),
+                configBinding.latitudeView.text.toString().toDouble()
+            )
+            SaveKeyValues.putString("sip_parameter", parameter.toJson())
+            sipParameter = parameter
+
+            dialog.dismiss()
+            "配置成功".show(context)
+
             // 由注册流程触发的配置，配置完成后自动注册
             if (pendingRegister) {
                 pendingRegister = false
                 registerToServer()
             }
-        }.show()
+        }
+
+        dialog.show()
     }
 
     /**
