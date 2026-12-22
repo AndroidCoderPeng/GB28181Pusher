@@ -41,6 +41,13 @@ public:
 
     bool is_registered() const;
 
+    /**
+     * 构造是否完整成功；eXosip/回调/事件循环任一初始化失败时为 false
+     */
+    bool is_initialized() const {
+        return _initialized.load();
+    }
+
     ~SipManager() override;
 
 private:
@@ -50,6 +57,10 @@ private:
     std::unique_ptr<EventDispatcher> _event_dispatcher_ptr = nullptr;
     std::unique_ptr<StreamManager> _stream_manager_ptr = nullptr;
     std::unique_ptr<JavaCallback> _java_callback_ptr = nullptr;
+
+    // 初始化结果：构造中途失败保持 false，login() 据此拒绝
+    std::atomic<bool> _initialized{false};
+    int _init_error_code = 0;
 
     // 通道编号
     std::atomic<int> _sn_counter{1};

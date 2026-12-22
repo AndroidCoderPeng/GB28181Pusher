@@ -4,6 +4,7 @@
 
 #include <android/log.h>
 #include <chrono>
+#include <exception>
 #include <jni.h>
 #include <memory>
 #include <mutex>
@@ -25,20 +26,34 @@ JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject parameter,
                                              jobject callback) {
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
-    if (sip_manager_ptr == nullptr) {
-        sip_manager_ptr = std::make_unique<SipManager>(env, callback);
-    } else if (sip_manager_ptr->is_registered()) {
-        sip_manager_ptr->logout();
+    try {
+        // 上次初始化失败（如 5060 被占用）时释放残留实例，允许重新尝试
+        if (sip_manager_ptr && !sip_manager_ptr->is_initialized()) {
+            sip_manager_ptr.reset();
+        }
+        if (sip_manager_ptr == nullptr) {
+            sip_manager_ptr = std::make_unique<SipManager>(env, callback);
+        } else if (sip_manager_ptr->is_registered()) {
+            sip_manager_ptr->logout();
+        }
+        // 初始化失败时由 login() 内部检查并回调错误码
+        sip_manager_ptr->login(env, parameter);
+    } catch (const std::exception &e) {
+        Logger::tag(LOG_TAG).e_fmt("register 异常: %s", e.what());
+        sip_manager_ptr.reset();
     }
-    sip_manager_ptr->login(env, parameter);
 }
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_unregister(JNIEnv *env, jobject thiz) {
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
-    if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
-        sip_manager_ptr->logout();
+    try {
+        if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
+            sip_manager_ptr->logout();
+        }
+    } catch (const std::exception &e) {
+        Logger::tag(LOG_TAG).e_fmt("unregister 异常: %s", e.what());
     }
 }
 
@@ -262,8 +277,12 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_setAudioOutput(JNIEnv *env, jobject thiz, jboolean need_g711) {
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
-    if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
-        sip_manager_ptr->set_audio_output(need_g711);
+    try {
+        if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
+            sip_manager_ptr->set_audio_output(need_g711);
+        }
+    } catch (const std::exception &e) {
+        Logger::tag(LOG_TAG).e_fmt("setAudioOutput 异常: %s", e.what());
     }
 }
 
@@ -277,8 +296,13 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_shutdown(JNIEnv *env, jobject thiz) {
     std::lock_guard<std::mutex> lock(sip_manager_mutex);
-    if (sip_manager_ptr) {
-        sip_manager_ptr->shutdown();
-        sip_manager_ptr.reset();  // 释放 unique_ptr
+    try {
+        if (sip_manager_ptr) {
+            sip_manager_ptr->shutdown();
+            sip_manager_ptr.reset();  // 释放 unique_ptr
+        }
+    } catch (const std::exception &e) {
+        Logger::tag(LOG_TAG).e_fmt("shutdown 异常: %s", e.what());
+        sip_manager_ptr.reset();
     }
 }

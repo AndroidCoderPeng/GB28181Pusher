@@ -22,17 +22,19 @@
 using namespace std::chrono;
 
 SipManager::SipManager(JNIEnv *env, jobject callback) {
+    // 先初始化 JNI 回调，后续初始化失败时才能向 Java 上报错误码
+    _java_callback_ptr = std::make_unique<JavaCallback>();
+    if (!_java_callback_ptr->initialize(env, callback)) {
+        Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
+        _init_error_code = 3000;
+        return;
+    }
+
     // 初始化 eXosip 上下文
     _sip_context_ptr = std::make_unique<SipContext>();
     if (!_sip_context_ptr->initialize()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文初始化失败，SipManager 终止构建");
-        return;
-    }
-
-    // 初始化 JNI 回调
-    _java_callback_ptr = std::make_unique<JavaCallback>();
-    if (!_java_callback_ptr->initialize(env, callback)) {
-        Logger::tag(LOG_TAG).e("JNI 回调初始化失败");
+        _init_error_code = 3001;
         return;
     }
 
@@ -85,10 +87,11 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     // 初始化SIP事件循环
     if (!start()) {
         Logger::tag(LOG_TAG).e("SIP 事件循环线程创建失败");
-        _java_callback_ptr->on_sip_event_to_java(3003);
+        _init_error_code = 3003;
         _sip_context_ptr->destroy();
-        throw std::runtime_error("SIP 事件循环线程创建失败");
+        return;
     }
+    _initialized = true;
     Logger::tag(LOG_TAG).i("SipManager initialized successfully");
 }
 
@@ -112,6 +115,14 @@ void SipManager::set_audio_output(bool need_g711) {
  * - 符合GB28181标准注册流程
  */
 void SipManager::login(JNIEnv *env, jobject parameter) {
+    if (!_initialized.load()) {
+        Logger::tag(LOG_TAG).e_fmt("SipManager 未初始化，注册中止，错误码: %d", _init_error_code);
+        if (_java_callback_ptr) {
+            _java_callback_ptr->on_sip_event_to_java(_init_error_code);
+        }
+        return;
+    }
+
     // 解析 Java 参数（独立于 SipContext）
     SipParameter parsed;
     if (!parameter_parser::parse(env, parameter, parsed)) {
@@ -147,7 +158,9 @@ void SipManager::login(JNIEnv *env, jobject parameter) {
  * - 用户可能后续再次调用login，所以保留基础设施
  */
 void SipManager::logout() const {
-    _register_mgr_ptr->stop_registration();
+    if (_register_mgr_ptr) {
+        _register_mgr_ptr->stop_registration();
+    }
 }
 
 /**
@@ -167,6 +180,8 @@ void SipManager::logout() const {
  * - 不回调UI（APP正在退出，UI可能已销毁）
  */
 void SipManager::shutdown() {
+    _initialized = false;
+
     // 先注销
     logout();
 
@@ -179,10 +194,12 @@ void SipManager::shutdown() {
     stop();
 
     // 先停掉音频接收/推流线程，再清回调，避免清空后仍被调用
-    _stream_manager_ptr->reset();
-    _stream_manager_ptr->set_event_callback({ });
-    _stream_manager_ptr->set_pcm_callback({ });
-    _stream_manager_ptr->set_g711_callback({ });
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->reset();
+        _stream_manager_ptr->set_event_callback({ });
+        _stream_manager_ptr->set_pcm_callback({ });
+        _stream_manager_ptr->set_g711_callback({ });
+    }
 
     // 销毁 eXosip 上下文
     if (_sip_context_ptr) {
@@ -201,7 +218,7 @@ void SipManager::shutdown() {
 }
 
 bool SipManager::is_registered() const {
-    return _register_mgr_ptr->is_registered();
+    return _register_mgr_ptr && _register_mgr_ptr->is_registered();
 }
 
 SipManager::~SipManager() {
