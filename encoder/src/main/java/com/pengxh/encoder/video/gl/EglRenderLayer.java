@@ -113,6 +113,11 @@ public class EglRenderLayer {
                     // 无需处理
                 }
             });
+
+            // TextureView 在 start() 前就已就绪时不会回调 onSurfaceTextureAvailable，这里主动补设
+            if (mPreviewTexture.isAvailable() && mPreviewTexture.getSurfaceTexture() != null) {
+                setPreviewSurface(new Surface(mPreviewTexture.getSurfaceTexture()), mPreviewTexture.getWidth(), mPreviewTexture.getHeight());
+            }
         }
     }
 
