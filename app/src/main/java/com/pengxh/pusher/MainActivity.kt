@@ -1,4 +1,4 @@
-package com.pengxh.pusher.ui
+package com.pengxh.pusher
 
 import android.Manifest
 import android.graphics.Color
@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.util.Log
 import android.view.View
-import android.view.ViewGroup
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.gson.Gson
@@ -35,7 +34,6 @@ import com.pengxh.media.session.SessionCoordinator
 import com.pengxh.media.session.SessionEffect
 import com.pengxh.media.sip.SipEventCallback
 import com.pengxh.media.sip.SipParameter
-import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
 import com.pengxh.pusher.databinding.DialogGbConfigBinding
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +44,7 @@ import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.collections.forEach
 
 class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     EasyPermissions.PermissionCallbacks {
@@ -487,7 +486,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         pipeline.setAacCallback(object : EncodedAudioCallback {
             override fun onFormatDefined(csd0: ByteArray) {
                 cachedAacCsd0 = csd0
-                mp4Wrapper?.setAudioFormat(MP4Wrapper.buildAacFormat(csd0, AAC_SAMPLE_RATE, 1))
+                mp4Wrapper?.setAudioFormat(MP4Wrapper.Companion.buildAacFormat(csd0, AAC_SAMPLE_RATE, 1))
             }
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
@@ -524,13 +523,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         val videoDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
         val file = File(videoDir, "VID_$timeStamp.mp4")
-        val wrapper = MP4Wrapper.create(file.absolutePath)
+        val wrapper = MP4Wrapper.Companion.create(file.absolutePath)
 
         cachedVideoFormat?.let {
             wrapper.setVideoFormat(it)
         }
         cachedAacCsd0?.let {
-            val aacFormat = MP4Wrapper.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
+            val aacFormat = MP4Wrapper.Companion.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
             wrapper.setAudioFormat(aacFormat)
         }
         mp4Wrapper = wrapper
