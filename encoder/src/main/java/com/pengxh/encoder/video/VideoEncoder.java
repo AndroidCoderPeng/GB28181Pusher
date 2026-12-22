@@ -140,7 +140,8 @@ public class VideoEncoder {
                 }
             }
             if (cameraId == null) {
-                throw new RuntimeException("No back camera found");
+                notifyError(new IllegalStateException("No matching camera found, facing=" + mConfig.getCameraFacing()));
+                return;
             }
 
             cameraManager.openCamera(cameraId, new CameraDevice.StateCallback() {
@@ -150,25 +151,29 @@ public class VideoEncoder {
                     Log.d(TAG, "Camera opened: " + camera.getId());
                     try {
                         configureCamera(cameraManager);
-                    } catch (CameraAccessException e) {
-                        throw new RuntimeException(e);
+                        buildSession(false, null);
+                    } catch (CameraAccessException | RuntimeException e) {
+                        Log.e(TAG, "Camera configure failed", e);
+                        notifyError(e);
+                        release();
                     }
-                    buildSession(false, null);
                 }
 
                 @Override
                 public void onDisconnected(@NonNull CameraDevice camera) {
                     Log.w(TAG, "Camera disconnected");
+                    notifyError(new IllegalStateException("Camera disconnected"));
                     release();
                 }
 
                 @Override
                 public void onError(@NonNull CameraDevice camera, int error) {
                     Log.e(TAG, "Camera error: " + error);
+                    notifyError(new IllegalStateException("Camera error: " + error));
                     release();
                 }
-            }, null);
-        } catch (CameraAccessException e) {
+            }, mCodecHandler);
+        } catch (CameraAccessException | RuntimeException e) {
             notifyError(e);
         }
     }
@@ -178,12 +183,15 @@ public class VideoEncoder {
         // 选择预览尺寸
         StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         if (map == null) {
-            Log.w(TAG, "No stream configuration map");
-            return;
+            throw new IllegalStateException("No stream configuration map");
         }
 
         // 选择预览尺寸
         Size[] sizes = map.getOutputSizes(SurfaceHolder.class);
+        if (sizes == null || sizes.length == 0) {
+            throw new IllegalStateException("No preview output sizes");
+        }
+
         Pair<Size, Boolean> result = SizeSelector.choosePreviewSize(sizes, mConfig.getWidth(), mConfig.getHeight());
 
         // 相机原始输出尺寸，可能是横屏 1280x720
@@ -244,11 +252,23 @@ public class VideoEncoder {
                     if (generation != mSessionGeneration.get()) {
                         return;
                     }
+                    try {
+                        session.close();
+                    } catch (Exception ignored) {
+                    }
+                    // 编码启动阶段配置 session 失败：释放已创建的 codec，状态回 IDLE
+                    if (mState == EncoderState.STARTING) {
+                        safeReleaseCodec();
+                        updateState(EncoderState.IDLE);
+                    }
                     notifyError(new Exception("Camera session configure failed"));
                 }
             }, mCodecHandler);
         } catch (CameraAccessException | IllegalStateException e) {
             if (mSessionGeneration.get() == generation) {
+                if (mState == EncoderState.STARTING) {
+                    safeReleaseCodec();
+                }
                 updateState(EncoderState.IDLE);
                 notifyError(e);
             }
@@ -266,7 +286,7 @@ public class VideoEncoder {
             // 相机只输出到 GL 层输入 Surface
             builder.addTarget(mGlLayer.getCameraInputSurface());
             mSession.setRepeatingRequest(builder.build(), null, null);
-        } catch (CameraAccessException e) {
+        } catch (CameraAccessException | IllegalStateException e) {
             notifyError(e);
         }
     }
