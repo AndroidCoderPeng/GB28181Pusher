@@ -69,6 +69,26 @@ private:
     bool send_packet(const uint8_t *rtp_packet, size_t rtp_len);
 
     /**
+     * TCP 发送：RFC4571 帧头 + 全量发送
+     */
+    bool send_tcp_packet(const uint8_t *rtp_packet, size_t rtp_len);
+
+    /**
+     * UDP 发送
+     */
+    bool send_udp_packet(const uint8_t *rtp_packet, size_t rtp_len);
+
+    /**
+     * TCP 循环发送，把 length 个字节全部写出（处理 EINTR / EAGAIN）
+     */
+    bool send_tcp_all(const uint8_t *data, size_t length) const;
+
+    /**
+     * 发送失败统一清理（调用方必须已持有 _buffer_mutex）
+     */
+    void handle_send_failed(const char *reason);
+
+    /**
      * @brief 关闭 socket（调用方必须已持有 _buffer_mutex）。
      *        在锁内先取出 fd 并置 -1，再 close，保证 fd 只被 close 一次，
      *        避免 double-close / fd-reuse 竞态。

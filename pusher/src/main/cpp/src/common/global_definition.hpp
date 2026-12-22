@@ -82,5 +82,6 @@ enum class RegisterState {
 #define MAX_PES_PAYLOAD_PER_PACKET 1300
 #define MAX_RTP_PAYLOAD 1400 // 单个 PS 包的最大尺寸
 #define MAX_RTP_PACKET 1412  // 完整 RTP 包最大长度（1412）
+#define TCP_POLL_TIMEOUT_MS 200 // TCP 发送等待可写的最长阻塞时间
 
 #endif // GB28181PUSHER_SRC_COMMON_GLOBAL_DEFINITION_HPP
