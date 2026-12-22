@@ -1,5 +1,6 @@
 package com.pengxh.pusher.ui
 
+import android.Manifest
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaFormat
@@ -35,26 +36,34 @@ import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import pub.devrel.easypermissions.EasyPermissions
 import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
+class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
+    EasyPermissions.PermissionCallbacks {
 
     private companion object {
         // 48kHz
         const val AAC_SAMPLE_RATE = 48000
+        const val REQUEST_PERMISSION_CODE = 1001
     }
 
     private val kTag = "MainActivity"
     private val context by lazy { this@MainActivity }
     private val gson by lazy { Gson() }
     private val sessionCoordinator = SessionCoordinator()
+    private val basePermissions = arrayOf(
+        Manifest.permission.CAMERA,
+        Manifest.permission.RECORD_AUDIO
+    )
 
     private var sipParameter: SipParameter? = null
     private var pendingRegister = false
+    private var mainContentInitialized = false
 
     // 相机 + 编码器
     private var selectedCodec = VideoCodecType.H264
@@ -94,6 +103,30 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
     }
 
     override fun initOnCreate(savedInstanceState: Bundle?) {
+        val permissions = basePermissions.toMutableList()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        val requiredPermissions = permissions.toTypedArray()
+
+        if (EasyPermissions.hasPermissions(this, *requiredPermissions)) {
+            initializeMainContent()
+        } else {
+            EasyPermissions.requestPermissions(
+                this,
+                "请允许应用获取相关权限",
+                REQUEST_PERMISSION_CODE,
+                *requiredPermissions
+            )
+        }
+    }
+
+    private fun initializeMainContent() {
+        if (mainContentInitialized) {
+            return
+        }
+        mainContentInitialized = true
+
         // 初始化SIP参数：本地已有保存参数则可直接注册，否则为空需要先进行参数配置
         val json = SaveKeyValues.getString("sip_parameter", "")
         if (json.isNotBlank()) {
@@ -130,6 +163,29 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
             start()
         }
         watermarkController = videoEncoder?.watermarkController
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String?>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        EasyPermissions.onRequestPermissionsResult(requestCode, permissions, grantResults, this)
+    }
+
+    override fun onPermissionsGranted(requestCode: Int, perms: List<String?>) {
+        val permissions = basePermissions.toMutableList()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (EasyPermissions.hasPermissions(this, *permissions.toTypedArray())) {
+            initializeMainContent()
+        }
+    }
+
+    override fun onPermissionsDenied(requestCode: Int, perms: List<String?>) {
+        for (permission in perms) {
+            Log.d(kTag, "onPermissionsDenied: $permission")
+        }
     }
 
     /**

@@ -28,15 +28,13 @@
         android:theme="@style/Theme.GB28181Pusher"
         android:usesCleartextTraffic="true">
         <activity
-            android:name=".ui.PermissionActivity"
-            android:exported="true">
+                android:name=".ui.MainActivity"
+                android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity android:name=".ui.MainActivity" />
     </application>
 </manifest>
