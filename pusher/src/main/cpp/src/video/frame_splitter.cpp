@@ -120,7 +120,7 @@ namespace frame_splitter {
         return FrameFormat::Unknown;
     }
 
-    bool avcc_to_annex_b(const uint8_t *avcc, size_t avcc_size, std::vector<uint8_t> &annex_b) {
+    bool avcc_to_annexB(const uint8_t *avcc, size_t avcc_size, std::vector<uint8_t> &annexB) {
         if (avcc == nullptr || avcc_size == 0) {
             return false;
         }
@@ -128,8 +128,8 @@ namespace frame_splitter {
         // 4 字节起始码
         static const uint8_t START_CODE[4] = {0x00, 0x00, 0x00, 0x01};
 
-        annex_b.clear();
-        annex_b.reserve(avcc_size + 64); // 预留若干起始码空间
+        annexB.clear();
+        annexB.reserve(avcc_size + 64); // 预留若干起始码空间
 
         size_t offset = 0;
         while (offset + 4 <= avcc_size) {
@@ -151,12 +151,20 @@ namespace frame_splitter {
             }
 
             // 写入起始码
-            annex_b.insert(annex_b.end(), START_CODE, START_CODE + 4);
+            annexB.insert(annexB.end(), START_CODE, START_CODE + 4);
             // 写入 NALU 数据
-            annex_b.insert(annex_b.end(), avcc + offset, avcc + offset + nalu_len);
+            annexB.insert(annexB.end(), avcc + offset, avcc + offset + nalu_len);
             offset += nalu_len;
         }
 
-        return !annex_b.empty();
+        // 尾部不足 4 字节无法构成一个长度字段，判定为截断帧
+        if (offset != avcc_size) {
+            Logger::tag(LOG_TAG).w_fmt("AVCC trailing truncated bytes=%zu at offset=%zu",
+                                       avcc_size - offset,
+                                       offset);
+            return false;
+        }
+
+        return !annexB.empty();
     }
 }

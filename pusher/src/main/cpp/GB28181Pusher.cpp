@@ -157,12 +157,12 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBytes(JNIEnv *env, jobject thi
     }
 
     if (format == frame_splitter::FrameFormat::Avcc) {
-        std::vector<uint8_t> annex_b;
-        if (!frame_splitter::avcc_to_annex_b(h264_buffer.data(), len, annex_b)) {
+        std::vector<uint8_t> annexB;
+        if (!frame_splitter::avcc_to_annexB(h264_buffer.data(), len, annexB)) {
             Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }
-        PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
+        PsMuxer::get()->write_video_frame(annexB.data(), annexB.size(), pts_90kHz);
         return;
     }
 
@@ -214,12 +214,12 @@ Java_com_pengxh_media_GB28181Pusher_pushVideoFrameBuffer(JNIEnv *env, jobject th
     }
 
     if (format == frame_splitter::FrameFormat::Avcc) {
-        std::vector<uint8_t> annex_b;
-        if (!frame_splitter::avcc_to_annex_b(frame_buffer.data(), length, annex_b)) {
+        std::vector<uint8_t> annexB;
+        if (!frame_splitter::avcc_to_annexB(frame_buffer.data(), length, annexB)) {
             Logger::tag(LOG_TAG).w("Failed to convert AVCC to Annex B, frame dropped");
             return;
         }
-        PsMuxer::get()->write_video_frame(annex_b.data(), annex_b.size(), pts_90kHz);
+        PsMuxer::get()->write_video_frame(annexB.data(), annexB.size(), pts_90kHz);
         return;
     }
 
