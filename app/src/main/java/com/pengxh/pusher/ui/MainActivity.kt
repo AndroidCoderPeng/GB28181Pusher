@@ -31,7 +31,7 @@ import com.pengxh.media.SipParameter
 import com.pengxh.pusher.R
 import com.pengxh.pusher.databinding.ActivityMainBinding
 import com.pengxh.pusher.utils.MP4Wrapper
-import com.pengxh.pusher.utils.NetworkHelper
+import com.pengxh.media.utils.NetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -291,7 +291,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
         // 防止快速重复点击
         binding.registerButton.isEnabled = false
 
-        val localHost = NetworkHelper.findLocalHost()
+        val localHost = NetworkHelper.tryGetLocalHost(parameter.serverHost, parameter.serverPort)
+        Log.d(kTag, "registerToServer: localHost=$localHost")
         if (localHost.isNullOrBlank()) {
             "无法获取设备IP，注册失败".show(context)
             binding.registerButton.isEnabled = true
