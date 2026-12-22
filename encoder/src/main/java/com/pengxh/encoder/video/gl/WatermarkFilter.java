@@ -62,23 +62,25 @@ public class WatermarkFilter implements EglRenderFilter {
             1f, 1f,   // 右上
     };
 
-    private static final String OVERLAY_VERTEX =
-            "attribute vec4 aPosition;\n" +
-                    "attribute vec2 aTexCoord;\n" +
-                    "uniform mat4 uMvp;\n" +
-                    "varying vec2 vTexCoord;\n" +
-                    "void main() {\n" +
-                    "  gl_Position = uMvp * aPosition;\n" +
-                    "  vTexCoord = aTexCoord;\n" +
-                    "}\n";
+    private static final String OVERLAY_VERTEX = """
+            attribute vec4 aPosition;
+            attribute vec2 aTexCoord;
+            uniform mat4 uMvp;
+            varying vec2 vTexCoord;
+            void main() {
+              gl_Position = uMvp * aPosition;
+              vTexCoord = aTexCoord;
+            }
+            """;
 
-    private static final String OVERLAY_FRAGMENT =
-            "precision mediump float;\n" +
-                    "varying vec2 vTexCoord;\n" +
-                    "uniform sampler2D sTexture;\n" +
-                    "void main() {\n" +
-                    "  gl_FragColor = texture2D(sTexture, vTexCoord);\n" +
-                    "}\n";
+    private static final String OVERLAY_FRAGMENT = """
+            precision mediump float;
+            varying vec2 vTexCoord;
+            uniform sampler2D sTexture;
+            void main() {
+              gl_FragColor = texture2D(sTexture, vTexCoord);
+            }
+            """;
 
     @Override
     public void init() {
@@ -107,11 +109,13 @@ public class WatermarkFilter implements EglRenderFilter {
 
         // 更新水印内容（含时间戳，时间每秒变化才重绘）
         String text = buildWatermarkText();
+        if (text.isEmpty()) {
+            return baseTexture;
+        }
         updateWatermarkTexture(text);
 
         // 叠加水印到主画面（渲染到同一个 FBO 上）
         drawOverlay();
-
         return baseTexture; // 叠加后仍在 baseTexture 对应的 FBO 上
     }
 
@@ -124,14 +128,14 @@ public class WatermarkFilter implements EglRenderFilter {
             builder.append(mCompany);
         }
         if (mLocation != null && !mLocation.isEmpty()) {
-            if (builder.length() > 0) {
+            if (!builder.toString().isEmpty()) {
                 builder.append("\n");
             }
             builder.append(mLocation);
         }
         if (mShowTime) {
             String time = sdf.format(new Date());
-            if (builder.length() > 0) {
+            if (!builder.toString().isEmpty()) {
                 builder.append("\n");
             }
             builder.append(time);

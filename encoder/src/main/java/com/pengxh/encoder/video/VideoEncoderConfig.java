@@ -1,7 +1,6 @@
 package com.pengxh.encoder.video;
 
 import android.hardware.camera2.CameraCharacteristics;
-import android.util.Log;
 
 import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
@@ -30,8 +29,8 @@ import androidx.annotation.NonNull;
 public class VideoEncoderConfig {
     private static final String TAG = "VideoEncoderConfig";
     private final int cameraFacing;
-    private int width;
-    private int height;
+    private final int width;
+    private final int height;
     private final int frameRate;
     private final int bitrate;
     private final int iFrameInterval;
@@ -51,12 +50,6 @@ public class VideoEncoderConfig {
 
     public int getCameraFacing() {
         return cameraFacing;
-    }
-
-    public void updateSize(int width, int height) {
-        this.width = width;
-        this.height = height;
-        Log.d(TAG, "updateSize: " + width + "x" + height);
     }
 
     public int getWidth() {
