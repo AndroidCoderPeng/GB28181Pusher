@@ -31,10 +31,10 @@ import com.pengxh.encoder.video.gl.EglRenderFilter;
 import com.pengxh.encoder.video.gl.EglRenderLayer;
 import com.pengxh.encoder.video.gl.WatermarkController;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 编码引擎，基于 Camera2 + OpenGL + MediaCodec
@@ -72,7 +72,7 @@ public class VideoEncoder {
     private Surface mCodecSurface;
 
     // ========== MediaCodec ==========
-    private MediaCodec mCodec;
+    private volatile MediaCodec mCodec;
     private HandlerThread mCodecThread;
     private Handler mCodecHandler;
     private final FrameDataCallback mDataCallback;
@@ -80,13 +80,7 @@ public class VideoEncoder {
 
     private final Activity mActivity;
     private volatile boolean mCodecReleased = false;
-
-    /**
-     * MediaCodec初始化完成回调
-     */
-    private interface CodecInitCallback {
-        void onDone(boolean success);
-    }
+    private final AtomicInteger mSessionGeneration = new AtomicInteger(0);
 
     /**
      * CaptureSession onConfigured就绪回调
@@ -220,12 +214,22 @@ public class VideoEncoder {
         }
 
         closeCameraSession();
+        final int generation = mSessionGeneration.incrementAndGet();
 
         try {
             // 相机只输出到 GL 层的输入 Surface（由内部 SurfaceTexture 提供）
             mCamera.createCaptureSession(Collections.singletonList(mGlLayer.getCameraInputSurface()), new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(@NonNull CameraCaptureSession session) {
+                    if (mCodecReleased || generation != mSessionGeneration.get()) {
+                        try {
+                            // stop/release/新会话已使本次回调过期
+                            session.close();
+                        } catch (Exception ignored) {
+                        }
+                        return;
+                    }
+
                     mSession = session;
                     submitPreviewRequest();
                     Log.d(TAG, "buildSession ok, withEncode:" + withEncodeSurface);
@@ -237,11 +241,17 @@ public class VideoEncoder {
 
                 @Override
                 public void onConfigureFailed(@NonNull CameraCaptureSession session) {
+                    if (generation != mSessionGeneration.get()) {
+                        return;
+                    }
                     notifyError(new Exception("Camera session configure failed"));
                 }
             }, mCodecHandler);
-        } catch (CameraAccessException e) {
-            notifyError(e);
+        } catch (CameraAccessException | IllegalStateException e) {
+            if (mSessionGeneration.get() == generation) {
+                updateState(EncoderState.IDLE);
+                notifyError(e);
+            }
         }
     }
 
@@ -278,111 +288,68 @@ public class VideoEncoder {
         mCodecHandler.post(new Runnable() {
             @Override
             public void run() {
-                if (mCodecReleased) {
-                    Log.w(TAG, "Cannot start encoding: engine released");
+                if (mCodecReleased || mState != EncoderState.IDLE) {
+                    Log.d(TAG, "startEncode ignored, state=" + mState);
                     return;
                 }
 
-                synchronized (this) {
-                    if (mState == EncoderState.ENCODING) {
-                        Log.d(TAG, "Already encoding, skip");
-                        return;
-                    }
-                    updateState(EncoderState.STARTING);
-                }
+                updateState(EncoderState.STARTING);
 
                 if (mCodec == null || mCodecSurface == null) {
-                    initCodecAsync(new CodecInitCallback() {
-                        @Override
-                        public void onDone(boolean success) {
-                            if (!success) {
-                                // 失败原因已由 initCodecAsync 清理并通知上层
-                                return;
-                            }
-
-                            if (mCodec == null || mCodecSurface == null) {
-                                updateState(EncoderState.IDLE);
-                                notifyError(new IllegalStateException("Codec init failed"));
-                                return;
-                            }
-                            // codec 初始化完成，构建双输出 session
-                            buildSession(true, new SessionReadyCallback() {
-                                @Override
-                                public void onSessionReady() {
-                                    onSessionReadyStartCodecWork();
-                                }
-                            });
-                        }
-                    });
-                } else {
-                    // codec已经存在，直接重建双输出session
-                    buildSession(true, new SessionReadyCallback() {
-                        @Override
-                        public void onSessionReady() {
-                            onSessionReadyStartCodecWork();
-                        }
-                    });
+                    if (!initCodec()) {
+                        return; // initCodec 内部已清理资源、状态回 IDLE 并通知错误
+                    }
                 }
+
+                buildSession(true, new SessionReadyCallback() {
+                    @Override
+                    public void onSessionReady() {
+                        onSessionReadyStartCodecWork();
+                    }
+                });
             }
         });
     }
 
-    /**
-     * 异步初始化 MediaCodec
-     */
-    private void initCodecAsync(CodecInitCallback callback) {
-        mCodecHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (mCodecReleased) {
-                    callback.onDone(false);
-                    return;
-                }
+    private boolean initCodec() {
+        MediaCodec codec = null;
+        Surface surface = null;
+        try {
+            MediaFormat format = createVideoFormat();
+            codec = MediaCodec.createEncoderByType(mCodecType.getMimeType());
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            surface = codec.createInputSurface();
 
-                MediaCodec codec = null;
-                Surface surface = null;
+            mCodec = codec;
+            mCodecSurface = surface;
+            mGlLayer.setEncoderOutputSurface(surface);
+
+            Log.d(TAG, "MediaCodec initialized successfully");
+            return true;
+        } catch (Exception e) {
+            if (codec != null) {
                 try {
-                    MediaFormat format = createVideoFormat();
-                    codec = MediaCodec.createEncoderByType(mCodecType.getMimeType());
-                    codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                    surface = codec.createInputSurface();
-
-                    mCodec = codec;
-                    mCodecSurface = surface;
-
-                    // 编码器输入 Surface 交给 GL 层作为渲染目标
-                    mGlLayer.setEncoderOutputSurface(surface);
-
-                    Log.d(TAG, "MediaCodec initialized successfully");
-                    callback.onDone(true);
-                } catch (Exception e) {
-                    // 机型不支持编码器、参数不被接受等都会走到这里
-                    if (codec != null) {
-                        try {
-                            codec.release();
-                        } catch (Exception ignored) {
-                        }
-                    }
-
-                    if (surface != null) {
-                        try {
-                            surface.release();
-                        } catch (Exception ignored) {
-                        }
-                    }
-
-                    mCodec = null;
-                    mCodecSurface = null;
-                    mGlLayer.setEncoderOutputSurface(null);
-
-                    String errorMsg = "Codec initialization failed: " + e.getMessage();
-                    Log.e(TAG, errorMsg, e);
-                    updateState(EncoderState.IDLE);
-                    notifyError(new IllegalStateException(errorMsg, e));
-                    callback.onDone(false);
+                    codec.release();
+                } catch (Exception ignored) {
                 }
             }
-        });
+            if (surface != null) {
+                try {
+                    surface.release();
+                } catch (Exception ignored) {
+                }
+            }
+
+            mCodec = null;
+            mCodecSurface = null;
+            mGlLayer.setEncoderOutputSurface(null);
+
+            String errorMsg = "Codec initialization failed: " + e.getMessage();
+            Log.e(TAG, errorMsg, e);
+            updateState(EncoderState.IDLE);
+            notifyError(new IllegalStateException(errorMsg, e));
+            return false;
+        }
     }
 
     /**
@@ -410,46 +377,46 @@ public class VideoEncoder {
      * Session 就绪后启动 MediaCodec 工作
      */
     private void onSessionReadyStartCodecWork() {
+        final MediaCodec codec = mCodec;
+        if (mCodecReleased || mState != EncoderState.STARTING || codec == null) {
+            Log.d(TAG, "ignore stale session ready, state=" + mState);
+            return;
+        }
+
         try {
-            mCodec.start();
+            codec.start();
             Log.d(TAG, "mCodec.start() ok");
             updateState(EncoderState.ENCODING);
 
-            // start之后请求关键帧
             Bundle syncBundle = new Bundle();
             syncBundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
-            mCodec.setParameters(syncBundle);
+            codec.setParameters(syncBundle);
             Log.d(TAG, "Requested sync frame");
 
-            startDrainOutput();
+            startDrainOutput(codec);
         } catch (Exception e) {
+            safeReleaseCodec();
             updateState(EncoderState.IDLE);
             notifyError(e);
         }
     }
 
-    private void startDrainOutput() {
+    private void startDrainOutput(final MediaCodec codec) {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                while (!mCodecReleased && mState == EncoderState.ENCODING) {
-                    // 多线程竞态保护：循环体内判空，防止mCodec已经被release
-                    final MediaCodec localCodec = mCodec;
-                    if (localCodec == null) {
-                        break;
-                    }
-
+                while (!mCodecReleased && mState == EncoderState.ENCODING && mCodec == codec) {
                     try {
-                        int outBufferIndex = localCodec.dequeueOutputBuffer(info, TIMEOUT_US);
+                        int outBufferIndex = codec.dequeueOutputBuffer(info, TIMEOUT_US);
                         if (outBufferIndex >= 0) {
-                            ByteBuffer buf = localCodec.getOutputBuffer(outBufferIndex);
+                            ByteBuffer buf = codec.getOutputBuffer(outBufferIndex);
                             if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                                 buf.position(0);
                                 if (mDataCallback != null) {
                                     mDataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, true);
                                 }
-                                localCodec.releaseOutputBuffer(outBufferIndex, false);
+                                codec.releaseOutputBuffer(outBufferIndex, false);
                                 continue;
                             }
                             if (buf != null && info.size > 0) {
@@ -459,16 +426,15 @@ public class VideoEncoder {
                                     mDataCallback.onFrameEncoded(buf, info.size, info.presentationTimeUs, key);
                                 }
                             }
-                            localCodec.releaseOutputBuffer(outBufferIndex, false);
+                            codec.releaseOutputBuffer(outBufferIndex, false);
                         } else if (outBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                            Log.d(TAG, "drainOutput: output format changed: " + localCodec.getOutputFormat());
+                            Log.d(TAG, "drainOutput: output format changed: " + codec.getOutputFormat());
                             if (mDataCallback != null) {
-                                mDataCallback.onVideoOutputFormatChanged(localCodec.getOutputFormat());
+                                mDataCallback.onVideoOutputFormatChanged(codec.getOutputFormat());
                             }
                         }
                     } catch (IllegalStateException ise) {
-                        // STOPPING状态下抛出此异常属于正常停止流程，不打印error堆栈
-                        if (mState == EncoderState.STOPPING || mCodecReleased) {
+                        if (mCodec != codec || mState == EncoderState.STOPPING || mCodecReleased) {
                             Log.d(TAG, "drainOutput: normal stop, ignore MediaCodec closed");
                         } else {
                             Log.e(TAG, "drainOutput unexpected IllegalStateException", ise);
@@ -492,8 +458,12 @@ public class VideoEncoder {
                 if (mCodecReleased || mState == EncoderState.IDLE) {
                     return;
                 }
+
+                mSessionGeneration.incrementAndGet();
                 updateState(EncoderState.STOPPING);
-                releaseCodec();
+                safeReleaseCodec();
+                updateState(EncoderState.IDLE);
+                buildSession(false, null);
             }
         });
     }
@@ -577,6 +547,7 @@ public class VideoEncoder {
         }
 
         mCodecReleased = true;
+        mSessionGeneration.incrementAndGet();
         updateState(EncoderState.IDLE);
 
         closeCameraSession();
@@ -594,7 +565,7 @@ public class VideoEncoder {
             safeReleaseCodec();
         }
 
-        // 清掉还没执行的 startEncode/stopEncode/releaseCodec 任务
+        // 清掉还没执行的 startEncode/stopEncode 任务
         if (mCodecHandler != null) {
             mCodecHandler.removeCallbacksAndMessages(null);
         }
@@ -607,22 +578,6 @@ public class VideoEncoder {
 
         // 释放 GL 层
         mGlLayer.release();
-    }
-
-    /**
-     * 释放 MediaCodec 相关资源
-     */
-    private void releaseCodec() {
-        mCodecHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                safeReleaseCodec();
-                updateState(EncoderState.IDLE);
-
-                // 切回纯预览会话
-                buildSession(false, null);
-            }
-        });
     }
 
     /**
