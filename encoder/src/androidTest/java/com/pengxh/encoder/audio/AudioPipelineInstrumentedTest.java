@@ -22,6 +22,9 @@ import org.junit.runner.RunWith;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(AndroidJUnit4.class)
@@ -301,6 +304,104 @@ public class AudioPipelineInstrumentedTest {
             assertTrue("错误停止后应可重新启动出帧", g711Pts.size() >= base + 3);
             assertEquals("重启后不应多出错误通知", 2, errors.get());
         } finally {
+            pipeline.stop();
+        }
+    }
+
+    @Test
+    public void stopWhileCallbackBlockedDefersRecordReleaseAndBlocksRestart() throws Exception {
+        Intent intent = new Intent(ApplicationProvider.getApplicationContext(), TestHostActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(intent);
+
+        final AtomicBoolean blockCallback = new AtomicBoolean(true);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final List<Long> g711Pts = Collections.synchronizedList(new ArrayList<>());
+        final List<Long> aacPts = Collections.synchronizedList(new ArrayList<>());
+
+        AudioPipeline pipeline = new AudioPipeline(activity, AudioEncoderConfig.createDefault());
+        pipeline.setG711Callback(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                g711Pts.add(ptsUs);
+                if (blockCallback.get()) {
+                    entered.countDown();
+                    long deadline = System.currentTimeMillis() + 3000;
+                    while (blockCallback.get() && System.currentTimeMillis() < deadline) {
+                        try {
+                            Thread.sleep(20);
+                        } catch (InterruptedException ignored) {
+                        }
+                    }
+                }
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+            }
+        });
+        pipeline.setAacCallback(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                aacPts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+            }
+        });
+
+        pipeline.start();
+        try {
+            assertTrue("应进入 G.711 回调", entered.await(2, TimeUnit.SECONDS));
+
+            // 回调阻塞超过 stop 的等待超时，stop 进入延迟释放分支
+            pipeline.stop();
+
+            boolean rejected = false;
+            try {
+                pipeline.start();
+            } catch (IllegalStateException expected) {
+                rejected = true;
+            }
+            assertTrue("stop 超时后旧工作线程未退出，start 应被拒绝", rejected);
+
+            int g711AfterStop = g711Pts.size();
+            int aacAfterStop = aacPts.size();
+            blockCallback.set(false);
+            Thread.sleep(300);
+            assertEquals("旧回调恢复后不应再产生 G.711 回调", g711AfterStop, g711Pts.size());
+            assertEquals("旧回调恢复后不应再产生 AAC 回调", aacAfterStop, aacPts.size());
+
+            boolean restarted = false;
+            long deadline = System.currentTimeMillis() + 3000;
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    pipeline.start();
+                    restarted = true;
+                    break;
+                } catch (IllegalStateException e) {
+                    Thread.sleep(20);
+                }
+            }
+            assertTrue("旧工作线程退出后应可重新启动", restarted);
+
+            int base = g711Pts.size();
+            deadline = System.currentTimeMillis() + 2000;
+            while (g711Pts.size() < base + 3 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+            assertTrue("重启后应正常出帧", g711Pts.size() >= base + 3);
+        } finally {
+            blockCallback.set(false);
             pipeline.stop();
         }
     }

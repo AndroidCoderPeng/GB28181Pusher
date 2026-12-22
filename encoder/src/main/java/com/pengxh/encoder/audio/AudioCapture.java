@@ -71,6 +71,9 @@ public class AudioCapture {
 
     private final Activity mActivity;
     private final AtomicBoolean mStarted = new AtomicBoolean(false);
+    private boolean mStopping = false;
+    private int mActiveWorkers = 0;
+    private AudioRecord mDeferredRecord = null;
     private static final long WORKER_JOIN_TIMEOUT_MS = 1500L;
 
     public AudioCapture(Activity activity, @NonNull AudioEncoderConfig config, @NonNull PcmListener listener) {
@@ -84,11 +87,16 @@ public class AudioCapture {
      *
      * @return true 启动成功；false 初始化失败（失败原因已通过 {@link PcmListener#onError} 通知）
      * @throws SecurityException 缺少 RECORD_AUDIO 权限
+     * @throws IllegalStateException 上一次 stop 仍有工作线程未退出
      */
     public synchronized boolean start() {
         if (mStarted.get()) {
             Log.w(TAG, "start: already started");
             return true;
+        }
+
+        if (mStopping || mActiveWorkers > 0 || mDeferredRecord != null) {
+            throw new IllegalStateException("previous capture workers are still alive, cannot restart");
         }
 
         int minBufferSize = AudioRecord.getMinBufferSize(
@@ -128,8 +136,8 @@ public class AudioCapture {
             // 两个线程：生产者 + 调度
             mExecutor = Executors.newFixedThreadPool(2);
             mStarted.set(true);
-            mExecutor.execute(this::produceLoop);
-            mExecutor.execute(this::dispatchLoop);
+            mExecutor.execute(this::runProduceLoop);
+            mExecutor.execute(this::runDispatchLoop);
 
             Log.d(TAG, "start: " + mConfig);
             return true;
@@ -142,19 +150,19 @@ public class AudioCapture {
                 mExecutor.shutdownNow();
                 mExecutor = null;
             }
-            if (record != null) {
-                try {
-                    if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                        record.stop();
-                    }
-                } catch (Exception ignored) {
-                }
-                try {
-                    record.release();
-                } catch (Exception ignored) {
-                }
-            }
+            releaseRecordQuietly(record);
             throw e;
+        }
+    }
+
+    private void runProduceLoop() {
+        synchronized (this) {
+            mActiveWorkers++;
+        }
+        try {
+            produceLoop();
+        } finally {
+            onWorkerExit();
         }
     }
 
@@ -200,14 +208,20 @@ public class AudioCapture {
         } catch (Exception e) {
             mListener.onError(e);
         } finally {
-            try {
-                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                    record.stop();
-                }
-            } catch (Exception ignored) {
-            }
+            stopRecordQuietly(record);
         }
         Log.d(TAG, "produceLoop exit");
+    }
+
+    private void runDispatchLoop() {
+        synchronized (this) {
+            mActiveWorkers++;
+        }
+        try {
+            dispatchLoop();
+        } finally {
+            onWorkerExit();
+        }
     }
 
     /**
@@ -239,55 +253,98 @@ public class AudioCapture {
         Log.d(TAG, "dispatchLoop exit");
     }
 
-    /**
-     * 停止采集并释放资源（幂等）
-     */
-    public synchronized void stop() {
-        if (!mStarted.getAndSet(false)) {
-            return;
-        }
-
-        AudioRecord record = mAudioRecord;
-        mAudioRecord = null;
-        BlockingQueue<PcmFrame> queue = mQueue;
-        mQueue = null;
-
-        // 先 record.stop() 解阻塞 produceLoop 的 read()；暂不 release，避免与 read() 并发
-        if (record != null) {
-            try {
-                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                    record.stop();
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "stop: record.stop failed", e);
+    private void onWorkerExit() {
+        AudioRecord deferred = null;
+        synchronized (this) {
+            mActiveWorkers--;
+            if (mActiveWorkers == 0 && mDeferredRecord != null) {
+                deferred = mDeferredRecord;
+                mDeferredRecord = null;
             }
         }
+        if (deferred != null) {
+            releaseRecordQuietly(deferred);
+            Log.d(TAG, "deferred record released after workers exit");
+        }
+    }
 
-        // 丢弃残留帧并中断工作线程，等待其退出，保证 stop 返回后不再有回调/读取
+    /**
+     * 停止采集并释放资源（幂等）。工作线程在超时内未退出时不释放 AudioRecord，
+     * 交给最后一个退出的工作线程延迟释放，并拒绝在此之前重启。
+     */
+    public void stop() {
+        final AudioRecord record;
+        final BlockingQueue<PcmFrame> queue;
+        final ExecutorService executor;
+        synchronized (this) {
+            if (!mStarted.getAndSet(false)) {
+                return;
+            }
+            mStopping = true;
+            record = mAudioRecord;
+            mAudioRecord = null;
+            queue = mQueue;
+            mQueue = null;
+            executor = mExecutor;
+            mExecutor = null;
+        }
+
+        // 先 record.stop() 解阻塞 produceLoop 的 read()
+        stopRecordQuietly(record);
         if (queue != null) {
             queue.clear();
         }
-        ExecutorService executor = mExecutor;
-        mExecutor = null;
+
+        boolean terminated = true;
         if (executor != null) {
             executor.shutdownNow();
             try {
-                if (!executor.awaitTermination(WORKER_JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                    Log.w(TAG, "stop: worker threads not terminated within timeout");
-                }
+                terminated = executor.awaitTermination(WORKER_JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                terminated = false;
             }
         }
 
-        // 线程退出后再释放 record，避免 read()/release 并发
-        if (record != null) {
-            try {
-                record.release();
-            } catch (Exception e) {
-                Log.w(TAG, "stop: record.release failed", e);
+        boolean released = false;
+        synchronized (this) {
+            if (terminated || mActiveWorkers == 0) {
+                released = true;
+            } else {
+                // 还有工作线程没退出：不能 release，交给最后一个退出的线程释放
+                mDeferredRecord = record;
             }
+            mStopping = false;
         }
-        Log.d(TAG, "stop: released");
+        if (released) {
+            releaseRecordQuietly(record);
+        } else {
+            Log.w(TAG, "stop: workers still alive, defer record release until exit");
+        }
+        Log.d(TAG, "stop: finished");
+    }
+
+    private void stopRecordQuietly(AudioRecord record) {
+        if (record == null) {
+            return;
+        }
+        try {
+            if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                record.stop();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "stopRecordQuietly failed", e);
+        }
+    }
+
+    private void releaseRecordQuietly(AudioRecord record) {
+        if (record == null) {
+            return;
+        }
+        try {
+            record.release();
+        } catch (Exception e) {
+            Log.w(TAG, "releaseRecordQuietly failed", e);
+        }
     }
 }

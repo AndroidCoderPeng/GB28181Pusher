@@ -41,6 +41,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
 
     private final AudioEncoderConfig mConfig;
     private final AudioCapture mCapture;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
     private volatile EncodedAudioCallback mG711Callback;
     private volatile EncodedAudioCallback mAacCallback;
@@ -55,7 +56,6 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     private short[] mG711Pending = new short[0];
     private long mG711PendingPtsUs = 0L;
     private boolean mStarted = false;
-    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean mAcceptFrames = false;
 
     public AudioPipeline(@NonNull Activity activity, @NonNull AudioEncoderConfig config) {
@@ -68,13 +68,6 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      */
     @Override
     public void onPcmFrame(@NonNull short[] pcm, long ptsUs) {
-        dispatchPcm(pcm, ptsUs);
-    }
-
-    /**
-     * 采集调度线程回调：扇出到各编码分支
-     */
-    private void dispatchPcm(@NonNull short[] pcm, long ptsUs) {
         if (!mAcceptFrames) {
             return;
         }
@@ -86,7 +79,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         }
 
         AacEncoder aac = mAacEncoder;
-        if (aac != null) {
+        if (aac != null && mAcceptFrames) {
             aac.encode(pcm, ptsUs);
         }
     }
@@ -123,6 +116,9 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         int frames = merged.length / G711_FRAME_SAMPLES;
         long frameStepUs = G711_FRAME_SAMPLES * G711_SAMPLE_PERIOD_US; // 20ms
         for (int i = 0; i < frames; i++) {
+            if (!mAcceptFrames) {
+                return;
+            }
             short[] frame = new short[G711_FRAME_SAMPLES];
             System.arraycopy(merged, i * G711_FRAME_SAMPLES, frame, 0, G711_FRAME_SAMPLES);
             encoder.encode(frame, mG711PendingPtsUs);
