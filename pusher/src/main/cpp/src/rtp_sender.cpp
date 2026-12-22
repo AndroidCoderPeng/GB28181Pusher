@@ -31,20 +31,24 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     }
 
     // 创建 TCP socket
-    _rtp_socket = socket(AF_INET, SOCK_STREAM, 0);
-    if (_rtp_socket < 0) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
         Logger::tag(LOG_TAG).e("创建 TCP socket 失败");
         return false;
     }
 
-    // 设置为非阻塞
-    int flags = fcntl(_rtp_socket, F_GETFL, 0);
-    if (flags == -1 || fcntl(_rtp_socket, F_SETFL, flags | O_NONBLOCK) == -1) {
-        Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
-        {
-            std::lock_guard<std::mutex> lock(_buffer_mutex);
-            close_socket_locked();
+    const auto close_fd = [&fd]() {
+        if (fd >= 0) {
+            close(fd);
+            fd = -1;
         }
+    };
+
+    // 设置为非阻塞
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+        Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
+        close_fd();
         return false;
     }
 
@@ -54,64 +58,60 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
     remote_addr.sin_port = htons(sdp.remote_port);
     if (inet_pton(AF_INET, sdp.remote_host.c_str(), &remote_addr.sin_addr) <= 0) {
         Logger::tag(LOG_TAG).e_fmt("无效的目标主机地址: %s", sdp.remote_host.c_str());
-        {
-            std::lock_guard<std::mutex> lock(_buffer_mutex);
-            close_socket_locked();
-        }
+        close_fd();
         return false;
     }
 
     // 主动连接平台
-    int ret = connect(_rtp_socket, (struct sockaddr *) &remote_addr, sizeof(remote_addr));
+    int ret = connect(fd, (struct sockaddr *) &remote_addr, sizeof(remote_addr));
     if (ret < 0) {
         if (errno != EINPROGRESS) {
             Logger::tag(LOG_TAG).e_box()
                     .add_fmt("连接到 %s:%d 失败", sdp.remote_host.c_str(), sdp.remote_port)
                     .add_fmt("错误代码: %d", errno)
                     .print();
-            {
-                std::lock_guard<std::mutex> lock(_buffer_mutex);
-                close_socket_locked();
-            }
+            close_fd();
             return false;
         }
 
         // 非阻塞连接需要等待完成
         fd_set write_fds;
         FD_ZERO(&write_fds);
-        FD_SET(_rtp_socket, &write_fds);
+        FD_SET(fd, &write_fds);
 
         timeval timeout{ };
-        timeout.tv_sec = 5;  // 5秒超时
+        timeout.tv_sec = 2;  // 2秒超时，避免长时间阻塞 SIP 事件线程
         timeout.tv_usec = 0;
 
-        ret = select(_rtp_socket + 1, nullptr, &write_fds, nullptr, &timeout);
+        ret = select(fd + 1, nullptr, &write_fds, nullptr, &timeout);
         if (ret <= 0) {
             Logger::tag(LOG_TAG).e_fmt("连接到 %s:%d 超时",
                                        sdp.remote_host.c_str(),
                                        sdp.remote_port);
-            {
-                std::lock_guard<std::mutex> lock(_buffer_mutex);
-                close_socket_locked();
-            }
+            close_fd();
             return false;
         }
 
         // 检查socket错误状态
         int error = 0;
         socklen_t len = sizeof(error);
-        if (getsockopt(_rtp_socket, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
             Logger::tag(LOG_TAG).e_fmt("连接失败: %d", error);
-            {
-                std::lock_guard<std::mutex> lock(_buffer_mutex);
-                close_socket_locked();
-            }
+            close_fd();
             return false;
         }
     }
 
     init_ssrc_seq(sdp.ssrc);
-    _is_tcp = true;
+
+    // 连接成功后，在锁内一次性替换 socket 状态
+    {
+        std::lock_guard<std::mutex> lock(_buffer_mutex);
+        _rtp_socket = fd;
+        _is_tcp = true;
+        fd = -1;
+    }
+
     Logger::tag(LOG_TAG).d_box()
             .add("成功连接到平台")
             .add("传输协议: TCP")
@@ -135,42 +135,52 @@ bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     }
 
     // 创建 UDP socket
-    _rtp_socket = socket(AF_INET, SOCK_DGRAM, 0);
-    if (_rtp_socket < 0) {
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
         Logger::tag(LOG_TAG).e("创建 UDP socket 失败");
         return false;
     }
 
-    // 设置为非阻塞
-    int flags = fcntl(_rtp_socket, F_GETFL, 0);
-    if (flags == -1 || fcntl(_rtp_socket, F_SETFL, flags | O_NONBLOCK) == -1) {
-        Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
-        {
-            std::lock_guard<std::mutex> lock(_buffer_mutex);
-            close_socket_locked();
+    const auto close_fd = [&fd]() {
+        if (fd >= 0) {
+            close(fd);
+            fd = -1;
         }
+    };
+
+    // 设置为非阻塞
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+        Logger::tag(LOG_TAG).e("设置 socket 为非阻塞模式失败");
+        close_fd();
         return false;
     }
 
     // 设置发送缓冲区大小
     int send_buffer_size = 512 * 1024; // 512KB
-    setsockopt(_rtp_socket, SOL_SOCKET, SO_SNDBUF, &send_buffer_size, sizeof(send_buffer_size));
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &send_buffer_size, sizeof(send_buffer_size));
 
     // 填充远程地址
-    memset(&_remote_addr, 0, sizeof(_remote_addr));
-    _remote_addr.sin_family = AF_INET;
-    _remote_addr.sin_port = htons(sdp.remote_port);
-    if (inet_pton(AF_INET, sdp.remote_host.c_str(), &_remote_addr.sin_addr) <= 0) {
+    sockaddr_in remote_addr{ };
+    remote_addr.sin_family = AF_INET;
+    remote_addr.sin_port = htons(sdp.remote_port);
+    if (inet_pton(AF_INET, sdp.remote_host.c_str(), &remote_addr.sin_addr) <= 0) {
         Logger::tag(LOG_TAG).e_fmt("无效的目标地址: %s", sdp.remote_host.c_str());
-        {
-            std::lock_guard<std::mutex> lock(_buffer_mutex);
-            close_socket_locked();
-        }
+        close_fd();
         return false;
     }
 
     init_ssrc_seq(sdp.ssrc);
-    _is_tcp = false;
+
+    // 初始化完成后，在锁内一次性替换 socket 状态与目标地址
+    {
+        std::lock_guard<std::mutex> lock(_buffer_mutex);
+        _rtp_socket = fd;
+        _is_tcp = false;
+        _remote_addr = remote_addr;
+        fd = -1;
+    }
+
     Logger::tag(LOG_TAG).i("UDP socket 初始化成功");
     PsMuxer::get()->set_ps_muxer_callback([this](const uint8_t *ps,
                                                  size_t length,
@@ -301,7 +311,7 @@ bool RtpSender::send_packet(const uint8_t *rtp_packet, size_t rtp_len) {
                     poll_fd.fd = _rtp_socket;
                     poll_fd.events = POLLOUT;
 
-                    int poll_result = poll(&poll_fd, 1, 1000);
+                    int poll_result = poll(&poll_fd, 1, 200); // 缩短弱网阻塞上限
                     if (poll_result > 0
                             && (poll_fd.revents & POLLOUT)
                             && !(poll_fd.revents & (POLLERR | POLLHUP | POLLNVAL))) {

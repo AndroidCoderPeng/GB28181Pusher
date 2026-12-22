@@ -67,6 +67,15 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
         return;
     }
 
+    // 已有推流会话：先清理旧会话（不补发 BYE）
+    if (_video_call_id.load() > 0) {
+        Logger::tag(LOG_TAG).w_fmt("已有推流会话 (Call ID: %d)，先清理旧会话",
+                                   _video_call_id.load());
+        release_video_stream();
+        _video_call_id = -1;
+        _video_dialog_id = -1;
+    }
+
     Logger::tag(LOG_TAG).i("初始化 RTP 发送器...");
     bool init_socket_success = false;
     if (sdp_struct.transport == "udp") {
@@ -91,6 +100,7 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                                                             parameter.localHost,
                                                             sdp_struct.ssrc);
     if (sdp_answer.empty()) {
+        release_video_stream();
         if (_event_callback) {
             _event_callback(2103);
         }
@@ -98,8 +108,10 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
                                                   state_code::to_string(2103));
         return;
     }
+
     // 构建并发送 200 OK 响应（带 SDP）
     if (!response_sender::send_call_ok_with_sdp(_sip_context_ptr, event->tid, sdp_answer)) {
+        release_video_stream();
         if (_event_callback) {
             _event_callback(2103);
         }
@@ -363,6 +375,8 @@ void StreamManager::release_audio_receiver() {
 
 void StreamManager::release_video_stream() {
     RtpSender::get()->stop();
+    PsMuxer::get()->set_ps_muxer_callback({ });
+    PsMuxer::get()->reset_session();
     Logger::tag(LOG_TAG).i("视频推流已停止");
 }
 
