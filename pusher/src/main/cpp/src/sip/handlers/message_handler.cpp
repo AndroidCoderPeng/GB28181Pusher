@@ -18,7 +18,8 @@
 MessageHandler::MessageHandler(SipContext *sip_context,
                                StreamManager *stream_manager,
                                SipEventCallback callback)
-        : _sip_context_ptr(sip_context), _stream_manager_ptr(stream_manager),
+        : _sip_context_ptr(sip_context),
+          _stream_manager_ptr(stream_manager),
           _callback(std::move(callback)) {
     Logger::tag(LOG_TAG).i("MessageHandler created");
 }
@@ -152,9 +153,24 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
      * 3. 符合 SIP 协议规范
      */
     osip_message_t *ack = nullptr;
-    eXosip_message_build_answer(_sip_context_ptr->get_context_ptr(), event->tid, 200, &ack);
-    if (ack) {
-        eXosip_message_send_answer(_sip_context_ptr->get_context_ptr(), event->tid, 200, ack);
+    _sip_context_ptr->lock();
+    const int build_result = eXosip_message_build_answer(_sip_context_ptr->get_context_ptr(),
+                                                         event->tid,
+                                                         200,
+                                                         &ack);
+    if (build_result != OSIP_SUCCESS || !ack) {
+        _sip_context_ptr->unlock();
+        Logger::tag(LOG_TAG).e_fmt("构建 200 OK 响应失败: %d", build_result);
+        return;
+    }
+
+    const int send_result = eXosip_message_send_answer(_sip_context_ptr->get_context_ptr(),
+                                                       event->tid,
+                                                       200,
+                                                       ack);
+    _sip_context_ptr->unlock();
+    if (send_result != OSIP_SUCCESS) {
+        Logger::tag(LOG_TAG).w_fmt("发送 200 OK 响应失败: %d", send_result);
     }
 
     // 处理消息内容

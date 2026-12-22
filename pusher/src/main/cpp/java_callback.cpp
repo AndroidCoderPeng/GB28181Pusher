@@ -45,7 +45,7 @@ bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
     jclass cls = env->GetObjectClass(_callback_obj);
     if (!cls) {
         Logger::tag(LOG_TAG).e("获取回调类失败");
-        env->DeleteGlobalRef(_callback_obj);
+        env->ExceptionClear();
         clear_locked(env);
         return false;
     }
@@ -65,7 +65,6 @@ bool JavaCallback::initialize(JNIEnv *env, jobject callback_obj) {
 
     if (!_method_event || !_method_pcm || !_method_g711) {
         Logger::tag(LOG_TAG).e("获取回调方法ID失败");
-        env->DeleteGlobalRef(_callback_obj);
         clear_locked(env);
         return false;
     }

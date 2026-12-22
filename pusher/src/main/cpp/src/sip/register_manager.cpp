@@ -58,6 +58,11 @@ void RegisterManager::stop_registration() {
 void RegisterManager::send_register_request(uint16_t expires) {
     if (!_sip_context_ptr->is_valid()) {
         Logger::tag(LOG_TAG).e("SIP 上下文无效");
+        if (expires != 0) {
+            reset_registering();
+            exchange_state(RegisterState::FAILED);
+            report_error(2000);
+        }
         return;
     }
 
@@ -78,6 +83,11 @@ void RegisterManager::send_register_request(uint16_t expires) {
                                                                &reg_request);
         if (rid < 0) {
             _sip_context_ptr->unlock();
+            Logger::tag(LOG_TAG).e_fmt("构建初始注册请求失败: %d", rid);
+            _register_id = -1;
+            reset_registering();
+            exchange_state(RegisterState::FAILED);
+            report_error(2000);
             return;
         }
         _register_id = rid;
@@ -118,6 +128,8 @@ void RegisterManager::handle_authentication() {
     Logger::tag(LOG_TAG).i("开始注册认证流程");
 
     if (_register_id <= 0) {
+        Logger::tag(LOG_TAG).w_fmt("无效的注册ID: %d，认证中止", _register_id.load());
+        reset_registering();
         exchange_state(RegisterState::FAILED);
         report_error(2007);
         return;
@@ -150,6 +162,7 @@ void RegisterManager::handle_authentication() {
 
     if (result != OSIP_SUCCESS) {
         Logger::tag(LOG_TAG).e_fmt("发送认证注册消息失败: %d", result);
+        reset_registering();
         exchange_state(RegisterState::FAILED);
         report_error(2003);
         return;

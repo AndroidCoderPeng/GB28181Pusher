@@ -68,20 +68,26 @@ namespace response_sender {
         context->lock();
 
         // 构建错误响应
-        osip_message_t *error_response = nullptr;
-        eXosip_message_build_answer(context->get_context_ptr(),
-                                    tid,
-                                    code,
-                                    &error_response);
+        osip_message_t *answer_response = nullptr;
+        const int build_result = eXosip_message_build_answer(context->get_context_ptr(),
+                                                             tid,
+                                                             code,
+                                                             &answer_response);
+        if (build_result != OSIP_SUCCESS || !answer_response) {
+            context->unlock();
+            Logger::tag(LOG_TAG).e_fmt("构建事件错误响应失败: %d", build_result);
+            return;
+        }
+
         if (!reason.empty()) {
-            if (error_response->reason_phrase) {
-                osip_free(error_response->reason_phrase)
+            if (answer_response->reason_phrase) {
+                osip_free(answer_response->reason_phrase);
             }
-            error_response->reason_phrase = osip_strdup(reason.c_str());
+            answer_response->reason_phrase = osip_strdup(reason.c_str());
         }
 
         // 发送响应
-        eXosip_message_send_answer(context->get_context_ptr(), tid, code, error_response);
+        eXosip_message_send_answer(context->get_context_ptr(), tid, code, answer_response);
         context->unlock();
         Logger::tag(LOG_TAG).d_fmt("事件错误响应已发送: %d %s", code, reason.c_str());
     }
@@ -226,23 +232,31 @@ namespace response_sender {
 
         context->lock();
 
-        // 构建错误响应
-        osip_message_t *error_response = nullptr;
-        eXosip_call_build_answer(context->get_context_ptr(), tid, code, &error_response);
+        // 构建响应
+        osip_message_t *answer_response = nullptr;
+        const int build_result = eXosip_call_build_answer(context->get_context_ptr(),
+                                                          tid,
+                                                          code,
+                                                          &answer_response);
+        if (build_result != OSIP_SUCCESS || !answer_response) {
+            context->unlock();
+            Logger::tag(LOG_TAG).e_fmt("构建呼叫错误响应失败: %d", build_result);
+            return false;
+        }
 
         // 设置自定义的原因短语
         if (!reason.empty()) {
-            if (error_response->reason_phrase) {
-                osip_free(error_response->reason_phrase)
+            if (answer_response->reason_phrase) {
+                osip_free(answer_response->reason_phrase)
             }
-            error_response->reason_phrase = osip_strdup(reason.c_str());
+            answer_response->reason_phrase = osip_strdup(reason.c_str());
         }
 
         // 发送响应
         const int result = eXosip_call_send_answer(context->get_context_ptr(),
                                                    tid,
                                                    code,
-                                                   error_response);
+                                                   answer_response);
         context->unlock();
 
         if (result != OSIP_SUCCESS) {
