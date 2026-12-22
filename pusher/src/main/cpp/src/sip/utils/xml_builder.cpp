@@ -14,13 +14,13 @@
 
 namespace {
     /**
-     * 添加通用 XML 声明: <?xml version="1.0" encoding="GB2312"?>
+     * 添加通用 XML 声明: <?xml version="1.0" encoding="UTF-8"?>
      * @param doc pugi::xml_document
      */
     void add_xml_declaration(pugi::xml_document &doc) {
         pugi::xml_node declaration = doc.prepend_child(pugi::node_declaration);
         declaration.append_attribute("version") = "1.0";
-        declaration.append_attribute("encoding") = "GB2312";
+        declaration.append_attribute("encoding") = "UTF-8";
     }
 
     std::string serialize(const pugi::xml_document &xml) {

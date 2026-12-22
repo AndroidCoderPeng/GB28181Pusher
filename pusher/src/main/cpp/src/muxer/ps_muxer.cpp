@@ -17,7 +17,16 @@
 
 void PsMuxer::set_video_codec(const std::string &codec) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
-    _is_hevc = (codec == "H.265" || codec == "H265");
+    const bool is_hevc = (codec == "H.265" || codec == "H265");
+    if (is_hevc == _is_hevc) {
+        return;
+    }
+    _is_hevc = is_hevc;
+    _vps_cache.clear();
+    _sps_cache.clear();
+    _pps_cache.clear();
+    _is_waiting_for_idr = true;
+    _is_idr_sent = false;
 }
 
 /**
