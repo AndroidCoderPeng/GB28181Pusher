@@ -134,6 +134,11 @@ void SipManager::login(JNIEnv *env, jobject parameter) {
     // 应用参数
     _sip_context_ptr->apply_parameter(parsed);
 
+    // 已注册状态下重新注册：清理旧注册上下文，按新的 localHost 重新发起注册
+    if (_register_mgr_ptr->is_registered()) {
+        _register_mgr_ptr->prepare_re_register();
+    }
+
     // User-Agent 依赖 deviceName，参数应用后再设置
     const auto version = "GB28181-Device/1.0 ";
     const std::string user_agent = version + _sip_context_ptr->get_sip_parameter().deviceName;

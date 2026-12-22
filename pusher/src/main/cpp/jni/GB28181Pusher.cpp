@@ -69,10 +69,7 @@ Java_com_pengxh_media_GB28181Pusher_nativeRegister(JNIEnv *env, jobject thiz, jo
             return;
         }
 
-        // logout/login 可能同步回调 Java 并重入 JNI（setAudioOutput/unregister/shutdown），锁已释放
-        if (mgr->is_registered()) {
-            mgr->logout();
-        }
+        // 已注册时由 SipManager::login 内部处理旧注册清理与重新注册
         mgr->login(env, parameter);
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("register 异常: %s", e.what());

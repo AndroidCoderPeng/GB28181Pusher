@@ -56,6 +56,11 @@ public:
     }
 
     /**
+     * 重新注册前清理旧注册上下文并复位状态（不发送注销请求）。
+     */
+    void prepare_re_register();
+
+    /**
      * 清理 eXosip 内部的注册事务（注销成功后调用）。
      * 由 RegisterManager 自持 eXosip 注册记录的清理职责。
      */

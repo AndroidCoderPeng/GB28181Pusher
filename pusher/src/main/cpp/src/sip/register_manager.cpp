@@ -190,6 +190,12 @@ std::string RegisterManager::to_state_string(RegisterState state) {
     }
 }
 
+void RegisterManager::prepare_re_register() {
+    clear_registration();
+    reset_registering();
+    exchange_state(RegisterState::IDLE);
+}
+
 void RegisterManager::clear_registration() {
     if (!_sip_context_ptr->is_valid() || _register_id.load() <= 0) {
         return;

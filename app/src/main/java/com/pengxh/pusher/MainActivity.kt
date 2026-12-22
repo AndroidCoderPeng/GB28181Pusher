@@ -4,9 +4,13 @@ import android.Manifest
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaFormat
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import androidx.lifecycle.lifecycleScope
@@ -44,15 +48,18 @@ import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.collections.forEach
 
 class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     EasyPermissions.PermissionCallbacks {
 
     private companion object {
+        const val REQUEST_PERMISSION_CODE = 1001
+
         // 48kHz
         const val AAC_SAMPLE_RATE = 48000
-        const val REQUEST_PERMISSION_CODE = 1001
+
+        // 网络变化去抖时间
+        const val NETWORK_CHANGE_DEBOUNCE_MS = 1000L
     }
 
     private val kTag = "MainActivity"
@@ -63,6 +70,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         Manifest.permission.CAMERA,
         Manifest.permission.RECORD_AUDIO
     )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val connectivityManager by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var reRegistering = false
 
     private var sipParameter: SipParameter? = null
     private var pendingRegister = false
@@ -122,6 +133,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
                 *requiredPermissions
             )
         }
+
+        connectivityManager.registerDefaultNetworkCallback(networkCallback)
     }
 
     private fun initializeMainContent() {
@@ -166,6 +179,34 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             start()
         }
         watermarkController = videoEncoder?.watermarkController
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            scheduleRegister()
+        }
+    }
+
+    private val registerRunnable = Runnable { registerOnNetworkChange() }
+
+    private fun scheduleRegister() {
+        mainHandler.removeCallbacks(registerRunnable)
+        mainHandler.postDelayed(registerRunnable, NETWORK_CHANGE_DEBOUNCE_MS)
+    }
+
+    private fun registerOnNetworkChange() {
+        // 未注册状态下网络变化不触发注册，重复回调也不重复发起
+        if (reRegistering || !sessionCoordinator.currentState.isRegistered) {
+            return
+        }
+        val parameter = sipParameter ?: return
+
+        Log.d(kTag, "网络变化，重新注册")
+        reRegistering = true
+        binding.registerButton.isEnabled = false
+        lifecycleScope.launch(Dispatchers.IO) {
+            GB28181Pusher.register(parameter, sipEventCallback)
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -380,11 +421,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
                 val effects = sessionCoordinator.onSipEvent(code)
                 when (code) {
                     1000 -> {
+                        reRegistering = false
                         binding.registerButton.isEnabled = true
                         binding.registerButton.text = "注销流媒体"
                     }
 
                     201, 408, 0, 2001, 2003, 2007, 3005 -> {
+                        reRegistering = false
                         binding.registerButton.isEnabled = true
                         binding.registerButton.text = "流媒体注册"
                     }
@@ -486,7 +529,13 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         pipeline.setAacCallback(object : EncodedAudioCallback {
             override fun onFormatDefined(csd0: ByteArray) {
                 cachedAacCsd0 = csd0
-                mp4Wrapper?.setAudioFormat(MP4Wrapper.Companion.buildAacFormat(csd0, AAC_SAMPLE_RATE, 1))
+                mp4Wrapper?.setAudioFormat(
+                    MP4Wrapper.Companion.buildAacFormat(
+                        csd0,
+                        AAC_SAMPLE_RATE,
+                        1
+                    )
+                )
             }
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
@@ -564,6 +613,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
     override fun onDestroy() {
         super.onDestroy()
+
+        mainHandler.removeCallbacks(registerRunnable)
+        connectivityManager.unregisterNetworkCallback(networkCallback)
+
         GB28181Pusher.shutdown()
 
         sessionCoordinator.reset()
