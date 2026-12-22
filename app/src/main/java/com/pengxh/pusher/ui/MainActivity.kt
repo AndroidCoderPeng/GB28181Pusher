@@ -454,7 +454,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>() {
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
                 val mp4 = mp4Wrapper ?: return
-                if (recordStartPtsUs < 0 || ptsUs < recordStartPtsUs) {
+                if (recordStartPtsUs !in 0..ptsUs) {
                     return
                 }
                 mp4.writeAudioFrame(data, ptsUs)

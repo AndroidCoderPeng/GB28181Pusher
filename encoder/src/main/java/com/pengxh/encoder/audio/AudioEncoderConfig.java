@@ -188,6 +188,15 @@ public class AudioEncoderConfig {
 
 
         public AudioEncoderConfig build() {
+            checkArgument(channelConfig == AudioFormat.CHANNEL_IN_MONO, "only mono (CHANNEL_IN_MONO) is supported, got channelConfig=" + channelConfig);
+            checkArgument(audioFormat == AudioFormat.ENCODING_PCM_16BIT, "only ENCODING_PCM_16BIT is supported, got audioFormat=" + audioFormat);
+            checkArgument(g711Enabled || aacEnabled, "at least one of g711Enabled/aacEnabled must be true");
+            if (g711Enabled) {
+                checkArgument(sampleRate % G711_SAMPLE_RATE == 0, "sampleRate must be a multiple of " + G711_SAMPLE_RATE + " when G.711 is enabled, got " + sampleRate);
+            }
+            if (aacEnabled) {
+                checkArgument(aacSampleRate == sampleRate, "aacSampleRate must equal sampleRate (AAC has no resampler): " + aacSampleRate + " != " + sampleRate);
+            }
             return new AudioEncoderConfig(this);
         }
 

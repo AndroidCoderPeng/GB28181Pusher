@@ -26,21 +26,32 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      */
     private static final int G711_FRAME_SAMPLES = 160;
 
+    /**
+     * G.711 单样本时长（微秒）：1_000_000 / 8000 = 125us
+     */
+    private static final long G711_SAMPLE_PERIOD_US = 1_000_000L / AudioEncoderConfig.G711_SAMPLE_RATE;
+
+    /**
+     * G.711 时间戳允许的最大偏差：15ms（小于 1 帧 20ms）。
+     * 超过说明发生了采集丢帧、调度停顿或硬件时钟漂移，需要重锚以避免偏差永久累积。
+     */
+    private static final long G711_PTS_REANCHOR_THRESHOLD_US = 15_000L;
+
     private final AudioEncoderConfig mConfig;
     private final AudioCapture mCapture;
 
     private volatile EncodedAudioCallback mG711Callback;
     private volatile EncodedAudioCallback mAacCallback;
 
-    // 以下字段仅在 start() 与 stop() 中创建/销毁，dispatch 中只读
-    private G711Encoder mG711Encoder;
-    private AacEncoder mAacEncoder;
-    private PcmResampler mResampler;
+    private volatile G711Encoder mG711Encoder;
+    private volatile AacEncoder mAacEncoder;
+    private volatile PcmResampler mResampler;
 
     /**
      * G.711 帧对齐缓冲：重采样初期产出不足 160 样本的部分暂存于此
      */
     private short[] mG711Pending = new short[0];
+    private long mG711PendingPtsUs = 0L;
     private boolean mStarted = false;
 
     public AudioPipeline(@NonNull Activity activity, @NonNull AudioEncoderConfig config) {
@@ -61,8 +72,9 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      */
     private void dispatchPcm(@NonNull short[] pcm, long ptsUs) {
         G711Encoder g711 = mG711Encoder;
-        if (g711 != null && mResampler != null) {
-            short[] resampled = mResampler.push(pcm);
+        PcmResampler resampler = mResampler;
+        if (g711 != null && resampler != null) {
+            short[] resampled = resampler.push(pcm);
             emitG711Frames(resampled, ptsUs, g711);
         }
 
@@ -82,15 +94,32 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             return;
         }
 
+        long pendingLen = mG711Pending.length;
+        if (pendingLen == 0) {
+            // pending 为空时，本 chunk 首样本就是下一帧的起点，锚定其采集时间
+            mG711PendingPtsUs = ptsUs;
+        } else {
+            // 当前 chunk 首样本在合并流中的预期时刻 = pending 起点 + pending 样本时长
+            long expectedChunkPtsUs = mG711PendingPtsUs + pendingLen * G711_SAMPLE_PERIOD_US;
+            long driftUs = ptsUs - expectedChunkPtsUs;
+            if (Math.abs(driftUs) > G711_PTS_REANCHOR_THRESHOLD_US) {
+                // 采集丢帧/调度停顿/时钟漂移：pending 起点对齐到当前采集时间轴，避免偏差永久累积
+                mG711PendingPtsUs = ptsUs - pendingLen * G711_SAMPLE_PERIOD_US;
+                Log.w(TAG, "G.711 pts drifted " + driftUs + "us, re-anchor");
+            }
+        }
+
         short[] merged = new short[mG711Pending.length + resampled.length];
         System.arraycopy(mG711Pending, 0, merged, 0, mG711Pending.length);
         System.arraycopy(resampled, 0, merged, mG711Pending.length, resampled.length);
 
         int frames = merged.length / G711_FRAME_SAMPLES;
+        long frameStepUs = G711_FRAME_SAMPLES * G711_SAMPLE_PERIOD_US; // 20ms
         for (int i = 0; i < frames; i++) {
             short[] frame = new short[G711_FRAME_SAMPLES];
             System.arraycopy(merged, i * G711_FRAME_SAMPLES, frame, 0, G711_FRAME_SAMPLES);
-            encoder.encode(frame, ptsUs);
+            encoder.encode(frame, mG711PendingPtsUs);
+            mG711PendingPtsUs += frameStepUs;
         }
 
         int rest = merged.length - frames * G711_FRAME_SAMPLES;
@@ -129,28 +158,73 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             Log.w(TAG, "start: already started");
             return;
         }
-        if (mG711Callback == null && mAacCallback == null) {
-            throw new IllegalStateException("no encoder callback registered");
+
+        // 分支启用条件：配置开关开启 且 已注册回调；两者缺一都不启用
+        final boolean g711Enabled = mConfig.isG711Enabled() && mG711Callback != null;
+        final boolean aacEnabled = mConfig.isAacEnabled() && mAacCallback != null;
+        if (!g711Enabled && !aacEnabled) {
+            throw new IllegalStateException("no encoder branch enabled (check callbacks and config flags)");
         }
 
         mG711Pending = new short[0];
+        mG711PendingPtsUs = 0L;
 
-        if (mG711Callback != null) {
-            mResampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
-            G711Encoder encoder = new G711Encoder(mG711Callback);
-            encoder.start(mConfig);
-            mG711Encoder = encoder;
+        G711Encoder g711 = null;
+        AacEncoder aac = null;
+        try {
+            if (g711Enabled) {
+                PcmResampler resampler = new PcmResampler(mConfig.getSampleRate(), AudioEncoderConfig.G711_SAMPLE_RATE);
+                g711 = new G711Encoder(mG711Callback);
+                g711.start(mConfig);
+                mResampler = resampler;
+                mG711Encoder = g711;
+            }
+
+            if (aacEnabled) {
+                aac = new AacEncoder(mAacCallback);
+                aac.start(mConfig);
+                mAacEncoder = aac;
+            }
+
+            if (!mCapture.start()) {
+                rollbackEncoders(g711, aac);
+                return;
+            }
+            mStarted = true;
+            Log.d(TAG, "start: " + mConfig);
+        } catch (RuntimeException | Error e) {
+            stopCaptureQuietly();
+            rollbackEncoders(g711, aac);
+            throw e;
         }
+    }
 
-        if (mAacCallback != null) {
-            AacEncoder encoder = new AacEncoder(mAacCallback);
-            encoder.start(mConfig);
-            mAacEncoder = encoder;
+    private void rollbackEncoders(G711Encoder g711, AacEncoder aac) {
+        mG711Encoder = null;
+        mAacEncoder = null;
+        mResampler = null;
+        mG711Pending = new short[0];
+        mG711PendingPtsUs = 0L;
+        if (g711 != null) {
+            try {
+                g711.stop();
+            } catch (Exception ignored) {
+            }
         }
+        if (aac != null) {
+            try {
+                aac.stop();
+            } catch (Exception ignored) {
+            }
+        }
+        mStarted = false;
+    }
 
-        mCapture.start();
-        mStarted = true;
-        Log.d(TAG, "start: " + mConfig);
+    private void stopCaptureQuietly() {
+        try {
+            mCapture.stop();
+        } catch (Exception ignored) {
+        }
     }
 
     public synchronized void stop() {
@@ -176,6 +250,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
 
         mResampler = null;
         mG711Pending = new short[0];
+        mG711PendingPtsUs = 0L;
         Log.d(TAG, "stop: released");
     }
 }

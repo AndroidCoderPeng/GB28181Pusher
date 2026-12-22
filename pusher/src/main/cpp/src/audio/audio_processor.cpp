@@ -84,107 +84,75 @@ static constexpr int16_t alaw_decode_table[256] = {
 
 namespace audio_processor {
     uint8_t linear_to_ulaw(const int16_t pcm) {
-        // 步骤1：提取符号位（第 15 位）
-        const uint8_t sign = (pcm >> 8) & 0x80;
-
-        // 步骤2：取绝对值（如果为负则取反）
-        int16_t magnitude = (sign != 0) ? static_cast<int16_t>(-static_cast<int32_t>(pcm)) : pcm;
-
-        // 步骤3：添加偏置值（用于提高小信号的量化精度）
-        magnitude += 33; // μ-law 偏置值（标准值）
-
-        // 步骤4：计算指数部分
-        // 通过找到第一个 '1' 的位置来确定指数（段号）
-        // 检查从高位到低位，找到第一个为 1 的比特位
-        int exponent = 7;
-        if (magnitude & 0x4000) {
-            // bit 14
-            exponent = 7;
-        } else if (magnitude & 0x2000) {
-            // bit 13
-            exponent = 6;
-        } else if (magnitude & 0x1000) {
-            // bit 12
-            exponent = 5;
-        } else if (magnitude & 0x0800) {
-            // bit 11
-            exponent = 4;
-        } else if (magnitude & 0x0400) {
-            // bit 10
-            exponent = 3;
-        } else if (magnitude & 0x0200) {
-            // bit 9
-            exponent = 2;
-        } else if (magnitude & 0x0100) {
-            // bit 8
-            exponent = 1;
-        } else {
-            // bit 7 或更低
-            exponent = 0;
-        }
-
-        // 步骤5：提取尾数部分
-        // 尾数是去掉指数后的低 4 位
-        uint8_t mantissa;
-        if (exponent == 0) {
-            mantissa = (magnitude >> 4) & 0x0F;
-        } else {
-            mantissa = (magnitude >> (exponent + 3)) & 0x0F;
-        }
-
-        // 步骤6：组合编码（符号位 + 指数 + 尾数）
-        const uint8_t mulaw_code = sign | (exponent << 4) | mantissa;
-
-        // 步骤7：取反码（G.711 标准使用反码表示）
-        return ~mulaw_code;
-    }
-
-    uint8_t linear_to_alaw(const int16_t pcm) {
-        // 步骤1：提取符号位
-        const uint8_t sign = (pcm >> 8) & 0x80;
-
-        // 步骤2：取绝对值
-        int16_t magnitude = (sign != 0) ? static_cast<int16_t>(-static_cast<int32_t>(pcm)) : pcm;
-
-        // 步骤3：裁剪最大值并右移1位（A-law 使用 14-bit 幅度）
+        // 符号位（bit7）；正数在前，负数在后，最终取反码
+        const int sign = (pcm >> 8) & 0x80;
+        // 取绝对值并削顶：-32768 取反为 32768，需在 int 中运算避免溢出
+        int magnitude = (sign != 0) ? -static_cast<int>(pcm) : static_cast<int>(pcm);
         if (magnitude > 32635) {
             magnitude = 32635;
         }
-        magnitude >>= 1;
+        // 16-bit 线性码的标准偏置为 0x84（132），并非 33
+        magnitude += 0x84;
 
-        // 步骤4：确定段号（从 bit 12 开始判断）
-        uint8_t exponent = 0;
-        if (magnitude & 0x2000) {
+        int exponent;
+        if (magnitude & 0x4000) {
             exponent = 7;
-        } else if (magnitude & 0x1000) {
+        } else if (magnitude & 0x2000) {
             exponent = 6;
-        } else if (magnitude & 0x0800) {
+        } else if (magnitude & 0x1000) {
             exponent = 5;
-        } else if (magnitude & 0x0400) {
+        } else if (magnitude & 0x0800) {
             exponent = 4;
-        } else if (magnitude & 0x0200) {
+        } else if (magnitude & 0x0400) {
             exponent = 3;
-        } else if (magnitude & 0x0100) {
+        } else if (magnitude & 0x0200) {
             exponent = 2;
-        } else if (magnitude & 0x0080) {
+        } else if (magnitude & 0x0100) {
             exponent = 1;
         } else {
             exponent = 0;
         }
 
-        // 步骤5：提取尾数
-        uint8_t mantissa;
-        if (exponent == 0) {
-            mantissa = (magnitude >> 4) & 0x0F;
+        const int mantissa = (exponent == 0)
+                             ? (magnitude >> 3) & 0x0F
+                             : (magnitude >> (exponent + 3)) & 0x0F;
+        return static_cast<uint8_t>(~(sign | (exponent << 4) | mantissa));
+    }
+
+    uint8_t linear_to_alaw(const int16_t pcm) {
+        // 16-bit PCM 转为 13-bit；负数采用反码 -pcm-1 避免 -32768 溢出
+        int pcm_val = pcm >> 3;
+        int mask;
+        if (pcm_val >= 0) {
+            mask = 0xD5;
         } else {
-            mantissa = (magnitude >> (exponent + 3)) & 0x0F;
+            mask = 0x55;
+            pcm_val = -pcm_val - 1;
         }
 
-        // 步骤6：组合编码
-        const uint8_t alaw_code = sign | (exponent << 4) | mantissa;
+        int exponent;
+        if (pcm_val > 0x7FF) {
+            exponent = 7;
+        } else if (pcm_val > 0x3FF) {
+            exponent = 6;
+        } else if (pcm_val > 0x1FF) {
+            exponent = 5;
+        } else if (pcm_val > 0xFF) {
+            exponent = 4;
+        } else if (pcm_val > 0x7F) {
+            exponent = 3;
+        } else if (pcm_val > 0x3F) {
+            exponent = 2;
+        } else if (pcm_val > 0x1F) {
+            exponent = 1;
+        } else {
+            exponent = 0;
+        }
 
-        // 步骤7：偶数位取反
-        return alaw_code ^ 0x55;
+        const int mantissa = (exponent < 2)
+                             ? (pcm_val >> 1) & 0x0F
+                             : (pcm_val >> exponent) & 0x0F;
+        return static_cast<uint8_t>(((exponent << 4) | mantissa) ^ mask);
     }
 
     /**
