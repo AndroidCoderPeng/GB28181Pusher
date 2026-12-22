@@ -226,4 +226,82 @@ public class AudioPipelineInstrumentedTest {
         }
         assertNull("运行期不应收到错误: " + lastError[0], lastError[0]);
     }
+
+    @Test
+    public void captureErrorStopsPipelineAndAllowsRestart() throws Exception {
+        Intent intent = new Intent(ApplicationProvider.getApplicationContext(), TestHostActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(intent);
+
+        final List<Long> g711Pts = Collections.synchronizedList(new ArrayList<>());
+        final List<Long> aacPts = Collections.synchronizedList(new ArrayList<>());
+        final AtomicInteger errors = new AtomicInteger();
+
+        AudioPipeline pipeline = new AudioPipeline(activity, AudioEncoderConfig.createDefault());
+        pipeline.setG711Callback(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                g711Pts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                errors.incrementAndGet();
+            }
+        });
+        pipeline.setAacCallback(new EncodedAudioCallback() {
+            @Override
+            public void onFormatDefined(@NonNull byte[] csd0) {
+            }
+
+            @Override
+            public void onEncodedFrame(@NonNull byte[] data, long ptsUs) {
+                aacPts.add(ptsUs);
+            }
+
+            @Override
+            public void onError(@NonNull Exception e) {
+                errors.incrementAndGet();
+            }
+        });
+
+        pipeline.start();
+        try {
+            long deadline = System.currentTimeMillis() + 2000;
+            while ((g711Pts.size() < 5 || aacPts.isEmpty()) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+            assertTrue("启动后应正常出帧", g711Pts.size() >= 5 && !aacPts.isEmpty());
+
+            // 模拟采集线程异常通知：走与 AudioCapture 出错相同的 onError 路径
+            pipeline.onError(new IllegalStateException("simulated capture failure"));
+            // onError 把 stop post 到主线程，等主线程执行完
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+
+            assertEquals("两个分支都应收到一次错误通知", 2, errors.get());
+            assertFalse("出错停止后不应残留 AacEncoder 线程", isThreadAlive("AacEncoder"));
+
+            int g711AfterError = g711Pts.size();
+            int aacAfterError = aacPts.size();
+            Thread.sleep(300);
+            assertEquals("错误停止后不应再有 G.711 回调", g711AfterError, g711Pts.size());
+            assertEquals("错误停止后不应再有 AAC 回调", aacAfterError, aacPts.size());
+
+            // 管线已真正停止，可重新 start
+            pipeline.start();
+            int base = g711Pts.size();
+            deadline = System.currentTimeMillis() + 2000;
+            while (g711Pts.size() < base + 3 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+            assertTrue("错误停止后应可重新启动出帧", g711Pts.size() >= base + 3);
+            assertEquals("重启后不应多出错误通知", 2, errors.get());
+        } finally {
+            pipeline.stop();
+        }
+    }
 }

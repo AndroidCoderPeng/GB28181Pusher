@@ -1,6 +1,8 @@
 package com.pengxh.encoder.audio;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -53,6 +55,8 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     private short[] mG711Pending = new short[0];
     private long mG711PendingPtsUs = 0L;
     private boolean mStarted = false;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean mAcceptFrames = false;
 
     public AudioPipeline(@NonNull Activity activity, @NonNull AudioEncoderConfig config) {
         mConfig = config;
@@ -71,6 +75,9 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
      * 采集调度线程回调：扇出到各编码分支
      */
     private void dispatchPcm(@NonNull short[] pcm, long ptsUs) {
+        if (!mAcceptFrames) {
+            return;
+        }
         G711Encoder g711 = mG711Encoder;
         PcmResampler resampler = mResampler;
         if (g711 != null && resampler != null) {
@@ -128,14 +135,24 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     }
 
     /**
-     * 采集错误转发：优先走 G.711 回调，其次 AAC 回调，保证上层恰好收到一次通知
+     * 采集错误处理：停止接收后续帧、通知所有已注册分支回调，
+     * 并切到主线程完成管线停止（避免在工作线程内同步 stop 等待自身）
      */
     @Override
     public void onError(@NonNull Exception e) {
         Log.e(TAG, "audio capture error", e);
-        EncodedAudioCallback callback = mG711Callback != null ? mG711Callback : mAacCallback;
-        if (callback != null) {
-            callback.onError(e);
+        if (!mAcceptFrames) {
+            return;
+        }
+        mAcceptFrames = false;
+        mMainHandler.post(this::stop);
+        EncodedAudioCallback g711 = mG711Callback;
+        EncodedAudioCallback aac = mAacCallback;
+        if (g711 != null) {
+            g711.onError(e);
+        }
+        if (aac != null && aac != g711) {
+            aac.onError(e);
         }
     }
 
@@ -186,6 +203,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
                 mAacEncoder = aac;
             }
 
+            mAcceptFrames = true;
             if (!mCapture.start()) {
                 rollbackEncoders(g711, aac);
                 return;
@@ -200,6 +218,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     }
 
     private void rollbackEncoders(G711Encoder g711, AacEncoder aac) {
+        mAcceptFrames = false;
         mG711Encoder = null;
         mAacEncoder = null;
         mResampler = null;
@@ -232,6 +251,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
             return;
         }
         mStarted = false;
+        mAcceptFrames = false;
 
         // 先停采集（源头断流），再停编码器
         mCapture.stop();
