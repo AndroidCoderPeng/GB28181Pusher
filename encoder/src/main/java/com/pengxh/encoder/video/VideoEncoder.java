@@ -118,8 +118,22 @@ public class VideoEncoder {
         mCodecThread.start();
         mCodecHandler = new Handler(mCodecThread.getLooper());
 
-        // 启动 GL 层，拿到相机应写入的 Surface
-        mGlLayer.start();
+        try {
+            // 启动 GL 层，拿到相机应写入的 Surface
+            mGlLayer.start();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "GL layer start failed", e);
+            notifyError(e);
+            release();
+            return;
+        }
+
+        if (mGlLayer.getCameraInputSurface() == null) {
+            notifyError(new IllegalStateException("GL camera input surface is null"));
+            release();
+            return;
+        }
+
         openCamera();
     }
 
