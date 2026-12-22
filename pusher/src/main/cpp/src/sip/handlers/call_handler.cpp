@@ -144,6 +144,9 @@ void CallHandler::handle_call_no_answer(const eXosip_event_t *event) {
             .add("呼叫超时无应答")
             .add_fmt("Call ID: %d", event->cid)
             .print();
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->call_closed(event->cid);
+    }
     if (_callback) {
         _callback(1012);
     }
@@ -154,12 +157,18 @@ void CallHandler::handle_call_cancelled(const eXosip_event_t *event) {
             .add("呼叫被取消")
             .add_fmt("Call ID: %d", event->cid)
             .print();
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->call_closed(event->cid);
+    }
     if (_callback) {
         _callback(1021);
     }
 }
 
 void CallHandler::handle_call_request_failure(const eXosip_event_t *event) {
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->call_closed(event->cid);
+    }
     if (!event->response) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
         return;
@@ -175,6 +184,9 @@ void CallHandler::handle_call_request_failure(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_server_failure(const eXosip_event_t *event) {
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->call_closed(event->cid);
+    }
     if (!event->response) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
         return;
@@ -186,6 +198,9 @@ void CallHandler::handle_call_server_failure(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_global_failure(const eXosip_event_t *event) {
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->call_closed(event->cid);
+    }
     if (!event->response) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
         return;

@@ -201,6 +201,15 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
                 .print();
         return;
     }
+
+    if (!_audio_receiver_ptr) {
+        Logger::tag(LOG_TAG).w("音频接收器为空，忽略音频应答");
+        if (_event_callback) {
+            _event_callback(2203);
+        }
+        return;
+    }
+
     _audio_dialog_id = event->did;
 
     // 解析平台返回的SDP，确认使用的编码
@@ -223,6 +232,9 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     const auto audio_sdp_struct = sdp_parser::parse(sdp_answer);
     if (!_audio_receiver_ptr->connect_platform(audio_sdp_struct.remote_host,
                                                audio_sdp_struct.remote_port)) {
+        release_audio_receiver();
+        _audio_call_id = -1;
+        _audio_dialog_id = -1;
         if (_event_callback) {
             _event_callback(2203);
         }

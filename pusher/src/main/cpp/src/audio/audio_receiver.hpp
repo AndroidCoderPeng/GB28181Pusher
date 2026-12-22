@@ -22,7 +22,7 @@ public:
 
     int initialize();
 
-    bool connect_platform(const std::string &server_ip, uint16_t server_port) const;
+    bool connect_platform(const std::string &server_ip, uint16_t server_port);
 
     void start(AudioDataCallback callback);
 
@@ -43,6 +43,9 @@ private:
 
     // 处理音频帧
     void handle_audio_frames();
+
+    // 关闭并复位接收 socket，可重复调用
+    void close_socket();
 };
 
 #endif // GB28181PUSHER_LIBRARY_SRC_MAIN_CPP_SRC_AUDIO_AUDIO_RECEIVER_HPP_

@@ -40,8 +40,7 @@ int AudioReceiver::initialize() {
 
     if (bind(_receive_socket_fd, (struct sockaddr *) &local_addr, sizeof(local_addr)) < 0) {
         Logger::tag(LOG_TAG).e_fmt("绑定 TCP socket 失败: %s", strerror(errno));
-        close(_receive_socket_fd);
-        _receive_socket_fd = -1;
+        close_socket();
         return -1;
     }
 
@@ -53,6 +52,7 @@ int AudioReceiver::initialize() {
         audio_port = ntohs(bound_addr.sin_port);
     } else {
         Logger::tag(LOG_TAG).e_fmt("获取 socket 名称失败: %s", strerror(errno));
+        close_socket();
         return -1;
     }
 
@@ -60,8 +60,7 @@ int AudioReceiver::initialize() {
     int flags = fcntl(_receive_socket_fd, F_GETFL, 0);
     if (flags == -1 || fcntl(_receive_socket_fd, F_SETFL, flags | O_NONBLOCK) == -1) {
         Logger::tag(LOG_TAG).e_fmt("设置非阻塞模式失败: %s", strerror(errno));
-        close(_receive_socket_fd);
-        _receive_socket_fd = -1;
+        close_socket();
         return -1;
     }
 
@@ -81,7 +80,7 @@ int AudioReceiver::initialize() {
     return audio_port;
 }
 
-bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) const {
+bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t server_port) {
     if (_receive_socket_fd <= 0) {
         Logger::tag(LOG_TAG).w("socket 未初始化，请先调用 initialize()");
         return false;
@@ -92,12 +91,14 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
     server_addr.sin_port = htons(server_port);
     if (inet_pton(AF_INET, server_ip.c_str(), &server_addr.sin_addr) != 1) {
         Logger::tag(LOG_TAG).w_fmt("无效的服务器地址: %s", server_ip.c_str());
+        close_socket();
         return false;
     }
 
     int ret = connect(_receive_socket_fd, (struct sockaddr *) &server_addr, sizeof(server_addr));
     if (ret < 0 && errno != EINPROGRESS) {
         Logger::tag(LOG_TAG).e_fmt("连接平台失败: %s", strerror(errno));
+        close_socket();
         return false;
     }
 
@@ -114,6 +115,7 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
         int select_ret = select(_receive_socket_fd + 1, nullptr, &write_fds, nullptr, &timeout);
         if (select_ret <= 0) {
             Logger::tag(LOG_TAG).e("连接超时或失败");
+            close_socket();
             return false;
         }
 
@@ -122,6 +124,7 @@ bool AudioReceiver::connect_platform(const std::string &server_ip, uint16_t serv
         socklen_t len = sizeof(error);
         if (getsockopt(_receive_socket_fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0 || error != 0) {
             Logger::tag(LOG_TAG).e_fmt("连接失败: %s", strerror(error));
+            close_socket();
             return false;
         }
     }
@@ -261,16 +264,18 @@ void AudioReceiver::handle_audio_frames() {
         }
 
         if (offset > 0) {
-            // 先处理 offset 之前的音频数据（如果有的话）
-            while (offset >= G711_FRAME_SIZE) {
-                _ring_buffer.read(frame_buffer.data(), G711_FRAME_SIZE);
-                _audio_callback(frame_buffer.data(), G711_FRAME_SIZE);
+            if (offset % G711_FRAME_SIZE == 0) {
+                // offset 是上一个 RTP 包剩余的完整音频帧
+                while (offset >= G711_FRAME_SIZE) {
+                    _ring_buffer.read(frame_buffer.data(), G711_FRAME_SIZE);
+                    _audio_callback(frame_buffer.data(), G711_FRAME_SIZE);
 
-                // 处理完一个音频帧，更新计数器
-                offset -= G711_FRAME_SIZE;
-                _frame_count.fetch_add(1, std::memory_order_relaxed);
-            }
-            if (offset > 0) {
+                    offset -= G711_FRAME_SIZE;
+                    _frame_count.fetch_add(1, std::memory_order_relaxed);
+                }
+            } else {
+                // 非 160 整数倍：丢包/重连/错位/误匹配产生的垃圾，直接丢弃
+                Logger::tag(LOG_TAG).w_fmt("丢弃错位音频数据: %zu 字节", offset);
                 _ring_buffer.discard(offset);
             }
         }
@@ -297,27 +302,31 @@ void AudioReceiver::handle_audio_frames() {
     }
 }
 
+void AudioReceiver::close_socket() {
+    if (_receive_socket_fd >= 0) {
+        shutdown(_receive_socket_fd, SHUT_RDWR);
+        close(_receive_socket_fd);
+        _receive_socket_fd = -1;
+    }
+}
+
 void AudioReceiver::stop() {
-    if (_is_thread_running) {
-        _is_thread_running = false;
+    const bool had_thread = _is_thread_running.exchange(false);
 
-        // 先关闭 socket 以触发 recv 返回 EBADF
-        if (_receive_socket_fd > 0) {
-            shutdown(_receive_socket_fd, SHUT_RDWR);
-            close(_receive_socket_fd);
-            _receive_socket_fd = -1;
-        }
+    // 先关闭 socket 唤醒阻塞的 recv；线程未启动时也要释放已创建的 fd
+    close_socket();
 
-        // 等待线程结束
+    if (had_thread && _receive_thread_ptr) {
         if (_receive_thread_ptr->joinable()) {
             _receive_thread_ptr->join();
         }
         _receive_thread_ptr.reset();
+    }
 
-        // 清空缓冲区
-        _ring_buffer.clear();
-        _frame_count = 0;
+    _ring_buffer.clear();
+    _frame_count = 0;
 
+    if (had_thread) {
         Logger::tag(LOG_TAG).i("接收线程已停止");
     }
 }

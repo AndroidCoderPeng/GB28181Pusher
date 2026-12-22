@@ -38,7 +38,6 @@ class IntercomPlayer(private val scope: CoroutineScope) {
     @Volatile
     private var running = false
     private var playJob: Job? = null
-    private var audioTrack: AudioTrack? = null
 
     fun onPcmReceived(pcm: ShortArray) {
         val copy = pcm.copyOf()
@@ -64,12 +63,13 @@ class IntercomPlayer(private val scope: CoroutineScope) {
         running = false
         playJob?.cancel()
         playJob = null
-        synchronized(lock) { buffer.clear() }
-        releaseAudioTrack()
+        synchronized(lock) {
+            buffer.clear()
+        }
     }
 
     private suspend fun runPlayback() {
-        val track = ensureAudioTrack()
+        val track = createAudioTrack()
         try {
             while (currentCoroutineContext().isActive && running && bufferedFrames() < PRE_ROLL_FRAMES) {
                 delay(FRAME_DURATION_MS / 2)
@@ -80,21 +80,23 @@ class IntercomPlayer(private val scope: CoroutineScope) {
                 val frame = dequeueOrNull()
                 if (frame == null) {
                     track.write(ByteArray(FRAME_SAMPLES * 2), 0, FRAME_SAMPLES * 2)
-                    delay(FRAME_DURATION_MS)
                     continue
                 }
                 track.write(frame, 0, frame.size)
-                delay(FRAME_DURATION_MS)
             }
         } catch (e: Exception) {
             Log.w(kTag, "播放协程异常: ${e.message}")
         } finally {
-            releaseAudioTrack()
+            try {
+                track.stop()
+                track.release()
+            } catch (e: Exception) {
+                Log.w(kTag, "释放 AudioTrack 异常: ${e.message}")
+            }
         }
     }
 
-    private fun ensureAudioTrack(): AudioTrack {
-        audioTrack?.let { return it }
+    private fun createAudioTrack(): AudioTrack {
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
@@ -112,9 +114,7 @@ class IntercomPlayer(private val scope: CoroutineScope) {
             .setAudioFormat(format)
             .setBufferSizeInBytes(4 * minBuf)
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .build().also {
-                audioTrack = it
-            }
+            .build()
     }
 
     private fun bufferedFrames(): Int = synchronized(lock) {
@@ -127,17 +127,5 @@ class IntercomPlayer(private val scope: CoroutineScope) {
         } else {
             buffer.removeFirst()
         }
-    }
-
-    private fun releaseAudioTrack() {
-        audioTrack?.let {
-            try {
-                it.stop()
-                it.release()
-            } catch (e: Exception) {
-                Log.w(kTag, "释放 AudioTrack 异常: ${e.message}")
-            }
-        }
-        audioTrack = null
     }
 }
