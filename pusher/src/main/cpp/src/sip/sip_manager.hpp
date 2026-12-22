@@ -26,6 +26,8 @@ public:
      */
     SipManager(JNIEnv *env, jobject callback);
 
+    ~SipManager() override;
+
     /**
      * 注册：每次调用都会用传入的 parameter 重新应用参数，再发送 REGISTER
      *
@@ -33,30 +35,27 @@ public:
      */
     void login(JNIEnv *env, jobject parameter);
 
-    void set_audio_output(bool need_g711);
-
     void logout() const;
 
     void shutdown();
+
+    void set_audio_output(bool need_g711);
 
     bool is_registered() const;
 
     /**
      * 构造是否完整成功；eXosip/回调/事件循环任一初始化失败时为 false
      */
-    bool is_initialized() const {
-        return _initialized.load();
-    }
-
-    ~SipManager() override;
+    bool is_initialized() const;
 
 private:
+    // 子模块：资源统一由 shutdown() 清理，这里仅负责释放对象
+    std::unique_ptr<JavaCallback> _java_callback_ptr = nullptr;
     std::unique_ptr<SipContext> _sip_context_ptr = nullptr;
     std::unique_ptr<RegisterManager> _register_mgr_ptr = nullptr;
+    std::unique_ptr<StreamManager> _stream_manager_ptr = nullptr;
     std::unique_ptr<HeartbeatManager> _heartbeat_manager_ptr = nullptr;
     std::unique_ptr<EventDispatcher> _event_dispatcher_ptr = nullptr;
-    std::unique_ptr<StreamManager> _stream_manager_ptr = nullptr;
-    std::unique_ptr<JavaCallback> _java_callback_ptr = nullptr;
 
     // 初始化结果：构造中途失败保持 false，login() 据此拒绝
     std::atomic<bool> _initialized{false};

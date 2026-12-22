@@ -95,10 +95,10 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     Logger::tag(LOG_TAG).i("SipManager initialized successfully");
 }
 
-void SipManager::set_audio_output(bool need_g711) {
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->set_audio_output(need_g711);
-    }
+SipManager::~SipManager() {
+    Logger::tag(LOG_TAG).i("SipManager 正在析构中...");
+    shutdown();
+    Logger::tag(LOG_TAG).i("SipManager 已析构完成");
 }
 
 /**
@@ -217,14 +217,18 @@ void SipManager::shutdown() {
     }
 }
 
+void SipManager::set_audio_output(bool need_g711) {
+    if (_stream_manager_ptr) {
+        _stream_manager_ptr->set_audio_output(need_g711);
+    }
+}
+
 bool SipManager::is_registered() const {
     return _register_mgr_ptr && _register_mgr_ptr->is_registered();
 }
 
-SipManager::~SipManager() {
-    Logger::tag(LOG_TAG).i("SipManager 正在析构中...");
-    shutdown();
-    Logger::tag(LOG_TAG).i("SipManager 已析构完成");
+bool SipManager::is_initialized() const {
+    return _initialized.load();
 }
 
 void SipManager::on_login_success() {
