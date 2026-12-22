@@ -27,39 +27,80 @@ namespace {
     }
 }
 
-static std::unique_ptr<SipManager> sip_manager_ptr;
+static std::shared_ptr<SipManager> sip_manager_ptr;
 static std::mutex sip_manager_mutex;
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz, jobject parameter,
                                              jobject callback) {
-    std::lock_guard<std::mutex> lock(sip_manager_mutex);
     try {
-        // 上次初始化失败（如 5060 被占用）时释放残留实例，允许重新尝试
-        if (sip_manager_ptr && !sip_manager_ptr->is_initialized()) {
-            sip_manager_ptr.reset();
+        std::shared_ptr<SipManager> mgr;
+        std::shared_ptr<SipManager> stale;
+
+        // 锁内只处理全局指针
+        {
+            std::lock_guard<std::mutex> lock(sip_manager_mutex);
+            if (sip_manager_ptr && !sip_manager_ptr->is_initialized()) {
+                stale = std::move(sip_manager_ptr);
+            }
+            mgr = sip_manager_ptr;
         }
-        if (sip_manager_ptr == nullptr) {
-            sip_manager_ptr = std::make_unique<SipManager>(env, callback);
-        } else if (sip_manager_ptr->is_registered()) {
-            sip_manager_ptr->logout();
+        stale.reset(); // 锁外析构旧实例（析构会 shutdown，可能回调/join）
+
+        if (!mgr) {
+            // 构造会启动 SIP 事件循环，不能持锁
+            auto created = std::make_shared<SipManager>(env, callback);
+            {
+                std::lock_guard<std::mutex> lock(sip_manager_mutex);
+                if (sip_manager_ptr == nullptr) {
+                    sip_manager_ptr = created;
+                    mgr = std::move(created);
+                } else {
+                    // 并发首个 register 时已有实例，多余实例锁外释放
+                    mgr = sip_manager_ptr;
+                    stale = std::move(created);
+                }
+            }
+            stale.reset();
         }
-        // 初始化失败时由 login() 内部检查并回调错误码
-        sip_manager_ptr->login(env, parameter);
+
+        if (!mgr) {
+            return;
+        }
+
+        // logout/login 可能同步回调 Java 并重入 JNI（setAudioOutput/unregister/shutdown），锁已释放
+        if (mgr->is_registered()) {
+            mgr->logout();
+        }
+        mgr->login(env, parameter);
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("register 异常: %s", e.what());
-        sip_manager_ptr.reset();
+        std::shared_ptr<SipManager> failed;
+        {
+            std::lock_guard<std::mutex> lock(sip_manager_mutex);
+            failed = std::move(sip_manager_ptr);
+        }
+        failed.reset();
     }
 }
 
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_unregister(JNIEnv *env, jobject thiz) {
-    std::lock_guard<std::mutex> lock(sip_manager_mutex);
+    std::shared_ptr<SipManager> mgr;
+    {
+        std::lock_guard<std::mutex> lock(sip_manager_mutex);
+        mgr = sip_manager_ptr;
+    }
+
+    if (!mgr) {
+        return;
+    }
+
     try {
-        if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
-            sip_manager_ptr->logout();
+        if (mgr->is_registered()) {
+            mgr->logout();
         }
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("unregister 异常: %s", e.what());
@@ -296,10 +337,19 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioEncodedFrame(JNIEnv *env,
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_setAudioOutput(JNIEnv *env, jobject thiz, jboolean need_g711) {
-    std::lock_guard<std::mutex> lock(sip_manager_mutex);
+    std::shared_ptr<SipManager> mgr;
+    {
+        std::lock_guard<std::mutex> lock(sip_manager_mutex);
+        mgr = sip_manager_ptr;
+    }
+
+    if (!mgr) {
+        return;
+    }
+
     try {
-        if (sip_manager_ptr && sip_manager_ptr->is_registered()) {
-            sip_manager_ptr->set_audio_output(need_g711);
+        if (mgr->is_registered()) {
+            mgr->set_audio_output(need_g711);
         }
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("setAudioOutput 异常: %s", e.what());
@@ -315,14 +365,20 @@ Java_com_pengxh_media_GB28181Pusher_releaseMuxer(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_shutdown(JNIEnv *env, jobject thiz) {
-    std::lock_guard<std::mutex> lock(sip_manager_mutex);
+    std::shared_ptr<SipManager> mgr;
+    {
+        std::lock_guard<std::mutex> lock(sip_manager_mutex);
+        mgr = std::move(sip_manager_ptr);
+    }
+
+    if (!mgr) {
+        return;
+    }
+
     try {
-        if (sip_manager_ptr) {
-            sip_manager_ptr->shutdown();
-            sip_manager_ptr.reset();  // 释放 unique_ptr
-        }
+        mgr->shutdown();
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("shutdown 异常: %s", e.what());
-        sip_manager_ptr.reset();
     }
+    mgr.reset(); // 锁外析构
 }
