@@ -239,8 +239,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
         }
     } else if (cmd_type == "DeviceInfo") {
         response_xml = xml_builder::build_device_info(sn, parameter.deviceCode,
-                                                      parameter.deviceName,
-                                                      parameter.serialNumber);
+                                                      parameter.deviceName);
         if (response_xml.empty()) {
             Logger::tag(LOG_TAG).e("构建 DeviceInfo 响应失败");
             return;
@@ -252,7 +251,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
             return;
         }
     } else {
-        // ConfigDownload / DeviceControl 等暂未实现的查询，统一走不支持分支
+        // ConfigDownload / DeviceControl / PresetQuery 等暂未实现的查询，统一走不支持分支
         Logger::tag(LOG_TAG).w_fmt("暂不支持的查询类型: %s (SN=%s)", cmd_type.c_str(), sn.c_str());
         return;
     }

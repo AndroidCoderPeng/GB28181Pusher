@@ -55,14 +55,13 @@ namespace parameter_parser {
                 {"serverCode", "Ljava/lang/String;", true},
                 {"serverDomain", "Ljava/lang/String;", true},
                 {"deviceCode", "Ljava/lang/String;", true},
-                {"serialNumber", "Ljava/lang/String;", true},
                 {"deviceName", "Ljava/lang/String;", true},
                 {"password", "Ljava/lang/String;", true},
                 {"longitude", "D", true},
                 {"latitude", "D", true}
         };
 
-        const int fieldCount = 11;
+        const int fieldCount = 10;
         jfieldID fieldIds[fieldCount];
 
         for (int i = 0; i < fieldCount; i++) {
@@ -122,13 +121,10 @@ namespace parameter_parser {
         if (!read_string(5, out.deviceCode)) {
             return false;
         }
-        if (!read_string(6, out.serialNumber)) {
+        if (!read_string(6, out.deviceName)) {
             return false;
         }
-        if (!read_string(7, out.deviceName)) {
-            return false;
-        }
-        if (!read_string(8, out.password)) {
+        if (!read_string(7, out.password)) {
             return false;
         }
 
@@ -136,10 +132,10 @@ namespace parameter_parser {
         out.serverPort = env->GetIntField(obj, fieldIds[2]);
         box.add_fmt("serverPort = %d", out.serverPort);
 
-        out.longitude = env->GetDoubleField(obj, fieldIds[9]);
+        out.longitude = env->GetDoubleField(obj, fieldIds[8]);
         box.add_fmt("longitude = %f", out.longitude);
 
-        out.latitude = env->GetDoubleField(obj, fieldIds[10]);
+        out.latitude = env->GetDoubleField(obj, fieldIds[9]);
         box.add_fmt("latitude = %f", out.latitude);
         box.print();
 
@@ -179,10 +175,6 @@ namespace parameter_parser {
         }
         if (out.deviceCode.empty()) {
             Logger::tag(LOG_TAG).w("deviceCode is empty string");
-            return false;
-        }
-        if (out.serialNumber.empty()) {
-            Logger::tag(LOG_TAG).w("serialNumber is empty string");
             return false;
         }
         if (out.deviceName.empty()) {

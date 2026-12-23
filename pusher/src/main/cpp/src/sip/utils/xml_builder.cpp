@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "third_party/pugixml/pugixml.hpp"
+#include "src/common/global_definition.hpp"
 #include "src/common/logger.hpp"
 
 #define LOG_TAG "JNI-XmlBuilder"
@@ -72,8 +73,7 @@ namespace xml_builder {
 
     std::string build_device_info(const std::string &sn,
                                   const std::string &device_code,
-                                  const std::string &device_name,
-                                  const std::string &serial_number) {
+                                  const std::string &device_name) {
         pugi::xml_document xml;
         add_xml_declaration(xml);
 
@@ -82,11 +82,11 @@ namespace xml_builder {
         root.append_child("SN").text() = sn.c_str();
         root.append_child("DeviceID").text() = device_code.c_str();
         root.append_child("DeviceName").text() = device_name.c_str();
-        root.append_child("Manufacturer").text() = "CasicGB";
-        root.append_child("Model").text() = "AndroidPhone";
+        root.append_child("Result").text() = "OK";
+        root.append_child("Manufacturer").text() = kDeviceManufacturer;
+        root.append_child("Model").text() = kDeviceModel;
         root.append_child("Firmware").text() = "1.0.0";
-        root.append_child("SerialNumber").text() = serial_number.c_str();
-        root.append_child("Status").text() = "ON";
+        root.append_child("Channel").text() = "1";
 
         std::string result = serialize(xml);
         Logger::tag(LOG_TAG).d_box()
@@ -116,9 +116,9 @@ namespace xml_builder {
         pugi::xml_node item = deviceList.append_child("Item");
         item.append_child("DeviceID").text() = device_code.c_str();
         item.append_child("Name").text() = "Channel01";
-        item.append_child("Manufacturer").text() = "CasicGB";
-        item.append_child("Model").text() = "AndroidPhone";
-        item.append_child("Owner").text() = "Pengxh";
+        item.append_child("Manufacturer").text() = kDeviceManufacturer;
+        item.append_child("Model").text() = kDeviceModel;
+        item.append_child("Owner").text() = kDeviceOwner;
         item.append_child("CivilCode").text() = server_domain.c_str();
         item.append_child("Address").text() = "";
         item.append_child("ParentID").text() = device_code.c_str();

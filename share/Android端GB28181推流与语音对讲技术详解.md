@@ -387,8 +387,8 @@ Content-Length: 0
     <SN>563425</SN>
     <DeviceID>11010800001300021220</DeviceID>
     <DeviceName>M1300021220</DeviceName>
-    <Manufacturer>CasicGB</Manufacturer>
-    <Model>AndroidPhone</Model>
+    <Manufacturer>MobileIPC</Manufacturer>
+    <Model>MIPC-1000</Model>
     <Firmware>1.0.0</Firmware>
     <SerialNumber>c571fa07da3d5df708a4108dc3105565</SerialNumber>
     <Status>ON</Status>
@@ -406,9 +406,9 @@ Content-Length: 0
         <Item>
             <DeviceID>11010800001300020001</DeviceID>
             <Name>Channel01</Name>
-            <Manufacturer>CasicGB</Manufacturer>
-            <Model>AndroidPhone</Model>
-            <Owner>Pengxh</Owner>
+            <Manufacturer>MobileIPC</Manufacturer>
+            <Model>MIPC-1000</Model>
+            <Owner>MobileIPC</Owner>
             <CivilCode>1101080000</CivilCode>
             <Address></Address>
             <ParentID>11010800001300021220</ParentID>

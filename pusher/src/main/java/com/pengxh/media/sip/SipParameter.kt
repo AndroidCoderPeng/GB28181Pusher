@@ -10,7 +10,6 @@ import androidx.annotation.Keep
  * @param serverCode        SIP服务器账号
  * @param serverDomain      SIP服务器域
  * @param deviceCode        设备账号
- * @param serialNumber      设备序列号，注册时自动解析，无需填写
  * @param deviceName        设备名称
  * @param password          密码
  * @param longitude         经度
@@ -24,7 +23,6 @@ data class SipParameter(
     var serverCode: String,
     var serverDomain: String,
     var deviceCode: String,
-    var serialNumber: String,
     var deviceName: String,
     var password: String,
     var longitude: Double,

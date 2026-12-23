@@ -43,12 +43,21 @@ struct SipParameter {
     std::string serverCode;
     std::string serverDomain;
     std::string deviceCode;
-    std::string serialNumber;
     std::string deviceName;
     std::string password;
     double longitude;
     double latitude;
 };
+
+/**
+ * GB28181 设备标识信息，用于 DeviceInfo / Catalog 响应
+ *
+ * 约束：纯 ASCII、无首尾空白。DeviceInfo 响应中的 Manufacturer 在标准中为normalizedString 类型，且平台普遍按 GB2312 解码，填中文会乱码。
+ * */
+inline constexpr const char *kDeviceManufacturer = "MobileIPC";
+inline constexpr const char *kDeviceModel = "MIPC-1000";
+// 设备归属与厂商同名，对外呈现为一个自洽的厂商主体
+inline constexpr const char *kDeviceOwner = kDeviceManufacturer;
 
 // 注册状态
 enum class RegisterState {
