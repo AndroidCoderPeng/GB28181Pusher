@@ -55,7 +55,7 @@
   SPS / PPS / VPS
 - 参数集预注入（`setVideoParameterSets()`）：编码器先于推流启动时预热 SPS / PPS / VPS 缓存，
   避免平台侧永久丢 IDR
-- 零拷贝视频帧投递（`ByteBuffer` 直传 MediaCodec 输出缓冲）
+- 视频帧投递（`ByteBuffer` 直传 MediaCodec 输出缓冲，Java 侧零拷贝回调；JNI 入口拷贝一次到本地缓冲）
 - 目录查询（Catalog）、设备信息（DeviceInfo）、设备状态（DeviceStatus）查询响应
 - OpenGL ES 水印叠加（公司名称 / 位置 / 时间，支持运行时开关）
 - 本地 MP4 录制（与推流解耦）：H.264 / H.265 + AAC-LC 封装为 MP4，可纯本地录制、也可边推边录
@@ -70,13 +70,7 @@ GB28181Pusher/
 │   └── src/main/
 │       ├── java/com/pengxh/pusher/
 │       │   ├── PusherApplication.kt             # 应用入口，初始化 KV 存储
-│       │   ├── ui/
-│       │   │   ├── PermissionActivity.kt        # 启动页 + 动态权限申请
-│       │   │   ├── MainActivity.kt              # 相机/编码/推流/对讲/录制调度（状态机中枢）
-│       │   │   └── ParameterConfigDialog.kt     # SIP 参数配置弹窗（自动填充设备序列号）
-│       │   └── utils/
-│       │       ├── NetworkHelper.kt             # 本机 IPv4 地址获取
-│       │       └── MP4Wrapper.kt                # MediaMuxer 封装（H.264/H.265 + AAC → MP4）
+│       │   └── MainActivity.kt                  # 权限申请 / 参数配置弹窗 / 相机·编码·推流·对讲·录制调度
 │       └── AndroidManifest.xml                  # 权限声明、入口 Activity
 │
 ├── encoder/                              # 采集与编码库（Java）
@@ -99,6 +93,7 @@ GB28181Pusher/
 │           ├── AacEncoder.java                  # AAC-LC 编码（独立线程，1024 样本/帧）
 │           ├── G711Encoder.java                 # G.711 A/μ 律编码（查表，无状态）
 │           ├── PcmResampler.java                # 48k → 8k 重采样（G.711 分支用）
+│           ├── DropOldestQueue.java             # 队列满时丢弃最旧帧
 │           ├── AudioEncoder.java                # 编码器接口
 │           ├── EncodedAudioCallback.java        # 编码回调（csd-0 定义 + 帧数据 + 错误）
 │           ├── AudioEncoderConfig.java          # 采集 48kHz / 单声道 / 16bit / 20ms 一帧
@@ -108,30 +103,41 @@ GB28181Pusher/
 │   └── src/main/
 │       ├── java/com/pengxh/media/
 │       │   ├── GB28181Pusher.kt                 # 对外 JNI API（单例 object）
-│       │   ├── SipParameter.kt                  # 注册参数
-│       │   ├── SipEventCallback.kt              # 事件回调接口
-│       │   └── IntercomPlayer.kt                # 对讲下行 PCM 播放器（AudioTrack + 缓冲队列）
+│       │   ├── sip/
+│       │   │   ├── SipParameter.kt              # 注册参数
+│       │   │   └── SipEventCallback.kt          # 事件回调接口
+│       │   ├── session/
+│       │   │   ├── SessionCoordinator.kt        # 纯 Kotlin 会话状态机（线程安全，产出 SessionEffect）
+│       │   │   ├── SessionState.kt              # 不可变会话状态（isRegistered/isPushing/isRecording/isIntercomActive）
+│       │   │   └── SessionEffect.kt             # 副作用指令（同步管线 / 注入参数集 / 录制 / 对讲 / 释放）
+│       │   ├── audio/IntercomPlayer.kt          # 对讲下行 PCM 播放器（AudioTrack + 缓冲队列）
+│       │   ├── muxer/MP4Wrapper.kt              # MediaMuxer 封装（H.264/H.265 + AAC → MP4）
+│       │   └── utils/
+│       │       ├── NetworkHelper.kt             # 本机 IPv4 地址获取（UDP connect 路由探测）
+│       │       └── DeviceId.kt                  # 硬件信息 MD5 → 设备序列号
 │       ├── cpp/
 │       │   ├── CMakeLists.txt                   # 唯一构建脚本，产物 libGB28181Pusher.so
-│       │   ├── GB28181Pusher.cpp                # JNI 入口
-│       │   ├── java_callback.cpp / .hpp         # Java 回调桥
-│       │   ├── eXosip2/ osip2/ osipparser2/     # 第三方头文件
+│       │   ├── jni/                             # JNI 入口 / Java 回调桥 / 参数解析
+│       │   │   ├── GB28181Pusher.cpp
+│       │   │   ├── java_callback.cpp / .hpp
+│       │   │   └── parameter_parser.cpp / .hpp
+│       │   ├── third_party/                     # 第三方头文件与源码
+│       │   │   ├── eXosip2/ osip2/ osipparser2/
+│       │   │   └── pugixml/                     # pugixml.cpp / .hpp（MANSCDP 消息解析）
 │       │   └── src/
-│       │       ├── global_definition.hpp        # 全局常量与结构体
-│       │       ├── logger.cpp / .hpp            # 日志工具
-│       │       ├── pugixml.cpp / .hpp           # XML 解析（MANSCDP 消息）
-│       │       ├── rtp_sender.cpp / .hpp        # RTP 封包与发送
+│       │       ├── common/                      # global_definition.hpp / logger / ring_buffer / worker_thread
 │       │       ├── video/frame_splitter.*       # 格式探测 / AVCC→AnnexB / H.264·H.265 NALU 拆分
 │       │       ├── audio/                       # G.711 编解码 / 音频接收 / 环形缓冲（256KB）
 │       │       ├── muxer/                       # PS 封装 / PES·系统头·PSM 构建
+│       │       ├── transport/rtp_sender.*       # RTP 封包与发送
 │       │       └── sip/
-│       │           ├── sip_manager.cpp          # 总控
-│       │           ├── register_manager.cpp     # 注册状态机
-│       │           ├── heartbeat_manager.cpp    # 心跳线程
-│       │           ├── stream_manager.cpp       # 推流与对讲会话管理
-│       │           ├── event_dispatcher.cpp     # eXosip 事件分发
-│       │           ├── sip_context.cpp          # eXosip 上下文（TCP 5060 监听）
-│       │           ├── utils/                   # 响应发送 / SDP 解析 / 状态码 / 参数解析 / XML 构建 / 工作线程
+│       │           ├── sip_manager.*            # 总控与事件循环
+│       │           ├── register_manager.*       # 注册状态机
+│       │           ├── heartbeat_manager.*      # 心跳线程
+│       │           ├── stream_manager.*         # 推流与对讲会话管理
+│       │           ├── event_dispatcher.*       # eXosip 事件分发
+│       │           ├── sip_context.*            # eXosip 上下文（TCP 5060 监听）
+│       │           ├── utils/                   # 响应发送 / SDP 解析 / 状态码 / XML 构建
 │       │           └── handlers/                # 注册 / 呼叫 / 消息 / 默认 事件处理器
 │       └── jniLibs/<abi>/                       # 预编译 so（osipparser2 / osip2 / eXosip2）
 │
@@ -152,7 +158,7 @@ GB28181Pusher/
 | JDK                       | 17                                     |
 | NDK                       | 21.4.7075529                           |
 | CMake                     | 3.22.1                                 |
-| C++ 标准                    | C++14                                  |
+| C++ 标准                    | C++17                                  |
 | minSdk                    | 26（Android 8.0）                        |
 | targetSdk / compileSdk    | 36                                     |
 | 支持架构                      | armeabi-v7a / arm64-v8a / x86 / x86_64 |
@@ -194,7 +200,7 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
     - 服务器账号（SIP 服务器 ID）
     - 域 ID（服务器域）
     - 设备 ID（国标设备编码）
-   - 设备名称、密码、经度、纬度
+    - 设备名称、密码、经度、纬度
 4. 点击「国标注册」完成设备注册（未配置参数时会先弹出配置框，配置完成后自动注册）
 5. 平台侧下发拉流 / 对讲信令后，自动开始推流 / 对讲
 6. 「本地录像」开关可随时启停本地 MP4 录制：**不依赖注册与推流**，勾选即开录，取消即封口
@@ -206,18 +212,18 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
 
 注册参数由 `SipParameter` 描述（`com.pengxh.media.SipParameter`）：
 
-| 字段                       | 说明                                 |
-|--------------------------|------------------------------------|
-| `localHost`              | 本地 IP（由 `NetworkHelper` 自动获取，无需填写） |
-| `serverHost`             | SIP 服务器 IP                         |
-| `serverPort`             | SIP 服务器端口                          |
-| `serverCode`             | SIP 服务器账号                          |
-| `serverDomain`           | SIP 服务器域                           |
-| `deviceCode`             | 设备国标编码（20 位）                       |
-| `serialNumber`           | 设备序列号（由硬件信息 MD5 自动生成）              |
-| `deviceName`             | 设备名称                               |
-| `password`               | 认证密码                               |
-| `longitude` / `latitude` | 经度 / 纬度                            |
+| 字段                       | 说明                                    |
+|--------------------------|---------------------------------------|
+| `localHost`              | 本地 IP（注册时由 `NetworkHelper` 自动生成，无需填写） |
+| `serverHost`             | SIP 服务器 IP                            |
+| `serverPort`             | SIP 服务器端口                             |
+| `serverCode`             | SIP 服务器账号                             |
+| `serverDomain`           | SIP 服务器域                              |
+| `deviceCode`             | 设备国标编码（20 位）                          |
+| `serialNumber`           | 设备序列号（由硬件信息 MD5 自动生成，无需填写）            |
+| `deviceName`             | 设备名称                                  |
+| `password`               | 认证密码                                  |
+| `longitude` / `latitude` | 经度 / 纬度                               |
 
 参数经 Gson 序列化后保存在本地 KV（key = `sip_parameter`），下次启动自动回显。
 
@@ -225,19 +231,19 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
 
 ### 国标库（`com.pengxh.media.GB28181Pusher`）
 
-| 方法                                          | 说明                                                           |
-|---------------------------------------------|--------------------------------------------------------------|
-| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                                       |
-| `unregister()`                              | 注销                                                           |
-| `setVideoCodec(codecType)`                  | 设置视频编码格式：`"H264"` / `"H265"`，需在注册/起流前调用                      |
-| `setVideoParameterSets(csd0, csd1)`         | 预注入视频参数集：H.264 传 `[SPS][PPS]`；H.265 传 `[VPS][SPS]` + `[PPS]` |
-| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送视频帧，**推荐**：直传 MediaCodec 输出 `ByteBuffer`，少一次拷贝             |
-| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送视频帧（`ByteArray`，**已废弃**，JNI 需整体拷贝）                         |
-| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM（`ShortArray`），Native 侧编码为 G.711μ                    |
-| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码的 G.711 数据（`ByteArray`），直接封装                            |
-| `setAudioOutput(needG711)`                  | 是否回调下行**原始 G.711 裸流**（`onRawAudioReceived`）；解码后 PCM 始终回调     |
-| `releaseMuxer()`                            | 释放 PS 封装器（注销 / 注册失败时调用，清空参数集缓存与 PS 输出回调）                     |
-| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                                         |
+| 方法                                          | 说明                                                                                           |
+|---------------------------------------------|----------------------------------------------------------------------------------------------|
+| `register(parameter, callback)`             | 注册到国标平台（若已注册，内部先注销再注册）                                                                       |
+| `unregister()`                              | 注销                                                                                           |
+| `setVideoCodec(codecType)`                  | 设置视频编码格式：`"H264"` / `"H265"`，需在注册/起流前调用                                                      |
+| `setVideoParameterSets(csd0, csd1)`         | 预注入视频参数集：H.264 传 `[SPS][PPS]`；H.265 传 `[VPS][SPS]` + `[PPS]`                                 |
+| `pushVideoFrameBuffer(buffer, size, ptsUs)` | 推送视频帧，**推荐**：直传 MediaCodec 输出 `ByteBuffer`，比 `ByteArray` 版本少一次 Java→JNI 拷贝（JNI 内仍会拷贝一次到本地缓冲） |
+| `pushVideoFrameBytes(bytes, ptsUs)`         | 推送视频帧（`ByteArray`，**已废弃**，JNI 需整体拷贝）                                                         |
+| `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM（`ShortArray`），Native 侧编码为 G.711μ                                                    |
+| `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码的 G.711 数据（`ByteArray`），直接封装                                                            |
+| `setAudioOutput(needG711)`                  | 是否回调下行**原始 G.711 裸流**（`onRawAudioReceived`）；解码后 PCM 始终回调                                     |
+| `releaseMuxer()`                            | 释放 PS 封装器（注销 / 注册失败时调用，清空参数集缓存与 PS 输出回调）                                                     |
+| `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                                                                         |
 
 > `.so` 加载顺序不可调整：`osipparser2` → `osip2` → `eXosip2` → `GB28181Pusher`。
 
@@ -274,7 +280,8 @@ interface SipEventCallback {
 val config = VideoEncoderConfig.Builder()
     .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
     .setWidth(720).setHeight(1280)
-    .setFrameRate(25).setBitrate(2_500_000).setIFrameInterval(1)
+    .setFrameRate(25).setBitrate(2_500_000)
+    .setIFrameInterval(1)
     .build()
 
 val watermark = WatermarkFilter().apply {
@@ -406,8 +413,6 @@ GB28181Pusher.setAudioOutput(needG711 = true)   // 额外回调原始 G.711 裸�
 | 取消勾选（推流中）      | true      | → false     | 继续     | 继续     | **封口**   | 继续       |
 | 取消勾选（未推流）      | false     | → false     | **停止** | **停止** | **封口**   | —        |
 
-完整矩阵、典型场景走线与数据流见 `状态机设计说明.md`。
-
 ### 用法
 
 ```kotlin
@@ -447,30 +452,43 @@ syncMediaPipeline()
 
 ## 事件码说明
 
-`onEventReceived` 回传的事件码（完整码表见 `pusher/src/main/cpp/src/sip/utils/state_code.cpp`）：
+`onEventReceived` 回传的事件码（完整码表见 `pusher/src/main/cpp/src/sip/utils/state_code.cpp`）。
 
-| 码值     | 含义          | 示例应用处理                                                                        |
-|--------|-------------|-------------------------------------------------------------------------------|
-| `1000` | 注册成功        | 按钮切换为「注销流媒体」                                                                  |
-| `201`  | 注销成功        | `isPushing = false` → `syncMediaPipeline()`；停对讲；`releaseMuxer()`              |
-| `2100` | 开始推流        | `isPushing = true` → `injectFrameConfig()` 预注入参数集 → `syncMediaPipeline()`     |
-| `2101` | 停止推流        | `isPushing = false` → `syncMediaPipeline()`；停对讲                               |
-| `2107` | 收到 BYE，停止推流 | 同 `2101`                                                                      |
-| `2200` | 开始接收音频      | 先 `stopIntercomAudio()`，再创建 `IntercomPlayer` 并 `start()`                      |
-| `2201` | 停止接收音频      | `IntercomPlayer.stop()`                                                       |
-| `408`  | 请求超时        | 视为注册失败：`isPushing = false` → `syncMediaPipeline()` + `releaseMuxer()` + 复位 UI |
-| `0`    | 未知 / 异常事件   | 同 `408`                                                                       |
-| `2001` | 发送注册请求失败    | 同 `408`                                                                       |
-| `2003` | 发送认证注册失败    | 同 `408`                                                                       |
-| `2007` | 注册已过期       | 同 `408`                                                                       |
+示例应用把事件码交给纯 Kotlin 的 `SessionCoordinator.onSipEvent(code)`：它更新不可变 `SessionState`，
+并返回一组 `SessionEffect`（`SyncMediaPipeline` / `InjectVideoParameterSets` / `StartRecording` /
+`StopRecording` / `StartIntercom` / `StopIntercom` / `ReleaseMuxer`），由
+`MainActivity.executeEffect()`
+逐条执行。协调器内部加锁串行化状态迁移，读侧无锁，可从任意线程调用。
+
+| 码值     | 含义        | SessionCoordinator 产出的 SessionEffect / 状态变更                                                            |
+|--------|-----------|--------------------------------------------------------------------------------------------------------|
+| `1000` | 注册成功      | `isRegistered = true`，无副作用；按钮切换为「注销流媒体」                                                                |
+| `201`  | 注销成功      | 复位 `isRegistered / isPushing / isIntercomActive`；`SyncMediaPipeline` + `StopIntercom` + `ReleaseMuxer` |
+| `2100` | 开始推流      | `isPushing = true`；`SyncMediaPipeline` → `InjectVideoParameterSets`（先同步管线，再预注入参数集）                     |
+| `2101` | 停止推流      | `isPushing = false, isIntercomActive = false`；`SyncMediaPipeline` + `StopIntercom`                     |
+| `2200` | 开始接收音频    | `isIntercomActive = true`；`StopIntercom` → `StartIntercom`（先停旧播放器，再新建并启动）                              |
+| `2201` | 停止接收音频    | `isIntercomActive = false`；`StopIntercom`                                                              |
+| `408`  | 请求超时      | 同 `201`（视为注册失败）                                                                                        |
+| `0`    | 未知 / 异常事件 | 同 `201`                                                                                                |
+| `2001` | 发送注册请求失败  | 同 `201`                                                                                                |
+| `2003` | 发送认证注册失败  | 同 `201`                                                                                                |
+| `2007` | 注册已过期     | 同 `201`                                                                                                |
+| `3005` | 配置参数无效    | 同 `201`（Native 解析 `SipParameter` 失败时发出）                                                                |
 
 > 所有"停止类"事件（2101 / 201 / 408 等）都只复位 `isPushing`，**不停止录制**：
-> `syncMediaPipeline()` 按 `isPushing || isRecording` 决定是否真的停编码/录音。
+> `SyncMediaPipeline` 按 `isPushing || isRecording` 决定是否真的停编码/录音。
+>
+> 收到平台 BYE 时，`CallHandler` → `StreamManager::call_closed` → `stop_push_stream(true)` 直接回调
+`2101`；
+> `state_code.cpp` 中的 `2107` 仅为码表预留，运行时不会发出。
+>
+> 网络变化（Wi-Fi / 蜂窝切换）时，`MainActivity` 通过 `ConnectivityManager.NetworkCallback`
+> 在 1s 去抖后，若当前处于已注册状态则自动重新注册（`reRegistering` 防重入）。
 
 其余区间：
 
 - `1xx`–`6xx`：SIP 标准响应码
-- `1000`–`1099`：eXosip2 事件类型
+- `1000`：注册成功回调码；`1000`–`1099` 其余为 eXosip2 事件类型区间
 - `1100`–`1199`：osip2 返回码
 - `2000`–`2099`：注册相关错误
 - `2100`–`2199`：媒体流相关
@@ -530,7 +548,7 @@ syncMediaPipeline()
 Native 侧先探测视频帧数据格式：
 
 - **AnnexB**（起始码 `00 00 00 01` / `00 00 01`）：直接使用
-- **AVCC**（长度前缀）：调用 `frame_splitter::avcc_to_annex_b()` 转为 AnnexB
+- **AVCC**（长度前缀）：调用 `frame_splitter::avcc_to_annexB()` 转为 AnnexB
 - 其他：丢弃该帧
 
 > ⚠️ 因此业务层**无需关心**编码器输出的是 AnnexB 还是 AVCC，Native 侧已统一处理。
@@ -538,7 +556,9 @@ Native 侧先探测视频帧数据格式：
 #### 5.2 时间戳转换
 
 ```cpp
-uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+// GB28181Pusher.cpp: us_to_90k()，保留亚毫秒余量
+uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90
+                   + static_cast<uint64_t>(pts_us % 1000) * 90 / 1000;
 ```
 
 > ⚠️ **强制要求**：GB/T 28181-2016 规定必须使用 90kHz 时间基准，否则收流端无法解码导致无画面。
@@ -587,7 +607,9 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 #### 6.2 时间戳转换
 
 ```cpp
-uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
+// GB28181Pusher.cpp: us_to_90k()，保留亚毫秒余量
+uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90
+                   + static_cast<uint64_t>(pts_us % 1000) * 90 / 1000;
 ```
 
 > ⚠️ **同步关键**：90kHz 时间基准是保证音画同步的核心要求。
@@ -606,7 +628,7 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90;
 
 #### 7.2 分片策略
 
-阈值定义见 `global_definition.hpp`：
+阈值定义见 `pusher/src/main/cpp/src/common/global_definition.hpp`：
 
 | 常量                           | 值    | 说明                 |
 |------------------------------|------|--------------------|
@@ -705,6 +727,5 @@ Android 8 / API 26 编译）。
 
 ## 参考文档
 
-- `状态机设计说明.md`：本地录制 / 推流双会话状态机（设计语义、状态转换矩阵、典型场景、数据流、关键实现细节）
 - `SIP指令.md`：SIP 信令交互示例（Catalog、DeviceInfo、DeviceStatus、DeviceControl、Broadcast 等）
-- `share/Android 端GB28181推流与语音对讲技术详解.md`：完整技术详解
+- `share/Android端GB28181推流与语音对讲技术详解.md`：完整技术详解
