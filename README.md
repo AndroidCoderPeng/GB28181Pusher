@@ -42,7 +42,7 @@
 - **本地录制链路**：编码帧 + AAC 帧 → `MP4Wrapper`（MediaMuxer）→ MP4 文件
 
 > 推流与录制是两条**互相独立**的会话：推流由 SIP 信令（2100 / 2101 / 注销 / 失败）控制，
-> 录制由 UI 开关控制，编码与录音的生命周期 = 推流 ∪ 录制。详见 `状态机设计说明.md`。
+> 录制由 UI 开关控制，编码与录音的生命周期 = 推流 ∪ 录制。详见下文[本地录制](#本地录制)。
 
 ## 功能特性
 
@@ -142,7 +142,6 @@ GB28181Pusher/
 │       └── jniLibs/<abi>/                       # 预编译 so（osipparser2 / osip2 / eXosip2）
 │
 ├── share/                                # 技术详解文档
-├── 状态机设计说明.md                        # 本地录制 / 推流 双会话状态机设计
 ├── SIP指令.md                             # SIP 信令交互示例
 ├── build_osip2.sh / build_exosip2.sh     # 第三方依赖交叉编译脚本
 └── build_libyuv.sh / build_x264.sh
