@@ -5,7 +5,9 @@ import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaFormat
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -74,6 +76,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     private val mainHandler = Handler(Looper.getMainLooper())
     private val connectivityManager by lazy { getSystemService(ConnectivityManager::class.java) }
     private var reRegistering = false
+    private var lastLinkSignature: String? = null
+    private var lastCapabilitiesSignature: String? = null
 
     private var sipParameter: SipParameter? = null
     private var pendingRegister = false
@@ -183,7 +187,63 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            Log.d(kTag, "网络可用: $network")
             scheduleRegister()
+        }
+
+        override fun onLost(network: Network) {
+            // VPN 断开、默认网络被移除时触发；与 onAvailable 由 scheduleRegister 去抖合并
+            Log.d(kTag, "网络丢失: $network")
+            scheduleRegister()
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, prop: LinkProperties) {
+            // VPN 重连/接口地址、DNS、MTU 变化，但默认 Network 对象可能不变，必须靠 LinkProperties 捕获才能重新取址、重注册
+            val signature = linkSignature(prop)
+            if (signature == lastLinkSignature) {
+                return
+            }
+            lastLinkSignature = signature
+            Log.d(kTag, "LinkProperties 变化: iface=${prop.interfaceName}, mtu=${mtu(prop)}")
+            scheduleRegister()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            // VPN 连接/断开时 TRANSPORT_VPN、VALIDATED 等能力会变化；用签名去重，避免联网能力抖动导致重复重注册
+            val signature = capabilitiesSignature(capabilities)
+            if (signature == lastCapabilitiesSignature) {
+                return
+            }
+            lastCapabilitiesSignature = signature
+            Log.d(kTag, "NetworkCapabilities 变化: $signature")
+            scheduleRegister()
+        }
+    }
+
+    private fun mtu(linkProperties: LinkProperties): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            linkProperties.mtu
+        } else {
+            -1
+        }
+    }
+
+    private fun linkSignature(linkProperties: LinkProperties): String {
+        return buildString {
+            append(linkProperties.interfaceName ?: "")
+            append('|').append(mtu(linkProperties))
+            append('|').append(linkProperties.linkAddresses.joinToString {
+                it.address.hostAddress ?: ""
+            })
+            append('|').append(linkProperties.dnsServers.joinToString { it.hostAddress ?: "" })
+        }
+    }
+
+    private fun capabilitiesSignature(capabilities: NetworkCapabilities): String {
+        return buildString {
+            append(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+            append('|').append(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+            append('|').append(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
         }
     }
 
