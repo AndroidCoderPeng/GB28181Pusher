@@ -61,6 +61,11 @@
 - 本地 MP4 录制（与推流解耦）：H.264 / H.265 + AAC-LC 封装为 MP4，可纯本地录制、也可边推边录
 - 音频上行双分支：G.711 μ/A 律（给推流）+ AAC-LC（给本地录制），一次采集两条分支互不阻塞
 - 下行音频双通道输出（解码后 PCM / 原始 G.711 裸流），可通过 `setAudioOutput()` 按需开关
+- 网络变化自动重注册（VPN / Wi-Fi / 蜂窝切换）：监听 `ConnectivityManager` 的
+  `onAvailable` / `onLost` / `onLinkPropertiesChanged` / `onCapabilitiesChanged`，以接口·地址·DNS·MTU·能力
+  签名去重 + 1s 去抖，捕获 VPN 连接/断开/重连后自动重新取址并注册
+- UDP 推流动态 MTU 分片：按当前网络 MTU 动态调整 PES 分片上限（`setNetworkMtu()`），
+  适配 VPN / 私网较小 MTU，避免 UDP 包超 MTU 被 IP 分片导致花屏/卡顿/对讲断续（详见「PES 包 RTP 分片处理」）
 
 ## 工程结构
 
