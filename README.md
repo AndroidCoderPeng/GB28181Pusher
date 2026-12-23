@@ -241,6 +241,7 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
 | `pushAudioOriginalFrame(pcm, ptsUs)`        | 推送原始 PCM（`ShortArray`），Native 侧编码为 G.711μ                                                    |
 | `pushAudioEncodedFrame(data, ptsUs)`        | 推送已编码的 G.711 数据（`ByteArray`），直接封装                                                            |
 | `setAudioOutput(needG711)`                  | 是否回调下行**原始 G.711 裸流**（`onRawAudioReceived`）；解码后 PCM 始终回调                                     |
+| `setNetworkMtu(mtu)`                        | 设置当前网络 MTU（字节），用于 UDP 推流时动态调整 PES 分片上限；`≤0` 或极小值回退默认 1300（详见「PES 包 RTP 分片处理」）         |
 | `releaseMuxer()`                            | 释放 PS 封装器（注销 / 注册失败时调用，清空参数集缓存与 PS 输出回调）                                                     |
 | `shutdown()`                                | 销毁并回收所有资源（App 销毁时调用）                                                                         |
 
@@ -623,20 +624,35 @@ uint64_t pts_90kHz = static_cast<uint64_t>(pts_us / 1000) * 90
 
 #### 7.1 MTU 限制适配
 
-受 RTP MTU 限制（约 1400 字节），需对较大的 PES 包进行分片。
+受 RTP MTU 限制（约 1400 字节），需对较大的 PES 包进行分片。走 VPN / 私网隧道时实际 MTU 常小于 1500，
+若仍按公网默认值分片，UDP 包会超过隧道 MTU 被 IP 分片，丢任一片即导致 PS 包不完整、花屏/卡顿。
+因此 PES 分片上限按当前网络 MTU 动态计算（`PsMuxer::set_network_mtu()`，由 `GB28181Pusher.setNetworkMtu()` 传入，
+示例应用在 `ConnectivityManager.NetworkCallback` 及注册前同步）：
+
+```
+max_pes_payload = min(max(0, min(mtu, 1500) - 112), 1300)
+```
+
+其中 `112` 为关键帧最坏情况协议头开销：IP(20) + UDP(8) + RTP(12) + PS Pack(14) + SystemHeader(20) +
+PSM(24) + PES(14)。该值用 `std::atomic<size_t>` 存储，写侧（网络变化）与读侧（封装线程）无锁同步。
+当 `mtu ≤ 0`（含 API<29 取不到 MTU）或 `min(mtu,1500) - 112 < 100`（MTU 过小）时回退默认 1300，
+避免 chunk_size 为 0 导致分片死循环。
+
+> 说明：TCP 推流由 TCP 自身分段，不受此 MTU 分片影响；动态阈值仅收紧不放宽，始终 ≤ 1300，
+> 保证 PS 包 ≤ `MAX_RTP_PAYLOAD`(1400)、RTP 包 ≤ `MAX_RTP_PACKET`(1412)，不触碰固定发送缓冲。
 
 #### 7.2 分片策略
 
-阈值定义见 `pusher/src/main/cpp/src/common/global_definition.hpp`：
+默认值与上限定义见 `pusher/src/main/cpp/src/common/global_definition.hpp`（实际分片阈值由 7.1 的动态值决定）：
 
 | 常量                           | 值    | 说明                 |
 |------------------------------|------|--------------------|
-| `MAX_PES_PAYLOAD_PER_PACKET` | 1300 | 单个 RTP 包内 PES 负载上限 |
+| `MAX_PES_PAYLOAD_PER_PACKET` | 1300 | 单个 RTP 包内 PES 负载上限（默认 / 最大值） |
 | `MAX_RTP_PAYLOAD`            | 1400 | 单个 PS 包最大尺寸        |
 | `MAX_RTP_PACKET`             | 1412 | 完整 RTP 包最大长度       |
 
-- **PES 负载 ≤ 1300 字节**：直接作为单个 RTP 包发送
-- **PES 负载 > 1300 字节**：按 RFC 3984 / GB/T 28181-2016 规范分片封装；系统头 / PSM 贯穿每一片，
+- **PES 负载 ≤ max_pes_payload**：直接作为单个 RTP 包发送
+- **PES 负载 > max_pes_payload**：按 RFC 3984 / GB/T 28181-2016 规范分片封装；系统头 / PSM 贯穿每一片，
   末片置 RTP marker 位
 
 #### 7.3 封装传输

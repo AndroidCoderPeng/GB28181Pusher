@@ -9,6 +9,8 @@
 #include <mutex>
 #include <vector>
 
+#include "src/common/global_definition.hpp"
+
 /**
  * PS 的基本单位包括：
  *  - Pack Header（包头）：表明数据块的起始点，包含时间基准（SCR）和多路复用速率。
@@ -28,6 +30,16 @@ public:
 
     PsMuxer &operator=(const PsMuxer &) = delete;
 
+    /**
+     * @brief 设置网络 MTU，单位字节，走 VPN/私网 时，必须设置，否则 RTP/PS 分片按公网默认值硬编码分片导致花屏/卡顿/对讲断续
+     * @param mtu 网络 MTU，单位字节
+     * */
+    void set_network_mtu(int mtu);
+
+    /**
+     * @brief 设置视频编码类型（H.264/H.265）。
+     * @param codec 视频编码类型，支持 "h264" 或 "h265"
+     * */
     void set_video_codec(const std::string &codec);
 
     /**
@@ -74,6 +86,7 @@ public:
     void release();
 
 private:
+    std::atomic<size_t> _max_pes_payload{MAX_PES_PAYLOAD_PER_PACKET};
     bool _is_hevc = false; // 是否为 HEVC 编码
     std::vector<uint8_t> _vps_cache{ };
     std::vector<uint8_t> _sps_cache{ };

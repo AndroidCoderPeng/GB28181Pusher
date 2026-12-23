@@ -188,6 +188,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             Log.d(kTag, "网络可用: $network")
+            syncNetworkMtu()
             scheduleRegister()
         }
 
@@ -205,6 +206,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             }
             lastLinkSignature = signature
             Log.d(kTag, "LinkProperties 变化: iface=${prop.interfaceName}, mtu=${mtu(prop)}")
+            GB28181Pusher.setNetworkMtu(mtu(prop))
             scheduleRegister()
         }
 
@@ -226,6 +228,21 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         } else {
             -1
         }
+    }
+
+    private fun syncNetworkMtu() {
+        val prop = connectivityManager.activeNetwork?.let {
+            connectivityManager.getLinkProperties(it)
+        }
+
+        val mtu = if (prop != null) {
+            mtu(prop)
+        } else {
+            -1
+        }
+
+        GB28181Pusher.setNetworkMtu(mtu)
+        Log.d(kTag, "同步网络 MTU: $mtu")
     }
 
     private fun linkSignature(linkProperties: LinkProperties): String {
@@ -265,6 +282,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         reRegistering = true
         binding.registerButton.isEnabled = false
         lifecycleScope.launch(Dispatchers.IO) {
+            syncNetworkMtu()
             GB28181Pusher.register(parameter, sipEventCallback)
         }
     }
@@ -464,6 +482,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         val isRegistered = sessionCoordinator.currentState.isRegistered
         lifecycleScope.launch(Dispatchers.IO) {
             if (!isRegistered) {
+                syncNetworkMtu()
                 GB28181Pusher.register(parameter, sipEventCallback)
             } else {
                 GB28181Pusher.unregister()

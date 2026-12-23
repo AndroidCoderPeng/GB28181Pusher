@@ -35,6 +35,13 @@ object GB28181Pusher {
     private external fun nativeRegister(parameter: SipParameter, callback: SipEventCallback)
 
     /**
+     * 设置网络 MTU，单位字节，走 VPN/私网 时，必须设置，否则 RTP/PS 分片按公网默认值硬编码分片导致花屏/卡顿/对讲断续
+     *
+     * @param mtu 网络 MTU，单位字节
+     */
+    external fun setNetworkMtu(mtu: Int)
+
+    /**
      * 注销
      */
     external fun unregister()

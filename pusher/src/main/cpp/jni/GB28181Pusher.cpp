@@ -84,6 +84,12 @@ Java_com_pengxh_media_GB28181Pusher_nativeRegister(JNIEnv *env, jobject thiz, jo
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_setNetworkMtu(JNIEnv *env, jobject thiz, jint mtu) {
+    PsMuxer::get()->set_network_mtu(mtu);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_unregister(JNIEnv *env, jobject thiz) {
     std::shared_ptr<SipManager> mgr;
     {
