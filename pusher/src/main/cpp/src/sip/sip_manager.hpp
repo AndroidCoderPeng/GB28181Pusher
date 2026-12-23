@@ -16,7 +16,7 @@
 #include "src/sip/heartbeat_manager.hpp"
 #include "src/sip/register_manager.hpp"
 #include "src/sip/sip_context.hpp"
-#include "src/sip/stream_manager.hpp"
+#include "src/sip/media_session_manager.hpp"
 #include "jni/java_callback.hpp"
 
 class SipManager : public WorkerThread {
@@ -53,7 +53,7 @@ private:
     std::unique_ptr<JavaCallback> _java_callback_ptr = nullptr;
     std::unique_ptr<SipContext> _sip_context_ptr = nullptr;
     std::unique_ptr<RegisterManager> _register_mgr_ptr = nullptr;
-    std::unique_ptr<StreamManager> _stream_manager_ptr = nullptr;
+    std::unique_ptr<MediaSessionManager> _media_session_manager_ptr = nullptr;
     std::unique_ptr<HeartbeatManager> _heartbeat_manager_ptr = nullptr;
     std::unique_ptr<EventDispatcher> _event_dispatcher_ptr = nullptr;
 

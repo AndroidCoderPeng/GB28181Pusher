@@ -8,19 +8,19 @@
 #include "src/sip/handlers/sip_event_handler.hpp"
 #include "src/common/global_definition.hpp"
 
-class StreamManager;
+class MediaSessionManager;
 
 // 呼叫事件域：处理平台的 INVITE（推流/语音广播）及呼叫生命周期事件。
 class CallHandler : public SipEventHandler {
 public:
-    CallHandler(StreamManager *stream_manager, SipEventCallback callback);
+    CallHandler(MediaSessionManager *media_session_manager, SipEventCallback callback);
 
     [[nodiscard]] std::vector<int> handled_event_types() const override;
 
     void handle(eXosip_event_t *event) override;
 
 private:
-    StreamManager *_stream_manager_ptr;
+    MediaSessionManager *_media_session_manager_ptr;
     SipEventCallback _callback;
 
     void handle_call_invite(eXosip_event_t *event);

@@ -51,14 +51,14 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     });
 
     // 初始化流管理器
-    _stream_manager_ptr = std::make_unique<StreamManager>(_sip_context_ptr.get());
-    _stream_manager_ptr->set_event_callback([this](const int code) {
+    _media_session_manager_ptr = std::make_unique<MediaSessionManager>(_sip_context_ptr.get());
+    _media_session_manager_ptr->set_event_callback([this](const int code) {
         _java_callback_ptr->on_sip_event_to_java(code);
     });
-    _stream_manager_ptr->set_pcm_callback([this](int16_t *pcm, size_t samples) {
+    _media_session_manager_ptr->set_pcm_callback([this](int16_t *pcm, size_t samples) {
         _java_callback_ptr->on_pcm_data_to_java(pcm, samples);
     });
-    _stream_manager_ptr->set_g711_callback([this](uint8_t *g711, size_t len, int type) {
+    _media_session_manager_ptr->set_g711_callback([this](uint8_t *g711, size_t len, int type) {
         _java_callback_ptr->on_g711_data_to_java(g711, len, type);
     });
 
@@ -77,9 +77,9 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
     };
     handlers.emplace_back(std::make_shared<RegistrationHandler>(_register_mgr_ptr.get()));
     handlers.emplace_back(std::make_shared<MessageHandler>(_sip_context_ptr.get(),
-                                                           _stream_manager_ptr.get(),
+                                                           _media_session_manager_ptr.get(),
                                                            error_callback));
-    handlers.emplace_back(std::make_shared<CallHandler>(_stream_manager_ptr.get(),
+    handlers.emplace_back(std::make_shared<CallHandler>(_media_session_manager_ptr.get(),
                                                         error_callback));
     handlers.emplace_back(std::make_shared<DefaultHandler>());
     _event_dispatcher_ptr = std::make_unique<EventDispatcher>(std::move(handlers));
@@ -203,11 +203,11 @@ void SipManager::shutdown() {
     stop();
 
     // 先停掉音频接收/推流线程，再清回调，避免清空后仍被调用
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->reset();
-        _stream_manager_ptr->set_event_callback({ });
-        _stream_manager_ptr->set_pcm_callback({ });
-        _stream_manager_ptr->set_g711_callback({ });
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->reset();
+        _media_session_manager_ptr->set_event_callback({ });
+        _media_session_manager_ptr->set_pcm_callback({ });
+        _media_session_manager_ptr->set_g711_callback({ });
     }
 
     // 销毁 eXosip 上下文
@@ -227,8 +227,8 @@ void SipManager::shutdown() {
 }
 
 void SipManager::set_audio_output(bool need_g711) {
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->set_audio_output(need_g711);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->set_audio_output(need_g711);
     }
 }
 
@@ -250,7 +250,7 @@ void SipManager::on_logout_success() {
     _heartbeat_manager_ptr->stop();
 
     // 唯一清理入口：停止推流 + 停止音频 + 复位会话状态
-    _stream_manager_ptr->reset();
+    _media_session_manager_ptr->reset();
 
     // 清理eXosip内部的注册事务
     _register_mgr_ptr->clear_registration();

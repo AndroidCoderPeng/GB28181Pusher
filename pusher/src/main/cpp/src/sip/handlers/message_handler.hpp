@@ -13,13 +13,13 @@
 
 class SipContext;
 
-class StreamManager;
+class MediaSessionManager;
 
 // MESSAGE 事件域：处理平台下发的 MESSAGE 消息（Query/Notify/Control），
 // 以及 MESSAGE 的应答与失败上报。
 class MessageHandler : public SipEventHandler {
 public:
-    MessageHandler(SipContext *sip_context, StreamManager *stream_manager,
+    MessageHandler(SipContext *sip_context, MediaSessionManager *media_session_manager,
                    SipEventCallback callback);
 
     [[nodiscard]] std::vector<int> handled_event_types() const override;
@@ -28,7 +28,7 @@ public:
 
 private:
     SipContext *_sip_context_ptr;
-    StreamManager *_stream_manager_ptr;
+    MediaSessionManager *_media_session_manager_ptr;
     SipEventCallback _callback;
 
     // 消息处理

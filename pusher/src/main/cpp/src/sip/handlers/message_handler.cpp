@@ -11,15 +11,15 @@
 #include "src/sip/utils/xml_builder.hpp"
 #include "src/common/logger.hpp"
 #include "src/sip/sip_context.hpp"
-#include "src/sip/stream_manager.hpp"
+#include "src/sip/media_session_manager.hpp"
 
 #define LOG_TAG "JNI-MessageHandler"
 
 MessageHandler::MessageHandler(SipContext *sip_context,
-                               StreamManager *stream_manager,
+                               MediaSessionManager *media_session_manager,
                                SipEventCallback callback)
         : _sip_context_ptr(sip_context),
-          _stream_manager_ptr(stream_manager),
+          _media_session_manager_ptr(media_session_manager),
           _callback(std::move(callback)) {
     Logger::tag(LOG_TAG).i("MessageHandler created");
 }
@@ -329,8 +329,8 @@ void MessageHandler::process_notify_message(const pugi::xml_document &xml) {
         }
 
         Logger::tag(LOG_TAG).i("初始化音频接收器...");
-        if (_stream_manager_ptr) {
-            _stream_manager_ptr->init_audio_receiver(source_id, target_id);
+        if (_media_session_manager_ptr) {
+            _media_session_manager_ptr->init_audio_receiver(source_id, target_id);
         }
     } else {
         Logger::tag(LOG_TAG).w_fmt("不支持的通知类型: %s", cmd_type.c_str());

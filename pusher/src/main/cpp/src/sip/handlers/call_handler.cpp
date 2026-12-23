@@ -5,12 +5,12 @@
 #include "call_handler.hpp"
 
 #include "src/common/logger.hpp"
-#include "src/sip/stream_manager.hpp"
+#include "src/sip/media_session_manager.hpp"
 
 #define LOG_TAG "JNI-CallHandler"
 
-CallHandler::CallHandler(StreamManager *stream_manager, SipEventCallback callback)
-        : _stream_manager_ptr(stream_manager), _callback(std::move(callback)) {
+CallHandler::CallHandler(MediaSessionManager *media_session_manager, SipEventCallback callback)
+        : _media_session_manager_ptr(media_session_manager), _callback(std::move(callback)) {
     Logger::tag(LOG_TAG).i("CallHandler created");
 }
 
@@ -77,8 +77,8 @@ void CallHandler::handle_call_invite(eXosip_event_t *event) {
         }
     }
     box.print();
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->handle_video_invite(event);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->handle_video_invite(event);
     }
 }
 
@@ -92,8 +92,8 @@ void CallHandler::handle_call_answered(eXosip_event_t *event) {
             .add_fmt("呼叫已接听，响应码: %d", response->status_code)
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->handle_audio_answer(event);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->handle_audio_answer(event);
     }
 }
 
@@ -127,8 +127,8 @@ void CallHandler::handle_call_closed(const eXosip_event_t *event) {
             .add("呼叫已结束（收到BYE）")
             .add_fmt("Call ID: %d, Dialog ID: %d", event->cid, event->did)
             .print();
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->call_closed(event->cid);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->call_closed(event->cid);
     }
 }
 
@@ -144,8 +144,8 @@ void CallHandler::handle_call_no_answer(const eXosip_event_t *event) {
             .add("呼叫超时无应答")
             .add_fmt("Call ID: %d", event->cid)
             .print();
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->call_closed(event->cid);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->call_closed(event->cid);
     }
     if (_callback) {
         _callback(1012);
@@ -157,8 +157,8 @@ void CallHandler::handle_call_cancelled(const eXosip_event_t *event) {
             .add("呼叫被取消")
             .add_fmt("Call ID: %d", event->cid)
             .print();
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->call_closed(event->cid);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->call_closed(event->cid);
     }
     if (_callback) {
         _callback(1021);
@@ -166,8 +166,8 @@ void CallHandler::handle_call_cancelled(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_request_failure(const eXosip_event_t *event) {
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->call_closed(event->cid);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->call_closed(event->cid);
     }
     if (!event->response) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
@@ -184,8 +184,8 @@ void CallHandler::handle_call_request_failure(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_server_failure(const eXosip_event_t *event) {
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->call_closed(event->cid);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->call_closed(event->cid);
     }
     if (!event->response) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");
@@ -198,8 +198,8 @@ void CallHandler::handle_call_server_failure(const eXosip_event_t *event) {
 }
 
 void CallHandler::handle_call_global_failure(const eXosip_event_t *event) {
-    if (_stream_manager_ptr) {
-        _stream_manager_ptr->call_closed(event->cid);
+    if (_media_session_manager_ptr) {
+        _media_session_manager_ptr->call_closed(event->cid);
     }
     if (!event->response) {
         Logger::tag(LOG_TAG).e("响应事件但 response 为空");

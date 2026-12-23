@@ -2,22 +2,22 @@
 // Created by pengx on 2026/3/6.
 //
 
-#ifndef GB28181PUSHER_SRC_SIP_STREAM_MANAGER_HPP
-#define GB28181PUSHER_SRC_SIP_STREAM_MANAGER_HPP
+#ifndef GB28181PUSHER_SRC_SIP_MEDIA_SESSION_MANAGER_HPP
+#define GB28181PUSHER_SRC_SIP_MEDIA_SESSION_MANAGER_HPP
 
 #include <mutex>
 
 #include "src/audio/audio_receiver.hpp"
 #include "src/sip/sip_context.hpp"
 
-class StreamManager {
+class MediaSessionManager {
 public:
     using PcmCallback = std::function<void(int16_t *pcm, size_t samples)>;
     using G711Callback = std::function<void(uint8_t *g711, size_t len, int type)>;
 
-    explicit StreamManager(SipContext *context);
+    explicit MediaSessionManager(SipContext *context);
 
-    ~StreamManager() = default;
+    ~MediaSessionManager() = default;
 
     void set_audio_output(bool need_g711) {
         _need_g711.store(need_g711, std::memory_order_relaxed);
@@ -80,4 +80,4 @@ private:
     void release_media_resources();
 };
 
-#endif // GB28181PUSHER_SRC_SIP_STREAM_MANAGER_HPP
+#endif // GB28181PUSHER_SRC_SIP_MEDIA_SESSION_MANAGER_HPP

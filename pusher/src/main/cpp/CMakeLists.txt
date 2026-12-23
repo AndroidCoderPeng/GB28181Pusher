@@ -71,7 +71,7 @@ set(SIP_SOURCES
         src/sip/register_manager.cpp
         src/sip/sip_context.cpp
         src/sip/sip_manager.cpp
-        src/sip/stream_manager.cpp
+        src/sip/media_session_manager.cpp
 )
 
 # 第三方源码（vendored）

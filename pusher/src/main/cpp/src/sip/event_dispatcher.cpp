@@ -11,7 +11,7 @@
 #include "src/common/logger.hpp"
 #include "src/sip/register_manager.hpp"
 #include "src/sip/sip_context.hpp"
-#include "src/sip/stream_manager.hpp"
+#include "src/sip/media_session_manager.hpp"
 
 #define LOG_TAG "JNI-EventDispatcher"
 

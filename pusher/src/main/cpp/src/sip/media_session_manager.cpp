@@ -2,7 +2,7 @@
 // Created by pengx on 2026/3/6.
 //
 
-#include "stream_manager.hpp"
+#include "media_session_manager.hpp"
 
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/state_code.hpp"
@@ -11,13 +11,13 @@
 #include "src/muxer/ps_muxer.hpp"
 #include "src/transport/rtp_sender.hpp"
 
-#define LOG_TAG "JNI-StreamManager"
+#define LOG_TAG "JNI-MediaSessionManager"
 
-StreamManager::StreamManager(SipContext *context) : _sip_context_ptr(context) {
-    Logger::tag(LOG_TAG).i("StreamManager created");
+MediaSessionManager::MediaSessionManager(SipContext *context) : _sip_context_ptr(context) {
+    Logger::tag(LOG_TAG).i("MediaSessionManager created");
 }
 
-void StreamManager::handle_video_invite(eXosip_event_t *event) {
+void MediaSessionManager::handle_video_invite(eXosip_event_t *event) {
     if (!event) {
         Logger::tag(LOG_TAG).w("事件对象为空");
         return;
@@ -132,8 +132,8 @@ void StreamManager::handle_video_invite(eXosip_event_t *event) {
     }
 }
 
-void StreamManager::init_audio_receiver(const std::string &source_id,
-                                        const std::string &target_id) {
+void MediaSessionManager::init_audio_receiver(const std::string &source_id,
+                                              const std::string &target_id) {
     std::lock_guard<std::mutex> lock(_audio_mutex);
 
     if (_audio_receiver_ptr) {
@@ -171,7 +171,7 @@ void StreamManager::init_audio_receiver(const std::string &source_id,
     }
 }
 
-void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
+void MediaSessionManager::handle_audio_answer(const eXosip_event_t *event) {
     if (!event) {
         Logger::tag(LOG_TAG).w("事件对象为空");
         return;
@@ -310,7 +310,7 @@ void StreamManager::handle_audio_answer(const eXosip_event_t *event) {
     _audio_receiver_ptr->start(on_connected, on_data_callback, on_connect_error);
 }
 
-void StreamManager::call_closed(const int cid) {
+void MediaSessionManager::call_closed(const int cid) {
     if (cid == _audio_call_id.load()) {
         Logger::tag(LOG_TAG).i("音频对讲结束");
         stop_receive_audio(true);   // true = 对端先挂
@@ -320,7 +320,7 @@ void StreamManager::call_closed(const int cid) {
     }
 }
 
-bool StreamManager::stop_receive_audio(bool from_peer) {
+bool MediaSessionManager::stop_receive_audio(bool from_peer) {
     Logger::tag(LOG_TAG).i("停止音频接收....");
 
     // 只有确实存在音频接收器时，才走完整停止流程
@@ -351,7 +351,7 @@ bool StreamManager::stop_receive_audio(bool from_peer) {
     return true;
 }
 
-bool StreamManager::stop_push_stream(bool from_peer) {
+bool MediaSessionManager::stop_push_stream(bool from_peer) {
     if (_video_call_id <= 0) {
         return false;
     }
@@ -377,7 +377,7 @@ bool StreamManager::stop_push_stream(bool from_peer) {
     return true;
 }
 
-void StreamManager::reset() {
+void MediaSessionManager::reset() {
     // 静默释放所有媒体资源（不发 BYE、不回调 Java）
     release_media_resources();
 
@@ -387,7 +387,7 @@ void StreamManager::reset() {
     _audio_dialog_id = -1;
 }
 
-void StreamManager::release_audio_receiver() {
+void MediaSessionManager::release_audio_receiver() {
     std::lock_guard<std::mutex> lock(_audio_mutex);
     if (_audio_receiver_ptr) {
         _audio_receiver_ptr->stop();
@@ -396,14 +396,14 @@ void StreamManager::release_audio_receiver() {
     }
 }
 
-void StreamManager::release_video_stream() {
+void MediaSessionManager::release_video_stream() {
     RtpSender::get()->stop();
     PsMuxer::get()->set_ps_muxer_callback({ });
     PsMuxer::get()->reset_session();
     Logger::tag(LOG_TAG).i("视频推流已停止");
 }
 
-void StreamManager::release_media_resources() {
+void MediaSessionManager::release_media_resources() {
     release_video_stream();
     release_audio_receiver();
 }
