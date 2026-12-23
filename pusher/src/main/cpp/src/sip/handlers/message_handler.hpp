@@ -15,7 +15,7 @@ class SipContext;
 
 class StreamManager;
 
-// MESSAGE 事件域：处理平台下发的 MESSAGE 消息（Query/Notify），
+// MESSAGE 事件域：处理平台下发的 MESSAGE 消息（Query/Notify/Control），
 // 以及 MESSAGE 的应答与失败上报。
 class MessageHandler : public SipEventHandler {
 public:
@@ -37,6 +37,8 @@ private:
     void process_query_message(const pugi::xml_document &xml);
 
     void process_notify_message(const pugi::xml_document &xml);
+
+    void process_control_message(const pugi::xml_document &xml);
 };
 
 #endif // GB28181PUSHER_SRC_SIP_HANDLERS_MESSAGE_HANDLER_HPP

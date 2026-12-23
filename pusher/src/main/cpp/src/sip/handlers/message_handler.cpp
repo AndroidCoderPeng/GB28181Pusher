@@ -185,6 +185,8 @@ void MessageHandler::process_message_event(const eXosip_event_t *event) {
         process_query_message(xml);
     } else if (root_name == "Notify") {
         process_notify_message(xml);
+    } else if (root_name == "Control") {
+        process_control_message(xml);
     } else {
         Logger::tag(LOG_TAG).w_fmt("未知的消息类型: %s", root_name.c_str());
     }
@@ -251,7 +253,7 @@ void MessageHandler::process_query_message(const pugi::xml_document &xml) {
             return;
         }
     } else {
-        // ConfigDownload / DeviceControl / PresetQuery 等暂未实现的查询，统一走不支持分支
+        // ConfigDownload / PresetQuery 等暂未实现的查询，统一走不支持分支
         Logger::tag(LOG_TAG).w_fmt("暂不支持的查询类型: %s (SN=%s)", cmd_type.c_str(), sn.c_str());
         return;
     }
@@ -332,5 +334,39 @@ void MessageHandler::process_notify_message(const pugi::xml_document &xml) {
         }
     } else {
         Logger::tag(LOG_TAG).w_fmt("不支持的通知类型: %s", cmd_type.c_str());
+    }
+}
+
+void MessageHandler::process_control_message(const pugi::xml_document &xml) {
+    const pugi::xml_node control_node = xml.child("Control");
+    if (!control_node) {
+        Logger::tag(LOG_TAG).w("XML 中未找到 Control 节点");
+        return;
+    }
+
+    const pugi::xml_node cmd_type_node = control_node.child("CmdType");
+    const pugi::xml_node sn_node = control_node.child("SN");
+    if (!cmd_type_node || !sn_node) {
+        Logger::tag(LOG_TAG).w("缺少必要字段 (CmdType 或 SN)");
+        return;
+    }
+
+    const std::string cmd_type = cmd_type_node.text().as_string();
+    const std::string sn = sn_node.text().as_string();
+    if (cmd_type.empty() || sn.empty()) {
+        Logger::tag(LOG_TAG).w("CmdType 或 SN 为空");
+        return;
+    }
+
+    Logger::tag(LOG_TAG).d_box()
+            .add("收到控制信令")
+            .add_fmt("CmdType: %s", cmd_type.c_str())
+            .add_fmt("SN: %s", sn.c_str())
+            .print();
+
+    if (cmd_type == "DeviceControl") {
+        Logger::tag(LOG_TAG).i("处理设备控制信令");
+    } else {
+        Logger::tag(LOG_TAG).w_fmt("不支持的控制信令类型: %s", cmd_type.c_str());
     }
 }
