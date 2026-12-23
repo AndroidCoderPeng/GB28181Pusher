@@ -118,8 +118,7 @@ GB28181Pusher/
 │       │   ├── audio/IntercomPlayer.kt          # 对讲下行 PCM 播放器（AudioTrack + 缓冲队列）
 │       │   ├── muxer/MP4Wrapper.kt              # MediaMuxer 封装（H.264/H.265 + AAC → MP4）
 │       │   └── utils/
-│       │       ├── NetworkHelper.kt             # 本机 IPv4 地址获取（UDP connect 路由探测）
-│       │       └── DeviceId.kt                  # 硬件信息 MD5 → 设备序列号
+│       │       └── NetworkHelper.kt             # 本机 IPv4 地址获取（UDP connect 路由探测）
 │       ├── cpp/
 │       │   ├── CMakeLists.txt                   # 唯一构建脚本，产物 libGB28181Pusher.so
 │       │   ├── jni/                             # JNI 入口 / Java 回调桥 / 参数解析
@@ -224,7 +223,6 @@ Release 包输出名为 `GB28181Pusher_<yyyyMMdd>_<versionName>.apk`，位于
 | `serverCode`             | SIP 服务器账号                             |
 | `serverDomain`           | SIP 服务器域                              |
 | `deviceCode`             | 设备国标编码（20 位）                          |
-| `serialNumber`           | 设备序列号（由硬件信息 MD5 自动生成，无需填写）            |
 | `deviceName`             | 设备名称                                  |
 | `password`               | 认证密码                                  |
 | `longitude` / `latitude` | 经度 / 纬度                               |

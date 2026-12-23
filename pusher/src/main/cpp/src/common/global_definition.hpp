@@ -5,6 +5,7 @@
 #ifndef GB28181PUSHER_SRC_COMMON_GLOBAL_DEFINITION_HPP
 #define GB28181PUSHER_SRC_COMMON_GLOBAL_DEFINITION_HPP
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <string>

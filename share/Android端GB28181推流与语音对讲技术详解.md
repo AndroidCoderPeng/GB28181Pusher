@@ -381,22 +381,22 @@ Content-Length: 0
 第一条信令为平台向客户端获取设备的详细信息，第二条信令是平台向客户端下发序列号（SN），该序列号与后续所有业务均有关联，需一一对应。
 
 ```xml
-<?xml version="1.0" encoding="GB2312"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <Response>
     <CmdType>DeviceInfo</CmdType>
     <SN>563425</SN>
     <DeviceID>11010800001300021220</DeviceID>
     <DeviceName>M1300021220</DeviceName>
+    <Result>OK</Result>
     <Manufacturer>MobileIPC</Manufacturer>
     <Model>MIPC-1000</Model>
     <Firmware>1.0.0</Firmware>
-    <SerialNumber>c571fa07da3d5df708a4108dc3105565</SerialNumber>
-    <Status>ON</Status>
+    <Channel>1</Channel>
 </Response>
 ```
 
 ```xml
-<?xml version="1.0" encoding="GB2312"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <Response>
     <CmdType>Catalog</CmdType>
     <SN>136164</SN>
@@ -437,7 +437,7 @@ Content-Length: 0
 * 平台回复 200 OK 表示接收成功。
 
 ```xml
-<?xml version="1.0" encoding="GB2312"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <Notify>
     <CmdType>Keepalive</CmdType>
     <SN>1</SN>

@@ -43,7 +43,6 @@ class GB28181PusherInstrumentedTest {
         serverCode = "",
         serverDomain = "",
         deviceCode = "",
-        serialNumber = "",
         deviceName = "",
         password = "",
         longitude = 0.0,

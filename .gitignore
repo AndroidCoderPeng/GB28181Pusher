@@ -1,5 +1,6 @@
 *.iml
-.gradle
+/.codebuddy
+/.gradle
 /.idea
 /.kotlin
 /.workbuddy

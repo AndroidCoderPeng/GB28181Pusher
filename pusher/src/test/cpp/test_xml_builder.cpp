@@ -18,17 +18,19 @@ TEST_CASE(xml_device_status_response) {
 }
 
 TEST_CASE(xml_device_info_response) {
-    const std::string xml = xml_builder::build_device_info("1", "11010800001300021220", "M1300021220",
-                                                         "84315aacb51eb41da3f7b59149e27248");
+    const std::string xml = xml_builder::build_device_info("1",
+                                                           "11010800001300021220",
+                                                           "M1300021220");
     CHECK(xml.find("<CmdType>DeviceInfo</CmdType>") != std::string::npos);
     CHECK(xml.find("<DeviceName>M1300021220</DeviceName>") != std::string::npos);
-    CHECK(xml.find("<SerialNumber>84315aacb51eb41da3f7b59149e27248</SerialNumber>")
-          != std::string::npos);
 }
 
 TEST_CASE(xml_catalog_response) {
-    const std::string xml = xml_builder::build_catalog("465796", "11010800001300021220", "1101080000",
-                                                       116.265794, 39.914264);
+    const std::string xml = xml_builder::build_catalog("465796",
+                                                       "11010800001300021220",
+                                                       "1101080000",
+                                                       116.265794,
+                                                       39.914264);
     CHECK(xml.find("<CmdType>Catalog</CmdType>") != std::string::npos);
     CHECK(xml.find("<SumNum>1</SumNum>") != std::string::npos);
     CHECK(xml.find("<DeviceList Num=\"1\">") != std::string::npos);
