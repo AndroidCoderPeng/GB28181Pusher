@@ -7,6 +7,7 @@ import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 
 class SessionCoordinatorTest {
     @Test
@@ -170,5 +171,31 @@ class SessionCoordinatorTest {
 
         coordinator.reset()
         assertEquals(SessionState(), coordinator.currentState)
+    }
+
+    @Test
+    fun `concurrent transitions never lose updates`() {
+        val coordinator = SessionCoordinator()
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(2)
+        val threads = listOf(
+            Thread {
+                start.await()
+                repeat(2000) { coordinator.onSipEvent(1000) }
+                done.countDown()
+            },
+            Thread {
+                start.await()
+                repeat(2000) { coordinator.setRecording(true) }
+                done.countDown()
+            }
+        )
+        threads.forEach { it.start() }
+        start.countDown()
+        done.await()
+
+        val state = coordinator.currentState
+        assertTrue(state.isRegistered)
+        assertTrue(state.isRecording)
     }
 }
