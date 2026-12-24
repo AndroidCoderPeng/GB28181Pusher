@@ -21,8 +21,8 @@
 namespace {
     // 将微秒时间戳转换为 90kHz 时间戳
     uint64_t us_to_90k(uint64_t pts_us) {
-        const auto x = static_cast<uint64_t>(pts_us / 1000) * 90;
-        const auto y = static_cast<uint64_t>(pts_us % 1000) * 90 / 1000;
+        const auto x = pts_us / 1000 * 90;
+        const auto y = pts_us % 1000 * 90 / 1000;
         return x + y;
     }
 }

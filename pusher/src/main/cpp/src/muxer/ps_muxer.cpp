@@ -16,8 +16,8 @@
 #define LOG_TAG "JNI-PsMuxer"
 
 void PsMuxer::set_network_mtu(int mtu) {
-    constexpr int
-            kMaxProtocolOverhead = 112; // IP(20)+UDP(8)+RTP(12)+PS(14)+SysHdr(20)+PSM(24)+PES(14)
+    // IP(20)+UDP(8)+RTP(12)+PS(14)+SysHdr(20)+PSM(24)+PES(14)
+    constexpr int kMaxProtocolOverhead = 112;
     constexpr int kMinPesPayload = 100;       // 低于此值没有分片意义，按无效 MTU 处理
 
     if (mtu <= 0) {
