@@ -5,19 +5,19 @@
 #include "header_builder.hpp"
 
 namespace header_builder {
-    uint32_t calculate_crc32(const std::vector<uint8_t> &data, size_t length) {
-        uint32_t crc = 0xFFFFFFFF;
-        for (size_t i = 4; i < 4 + length; ++i) {
-            crc ^= data[i];
+    uint32_t calculate_crc32(const uint8_t *data, size_t length) {
+        uint32_t crc = 0xFFFFFFFFu;
+        for (size_t i = 0; i < length; ++i) {
+            crc ^= static_cast<uint32_t>(data[i]) << 24;
             for (int j = 0; j < 8; ++j) {
-                if (crc & 1) {
-                    crc = (crc >> 1) ^ 0xEDB88320;
+                if (crc & 0x80000000u) {
+                    crc = (crc << 1) ^ 0x04C11DB7u;
                 } else {
-                    crc >>= 1;
+                    crc <<= 1;
                 }
             }
         }
-        return crc ^ 0xFFFFFFFF;
+        return crc;
     }
 
     std::vector<uint8_t> build_pes_header(uint8_t stream_id, size_t len, uint64_t pts_90k) {
@@ -93,19 +93,20 @@ namespace header_builder {
 
     std::vector<uint8_t> build_system_header(const uint8_t video_stream_id,
                                              const uint8_t audio_stream_id) {
-        static const uint8_t system_header[] = {
-                0x00, 0x00, 0x01,       // 起始码，固定值
-                0xBB,                   // PS流ID，固定值
-                0x00, 0x10,             // 00 10：'系统头'后续长度=16字节
-                0x80,                   // 1000 0000，系统头标志，第1位marker_bit=1，按规范固定
-                0x04, 0xFF, 0xFF,       // 最大码率（0x04FFFF），主流GB推流模板，单位50字节/秒
-                0xE0, 0x07, 0xC0, 0x0F, // 预留字段
-                video_stream_id,        // 视频stream_id（0xE0-0xEF）
-                0x20, 0x00,             // 视频buffer bound（0x2000，约1MB）
-                audio_stream_id,        // 音频stream_id（0xC0-0xDF）
-                0x01, 0x00              // 音频buffer bound（0x0100，约32KB）
+        // 标准 System Header 总长 18 字节：
+        // 4 字节起始码 + 2 字节长度(0x000C) + 12 字节内容
+        const std::vector<uint8_t> system_header = {
+                0x00, 0x00, 0x01,       // 起始码
+                0xBB,                   // system_header_start_code
+                0x00, 0x0C,             // header_length = 12
+                0x80, 0x1E, 0xFF,       // marker + rate_bound(0x0F7F) + marker
+                0xFE,                   // audio_bound=0x3F, fixed_flag=1, CSPS_flag=0
+                0xE1,                   // audio_lock=1, video_lock=1, marker=1, video_bound=1
+                0x7F,                   // packet_rate_restriction=0, reserved=1111111
+                video_stream_id, 0xE0, 0xD8, // 视频流：marker=11, scale=1, bound=0x0D8
+                audio_stream_id, 0xC0, 0x20  // 音频流：marker=11, scale=0, bound=0x020
         };
-        return {system_header, system_header + sizeof(system_header)};
+        return system_header;
     }
 
     std::vector<uint8_t> build_ps_map(const uint8_t video_stream_type,
@@ -170,8 +171,8 @@ namespace header_builder {
         psm[length_pos] = (psm_length >> 8) & 0xFF;
         psm[length_pos + 1] = psm_length & 0xFF;
 
-        // CRC32校验【4字节】(从 PS Map ID 之后到 CRC 之前的所有字节)
-        uint32_t crc = calculate_crc32(psm, crc_pos - 4);
+        // CRC32 覆盖 program_stream_map_version 到 ES map 结束（psm[6 .. crc_pos-1]），不包含 psm_length 字段 psm[4..5]
+        uint32_t crc = calculate_crc32(psm.data() + 6, crc_pos - 6);
         psm[crc_pos] = (crc >> 24) & 0xFF;
         psm[crc_pos + 1] = (crc >> 16) & 0xFF;
         psm[crc_pos + 2] = (crc >> 8) & 0xFF;
@@ -194,35 +195,36 @@ namespace header_builder {
         auto scr_ext = 0; // SCR extension，通常为 0
         // byte[4]:  '0100' + scr[32:30] + '1' + scr[29:28]
         ps_header[4] = 0x40                    // '0100 0000' 起始标记
-                | ((scr >> 27) & 0x38)    // scr[32:30] 移到 bit[5: 3]
-                | 0x04                     // marker_bit = 1 在 bit[2]
-                | ((scr >> 28) & 0x03);   // scr[29:28] 移到 bit[1:0]
+                       | ((scr >> 27) & 0x38)    // scr[32:30] 移到 bit[5: 3]
+                       | 0x04                     // marker_bit = 1 在 bit[2]
+                       | ((scr >> 28) & 0x03);   // scr[29:28] 移到 bit[1:0]
 
         // byte[5]: scr[27:20]
         ps_header[5] = (scr >> 20) & 0xFF;
 
         // byte[6]: scr[19:15] + '1' + scr[14:13]
         ps_header[6] = ((scr >> 12) & 0xF8)   // scr[19:15] 移到 bit[7:3]
-                | 0x04                    // marker_bit = 1 在 bit[2]
-                | ((scr >> 13) & 0x03);   // scr[14:13] 移到 bit[1:0]
+                       | 0x04                    // marker_bit = 1 在 bit[2]
+                       | ((scr >> 13) & 0x03);   // scr[14:13] 移到 bit[1:0]
 
         // byte[7]:  scr[12:5]
         ps_header[7] = (scr >> 5) & 0xFF;
 
         // byte[8]: scr[4:0] + '1' + scr_ext[8:7]
         ps_header[8] = ((scr << 3) & 0xF8)    // scr[4:0] 移到 bit[7:3]
-                | 0x04                    // marker_bit = 1 在 bit[2]
-                | ((scr_ext >> 7) & 0x03); // scr_ext[8:7] 移到 bit[1:0]
+                       | 0x04                    // marker_bit = 1 在 bit[2]
+                       | ((scr_ext >> 7) & 0x03); // scr_ext[8:7] 移到 bit[1:0]
 
         // byte[9]: scr_ext[6:0] + '1'
         ps_header[9] = ((scr_ext << 1) & 0xFE) // scr_ext[6:0] 移到 bit[7:1]
-                | 0x01;                    // marker_bit = 1 在 bit[0]
+                       | 0x01;                    // marker_bit = 1 在 bit[0]
 
-        // 码流率，直接用最大值模板，提高兼容性
-        ps_header[10] = 0xFF;
-        ps_header[11] = 0xFF;
-        ps_header[12] = 0xFC;
-        ps_header[13] = 0x00;
+        // 码流率(22位) + marker(2位) + reserved(5位全1) + pack_stuffing_length(3位)
+        constexpr uint32_t kProgramMuxRate = 0x6270;
+        ps_header[10] = static_cast<uint8_t>((kProgramMuxRate >> 14) & 0xFF);
+        ps_header[11] = static_cast<uint8_t>((kProgramMuxRate >> 6) & 0xFF);
+        ps_header[12] = static_cast<uint8_t>(((kProgramMuxRate << 2) & 0xFC) | 0x03);
+        ps_header[13] = 0xF8; // 保留位 11111 + stuffing_length 000
         return ps_header;
     }
 }

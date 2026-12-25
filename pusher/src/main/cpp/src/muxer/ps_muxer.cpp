@@ -87,7 +87,7 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
     NALU *pps_ptr = nullptr;
 
     // 解析NALUs并识别SPS/PPS/IDR
-    for (auto &nalu : nalu_vector) {
+    for (auto &nalu: nalu_vector) {
         if (!nalu.data) {
             continue;
         }
@@ -209,7 +209,7 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
         pes_payload.insert(pes_payload.end(), pps_data, pps_data + pps_size);
 
         // 添加所有IDR帧（带起始码）
-        for (const auto &idr : idr_frames) {
+        for (const auto &idr: idr_frames) {
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), idr.data, idr.data + idr.size);
         }
@@ -225,7 +225,7 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
         // 处理非IDR帧（P/B帧）
         std::vector<uint8_t> pes_payload;
 
-        for (const auto &nalu : other_frames) {
+        for (const auto &nalu: other_frames) {
             // 添加起始码 + NALU payload
             pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
             pes_payload.insert(pes_payload.end(), nalu.data, nalu.data + nalu.size);
@@ -262,9 +262,9 @@ void PsMuxer::build_pes_packet(uint8_t stream_id,
                                size_t len,
                                uint64_t pts_90k,
                                bool is_key_frame) {
-    const size_t max_pes_payload = _max_pes_payload.load();
-    if (max_pes_payload == 0) {
-        Logger::tag(LOG_TAG).e("PES 分片上限为 0，丢弃当前包");
+    const auto max_pes_payload = _max_pes_payload.load();
+    if (payload == nullptr || len == 0 || max_pes_payload == 0) {
+        Logger::tag(LOG_TAG).e("PES 分片上限为 0 或数据为空，丢弃当前包");
         return;
     }
 
@@ -349,7 +349,8 @@ void PsMuxer::build_ps_packet(const uint8_t *payload,
     memcpy(ps_pkt.data() + offset, payload, len);
 
     if (_muxer_callback) {
-        _muxer_callback(ps_pkt.data(), ps_pkt.size(), is_key_frame, pts_90k, is_last);
+        // 参数顺序：ps, length, pts_90k, is_key_frame, is_last
+        _muxer_callback(ps_pkt.data(), ps_pkt.size(), pts_90k, is_key_frame, is_last);
     }
 }
 
@@ -378,7 +379,7 @@ void PsMuxer::cache_parameter_sets(const uint8_t *csd0,
         }
         std::vector<NALU> nalu_vector;
         frame_splitter::split_frame(buffers[i], lengths[i], nalu_vector, codec);
-        for (auto &nalu : nalu_vector) {
+        for (auto &nalu: nalu_vector) {
             if (!nalu.data) {
                 continue;
             }

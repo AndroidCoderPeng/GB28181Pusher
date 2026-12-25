@@ -9,7 +9,10 @@
 #include <vector>
 
 namespace header_builder {
-    uint32_t calculate_crc32(const std::vector<uint8_t> &data, size_t length);
+    /**
+     * MPEG-2 CRC32 不反射、无最终异或
+     */
+    uint32_t calculate_crc32(const uint8_t *data, size_t length);
 
     std::vector<uint8_t> build_pes_header(uint8_t stream_id, size_t len, uint64_t pts_90k);
 
@@ -25,6 +28,6 @@ namespace header_builder {
                                       uint8_t audio_stream_type, uint8_t audio_stream_id);
 
     std::vector<uint8_t> build_ps_pack_header(uint64_t pts_90k);
-};
+}
 
 #endif // GB28181PUSHER_SRC_MUXER_HEADER_BUILDER_HPP

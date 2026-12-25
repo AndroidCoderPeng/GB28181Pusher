@@ -115,17 +115,14 @@ private:
                           bool is_key_frame);
 
     /**
-     * 封装 PS 包，其实就是把 PES 包转为 PS 包，通俗来说就是将音视频同一化，方便后续封装为PS流
-     *
-     * PS 包 = [起始码] + [PS Header] + [System Header(仅IDR帧)] + [PSM(仅IDR帧)] + [PES 包]
+     * 封装 PS 包（PS Header + System Header/PSM + 单个 PES 分片）
      *
      * @param payload PES 包数据
      * @param len PES 包大小
      * @param pts_90k 时间戳（90kHz）
-     * @param is_key_frame 是否为关键帧（决定是否携带 System Header / PSM，分片时贯穿每一片）
-     * @param is_last 是否为最后一包（决定 RTP marker 位）
-     * @param callback 输出回调
-     * */
+     * @param is_key_frame 是否关键帧首片（决定是否携带 System Header / PSM）
+     * @param is_last 是否本帧最后一个 PES 分片（决定 RTP marker 位）
+     */
     void build_ps_packet(const uint8_t *payload,
                          size_t len,
                          uint64_t pts_90k,

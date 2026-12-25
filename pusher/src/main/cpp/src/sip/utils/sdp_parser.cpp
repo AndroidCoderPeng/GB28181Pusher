@@ -4,6 +4,7 @@
 
 #include "sdp_parser.hpp"
 
+#include <cctype>
 #include <random>
 #include <sstream>
 
@@ -91,7 +92,7 @@ namespace sdp_parser {
             << "s=Play\r\n"
             << "c=IN IP4 " << local_ip << "\r\n"
             << "t=0 0\r\n"
-            << "m=video 9 TCP/RTP/AVP 96\r\n"
+            << "m=video " << LOCAL_PORT << " TCP/RTP/AVP 96\r\n"
             << "a=sendonly\r\n"
             << "a=rtpmap:96 PS/90000\r\n"
             << "a=connection:new\r\n"

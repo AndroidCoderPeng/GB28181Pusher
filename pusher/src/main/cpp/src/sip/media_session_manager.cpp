@@ -126,6 +126,7 @@ void MediaSessionManager::handle_video_invite(eXosip_event_t *event) {
             .add("开始推送视频流...")
             .add_fmt("目标地址: %s", sdp_struct.remote_host.c_str())
             .add_fmt("目标端口: %d", sdp_struct.remote_port)
+            .add_fmt("SSRC: %s", sdp_struct.ssrc.c_str())
             .print();
     if (_event_callback) {
         _event_callback(2100);
@@ -396,7 +397,7 @@ void MediaSessionManager::release_audio_receiver() {
     }
 }
 
-void MediaSessionManager::release_video_stream() {
+void MediaSessionManager::release_video_stream() { // NOLINT
     RtpSender::get()->stop();
     PsMuxer::get()->set_ps_muxer_callback({ });
     PsMuxer::get()->reset_session();
