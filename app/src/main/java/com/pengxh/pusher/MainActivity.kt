@@ -155,6 +155,11 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             }.getOrNull()
         }
 
+        // 提前解析参数并初始化 SIP 栈
+        sipParameter?.let {
+            GB28181Pusher.init(it, sipEventCallback)
+        }
+
         // 默认选择H264编码
         binding.radioGroup.check(R.id.h264RadioButton)
         GB28181Pusher.setVideoCodec(selectedCodec.name)
@@ -283,7 +288,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         binding.registerButton.isEnabled = false
         lifecycleScope.launch(Dispatchers.IO) {
             syncNetworkMtu()
-            GB28181Pusher.register(parameter, sipEventCallback)
+            // 网络变化后出口 IP 可能变化，重新解析 localHost 并更新 native 缓存参数
+            GB28181Pusher.init(parameter, sipEventCallback)
+            GB28181Pusher.register()
         }
     }
 
@@ -424,17 +431,17 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             .setCancelable(false)
             .create()
 
-        sipParameter?.let { parameter ->
-            configBinding.serverIpView.setText(parameter.serverHost)
-            configBinding.serverPortView.setText(parameter.serverPort.toString())
-            configBinding.serverIdView.setText(parameter.serverCode)
-            configBinding.domainIdView.setText(parameter.serverDomain)
-            configBinding.deviceIdView.setText(parameter.deviceCode)
-            configBinding.deviceNameView.setText(parameter.deviceName)
-            configBinding.passwordView.setText(parameter.password)
-            configBinding.longitudeView.setText(parameter.longitude.toString())
-            configBinding.latitudeView.setText(parameter.latitude.toString())
-        }
+//        sipParameter?.let { parameter ->
+//            configBinding.serverIpView.setText(parameter.serverHost)
+//            configBinding.serverPortView.setText(parameter.serverPort.toString())
+//            configBinding.serverIdView.setText(parameter.serverCode)
+//            configBinding.domainIdView.setText(parameter.serverDomain)
+//            configBinding.deviceIdView.setText(parameter.deviceCode)
+//            configBinding.deviceNameView.setText(parameter.deviceName)
+//            configBinding.passwordView.setText(parameter.password)
+//            configBinding.longitudeView.setText(parameter.longitude.toString())
+//            configBinding.latitudeView.setText(parameter.latitude.toString())
+//        }
 
         configBinding.cancelButton.setOnClickListener {
             dialog.dismiss()
@@ -456,6 +463,9 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             SaveKeyValues.putString("sip_parameter", parameter.toJson())
             sipParameter = parameter
 
+            // 参数变更：重新解析并更新 native 缓存
+            GB28181Pusher.init(parameter, sipEventCallback)
+
             dialog.dismiss()
             "配置成功".show(context)
 
@@ -473,8 +483,6 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
      * sipParameter 有值时直接注册；已注册则注销
      */
     private fun registerToServer() {
-        val parameter = sipParameter ?: return
-
         // 防止快速重复点击
         binding.registerButton.isEnabled = false
 
@@ -482,7 +490,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         lifecycleScope.launch(Dispatchers.IO) {
             if (!isRegistered) {
                 syncNetworkMtu()
-                GB28181Pusher.register(parameter, sipEventCallback)
+                GB28181Pusher.register()
             } else {
                 GB28181Pusher.unregister()
             }

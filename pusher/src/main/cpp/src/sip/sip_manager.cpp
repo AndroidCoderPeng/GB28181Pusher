@@ -15,13 +15,12 @@
 #include "src/sip/utils/response_sender.hpp"
 #include "src/sip/utils/state_code.hpp"
 #include "src/common/logger.hpp"
-#include "jni/parameter_parser.hpp"
 
 #define LOG_TAG "JNI-SipManager"
 
 using namespace std::chrono;
 
-SipManager::SipManager(JNIEnv *env, jobject callback) {
+SipManager::SipManager(JNIEnv *env, const SipParameter &parameter, jobject callback) {
     // 先初始化 JNI 回调，后续初始化失败时才能向 Java 上报错误码
     _java_callback_ptr = std::make_unique<JavaCallback>();
     if (!_java_callback_ptr->initialize(env, callback)) {
@@ -30,8 +29,9 @@ SipManager::SipManager(JNIEnv *env, jobject callback) {
         return;
     }
 
-    // 初始化 eXosip 上下文
+    // 初始化 eXosip 上下文（参数先写入，SipContext::initialize 需要 localHost）
     _sip_context_ptr = std::make_unique<SipContext>();
+    _sip_context_ptr->apply_parameter(parameter);
     if (!_sip_context_ptr->initialize()) {
         Logger::tag(LOG_TAG).e("eXosip 上下文初始化失败，SipManager 终止构建");
         _init_error_code = 3001;
@@ -101,20 +101,19 @@ SipManager::~SipManager() {
     Logger::tag(LOG_TAG).i("SipManager 已析构完成");
 }
 
-/**
- * login - 注册到GB平台
- *
- * 功能：
- * 1. 保存JNI回调引用
- * 2. 如果已注册，先注销再重新注册
- * 3. 发送REGISTER请求（首次无认证，收到401后再带认证重试）
- * 4. 注册成功后自动启动心跳线程
- *
- * 注意：
- * - eXosip上下文和事件循环在构造时已初始化，此处不需要重复初始化
- * - 符合GB28181标准注册流程
- */
-void SipManager::login(JNIEnv *env, jobject parameter) {
+void SipManager::set_callback(JNIEnv *env, jobject callback) {
+    if (_java_callback_ptr) {
+        _java_callback_ptr->initialize(env, callback); // 内部先释放旧全局引用
+    }
+}
+
+void SipManager::update_parameter(const SipParameter &parameter) {
+    if (_sip_context_ptr) {
+        _sip_context_ptr->apply_parameter(parameter);
+    }
+}
+
+void SipManager::login() {
     if (!_initialized.load()) {
         Logger::tag(LOG_TAG).e_fmt("SipManager 未初始化，注册中止，错误码: %d", _init_error_code);
         if (_java_callback_ptr) {
@@ -123,25 +122,16 @@ void SipManager::login(JNIEnv *env, jobject parameter) {
         return;
     }
 
-    // 解析 Java 参数（独立于 SipContext）
-    SipParameter parsed;
-    if (!parameter_parser::parse(env, parameter, parsed)) {
-        Logger::tag(LOG_TAG).w("SipParameter 解析失败，注册中止");
-        _java_callback_ptr->on_sip_event_to_java(3005);
-        return;
-    }
+    // 使用 init 时已解析并缓存的参数，login 路径零 JNI 解析
+    const auto &parameter = _sip_context_ptr->get_sip_parameter();
 
-    // 应用参数
-    _sip_context_ptr->apply_parameter(parsed);
-
-    // 已注册状态下重新注册：清理旧注册上下文，按新的 localHost 重新发起注册
+    // 已注册状态下重新注册：清理旧注册上下文
     if (_register_mgr_ptr->is_registered()) {
         _register_mgr_ptr->prepare_re_register();
     }
 
-    // User-Agent 依赖 deviceName，参数应用后再设置
-    const auto version = "GB28181-Device/1.0 ";
-    const std::string user_agent = version + _sip_context_ptr->get_sip_parameter().deviceName;
+    // User-Agent 依赖 deviceName
+    const std::string user_agent = std::string("GB28181-Device/1.0 ") + parameter.deviceName;
     eXosip_set_user_agent(_sip_context_ptr->get_context_ptr(), user_agent.c_str());
 
     _register_mgr_ptr->start_registration();

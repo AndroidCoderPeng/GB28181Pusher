@@ -69,6 +69,8 @@ enum class RegisterState {
     FAILED
 };
 
+#define LOCAL_PORT 25060 // SIP本地监听端口（TCP传输方式）
+
 /**
  * G.711参数：每帧160字节 = 20ms @ 8kHz采样，8bit量化
  * */

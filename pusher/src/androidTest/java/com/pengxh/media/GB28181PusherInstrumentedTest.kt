@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * JNI 门面在真机上的冒烟测试：验证 Java -> native 调用链不会崩溃，且异常参数能被正确上报。
  *
- * 注意：这些用例不依赖真实的 SIP 平台，注册一律使用非法参数触发参数校验失败，
- * 因此不会向外部平台发起注册请求。
+ * 注意：这些用例不依赖真实的 SIP 平台，参数一律使用非法值触发 native 侧参数校验失败
+ * （init/nativeInit 阶段即被拒绝并上报 3005），因此不会向外部平台发起注册请求。
  */
 @RunWith(AndroidJUnit4::class)
 class GB28181PusherInstrumentedTest {
@@ -60,15 +60,15 @@ class GB28181PusherInstrumentedTest {
     @Test
     fun registerFailureIsReportedThroughCallback() {
         val callback = RecordingCallback()
-        GB28181Pusher.register(invalidParameter(), callback)
+        // 参数解析提前到 init/nativeInit：非法参数在此被拒绝并上报 3005，不会构造 SipManager
+        GB28181Pusher.init(invalidParameter(), callback)
 
         assertTrue(
-            "注册失败时应通过回调上报错误，而不是崩溃或静默",
+            "参数校验失败时应通过回调上报错误，而不是崩溃或静默",
             callback.latch.await(10, TimeUnit.SECONDS)
         )
         synchronized(callback.eventCodes) {
-            // 3001=SIP上下文创建失败（例如设备 5060 被占用），3005=配置参数无效
-            // 两种都属于“注册失败已上报”的合法结果
+            // 3005=配置参数无效；保留 3001（SIP上下文创建失败，如监听端口被占用）作为兜底
             assertTrue(
                 "应上报注册失败错误码(3001/3005)，实际=${callback.eventCodes}",
                 callback.eventCodes.any { it == 3001 || it == 3005 }
@@ -76,6 +76,12 @@ class GB28181PusherInstrumentedTest {
         }
 
         GB28181Pusher.unregister()
+    }
+
+    @Test
+    fun registerWithoutInitIsSafe() {
+        // 未 init 或 init 失败时调用 register()：native 侧应安全返回，不崩溃、不回调
+        GB28181Pusher.register()
     }
 
     @Test
@@ -122,7 +128,9 @@ class GB28181PusherInstrumentedTest {
         val callback = RecordingCallback()
         val iterations = 20
         for (i in 0 until iterations) {
-            GB28181Pusher.register(invalidParameter(), callback)
+            // 非法参数在 init 阶段即被拒绝；register() 在未初始化时安全返回
+            GB28181Pusher.init(invalidParameter(), callback)
+            GB28181Pusher.register()
             GB28181Pusher.unregister()
         }
         assertTrue("重复注册注销不应崩溃", callback.eventCodes.isNotEmpty())
@@ -131,7 +139,7 @@ class GB28181PusherInstrumentedTest {
     @Test
     fun unregisterAndShutdownAreIdempotent() {
         val callback = RecordingCallback()
-        GB28181Pusher.register(invalidParameter(), callback)
+        GB28181Pusher.init(invalidParameter(), callback)
         repeat(3) {
             GB28181Pusher.unregister()
             GB28181Pusher.shutdown()

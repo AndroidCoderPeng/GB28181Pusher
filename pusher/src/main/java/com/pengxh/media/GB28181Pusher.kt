@@ -20,17 +20,22 @@ object GB28181Pusher {
     }
 
     /**
-     * 注册到国标平台。
-     */
-    fun register(parameter: SipParameter, callback: SipEventCallback) {
+     * 提前解析参数并初始化 SIP 栈；首次、配置变更或网络变更后调用
+     * */
+    fun init(parameter: SipParameter, callback: SipEventCallback) {
         NetworkHelper.tryGetLocalHost(parameter.serverHost, parameter.serverPort)?.let {
             parameter.localHost = it
         }
-        Log.d(kTag, "register: localHost=${parameter.localHost}")
-        nativeRegister(parameter, callback)
+        Log.d(kTag, "init: localHost=${parameter.localHost}")
+        nativeInit(parameter, callback)
     }
 
-    private external fun nativeRegister(parameter: SipParameter, callback: SipEventCallback)
+    private external fun nativeInit(parameter: SipParameter, callback: SipEventCallback)
+
+    /**
+     * 注册/重新注册，直接用 init 已解析并缓存的参数
+     * */
+    external fun register()
 
     /**
      * 设置网络 MTU，单位字节，走 VPN/私网 时，必须设置，否则 RTP/PS 分片按公网默认值硬编码分片导致花屏/卡顿/对讲断续
@@ -54,8 +59,8 @@ object GB28181Pusher {
      * PsMuxer 会因参数集缓存为空永久丢弃 IDR。推流开始（2100）时调用本方法，
      * 把 MediaFormat 的 csd-0/csd-1 显式写入 PsMuxer 缓存。
      *
-     * @param csd0 H.264: [SPS][PPS]；H.265: [VPS][SPS]
-     * @param csd1 H.265: [PPS]，H.264 一般为 null
+     * @param csd0 H.264: SPS PPS；H.265: VPS SPS
+     * @param csd1 H.265: PPS，H.264 一般为 null
      */
     external fun setVideoParameterSets(csd0: ByteArray?, csd1: ByteArray?)
 

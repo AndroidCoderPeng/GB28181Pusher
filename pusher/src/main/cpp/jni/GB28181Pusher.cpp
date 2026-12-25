@@ -15,6 +15,8 @@
 #include "src/muxer/ps_muxer.hpp"
 #include "src/sip/sip_manager.hpp"
 #include "src/video/frame_splitter.hpp"
+#include "jni/java_callback.hpp"
+#include "jni/parameter_parser.hpp"
 
 #define LOG_TAG "JNI-GB28181Pusher"
 
@@ -32,13 +34,22 @@ static std::mutex sip_manager_mutex;
 
 extern "C"
 JNIEXPORT void JNICALL
-Java_com_pengxh_media_GB28181Pusher_nativeRegister(JNIEnv *env, jobject thiz, jobject parameter,
-                                                   jobject callback) {
+Java_com_pengxh_media_GB28181Pusher_nativeInit(JNIEnv *env, jobject thiz, jobject parameter,
+                                               jobject callback) {
     try {
+        // 参数解析提前到 SipManager 构造之前，结果以 C++ 值缓存
+        SipParameter parsed;
+        if (!parameter_parser::parse(env, parameter, parsed)) {
+            JavaCallback cb;
+            if (cb.initialize(env, callback)) {
+                cb.on_sip_event_to_java(3005);
+                cb.release(env);
+            }
+            return;
+        }
+
         std::shared_ptr<SipManager> mgr;
         std::shared_ptr<SipManager> stale;
-
-        // 锁内只处理全局指针
         {
             std::lock_guard<std::mutex> lock(sip_manager_mutex);
             if (sip_manager_ptr && !sip_manager_ptr->is_initialized()) {
@@ -48,29 +59,49 @@ Java_com_pengxh_media_GB28181Pusher_nativeRegister(JNIEnv *env, jobject thiz, jo
         }
         stale.reset(); // 锁外析构旧实例（析构会 shutdown，可能回调/join）
 
-        if (!mgr) {
-            // 构造会启动 SIP 事件循环，不能持锁
-            auto created = std::make_shared<SipManager>(env, callback);
-            {
-                std::lock_guard<std::mutex> lock(sip_manager_mutex);
-                if (sip_manager_ptr == nullptr) {
-                    sip_manager_ptr = created;
-                    mgr = std::move(created);
-                } else {
-                    // 并发首个 register 时已有实例，多余实例锁外释放
-                    mgr = sip_manager_ptr;
-                    stale = std::move(created);
-                }
-            }
-            stale.reset();
-        }
-
-        if (!mgr) {
+        if (mgr) {
+            // 已构造过：刷新回调引用 + 更新缓存的参数
+            mgr->set_callback(env, callback);
+            mgr->update_parameter(parsed);
             return;
         }
 
-        // 已注册时由 SipManager::login 内部处理旧注册清理与重新注册
-        mgr->login(env, parameter);
+        // 构造会启动 SIP 事件循环，不能持锁
+        auto created = std::make_shared<SipManager>(env, parsed, callback);
+        {
+            std::lock_guard<std::mutex> lock(sip_manager_mutex);
+            if (sip_manager_ptr == nullptr) {
+                sip_manager_ptr = created;
+            } else {
+                // 并发 init 时已有实例，多余实例锁外释放
+                stale = std::move(created);
+            }
+            mgr = sip_manager_ptr;
+        }
+        stale.reset();
+    } catch (const std::exception &e) {
+        Logger::tag(LOG_TAG).e_fmt("init 异常: %s", e.what());
+        return;
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz) {
+    try {
+        std::shared_ptr<SipManager> mgr;
+        {
+            std::lock_guard<std::mutex> lock(sip_manager_mutex);
+            mgr = sip_manager_ptr;
+        }
+
+        if (!mgr || !mgr->is_initialized()) {
+            Logger::tag(LOG_TAG).w("SipManager 未初始化，请先调用 GB28181Pusher.init()");
+            return;
+        }
+
+        // 直接使用 init 时已解析并缓存的参数
+        mgr->login();
     } catch (const std::exception &e) {
         Logger::tag(LOG_TAG).e_fmt("register 异常: %s", e.what());
         std::shared_ptr<SipManager> failed;

@@ -22,18 +22,23 @@
 class SipManager : public WorkerThread {
 public:
     /**
-     * 初始化 eXosip 栈
+     * 初始化 eXosip 栈；parameter 已在 JNI 层解析完成
      */
-    SipManager(JNIEnv *env, jobject callback);
+    SipManager(JNIEnv *env, const SipParameter &parameter, jobject callback);
 
     ~SipManager() override;
 
     /**
-     * 注册：每次调用都会用传入的 parameter 重新应用参数，再发送 REGISTER
-     *
-     * @param parameter Java 侧 SipParameter 对象（每次注册都可传入最新值）
+     * 刷新 Java 回调引用（Activity 重建时由 nativeInit 调用）
      */
-    void login(JNIEnv *env, jobject parameter);
+    void set_callback(JNIEnv *env, jobject callback);
+
+    /**
+     * 更新已解析的参数（配置/网络变更后由 nativeInit 调用）
+     */
+    void update_parameter(const SipParameter &parameter);
+
+    void login();
 
     void logout() const;
 
