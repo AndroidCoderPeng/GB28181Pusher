@@ -11,6 +11,55 @@
 
 #define LOG_TAG "JNI-RegisterManager"
 
+namespace {
+    bool set_register_request_uri(osip_message_t *request, const std::string &uri_text) {
+        osip_uri_t *uri = nullptr;
+        if (osip_uri_init(&uri) != OSIP_SUCCESS || !uri) {
+            return false;
+        }
+
+        if (osip_uri_parse(uri, uri_text.c_str()) != OSIP_SUCCESS) {
+            osip_uri_free(uri);
+            return false;
+        }
+
+        osip_uri_free(request->req_uri);
+        osip_message_set_uri(request, uri);
+        return true;
+    }
+
+    bool set_register_route(osip_message_t *request, const std::string &proxy_uri) {
+        // eXosip 5.3.0 以带 lr 的 Route 或 Request-URI 的 host/port 决定实际发送目标。
+        // GB28181 的 Request-URI 是 sip:平台编码@域，无法解析为真实服务器地址，
+        // 因此用 Route 指向 serverHost:serverPort；eXosip 默认会剥离初始请求的 Route。
+        const std::string route = "<" + proxy_uri + ";lr>";
+        return osip_message_set_route(request, route.c_str()) == OSIP_SUCCESS;
+    }
+
+    bool set_register_call_id_host(osip_message_t *request, const std::string &local_host) {
+        if (!request->call_id || local_host.empty()) {
+            return false;
+        }
+        osip_call_id_set_host(request->call_id, osip_strdup(local_host.c_str()));
+        return true;
+    }
+
+    bool set_register_via(osip_message_t *request, const std::string &local_host) {
+        if (local_host.empty()) {
+            return false;
+        }
+
+        osip_via_t *via = nullptr;
+        if (osip_message_get_via(request, 0, &via) != OSIP_SUCCESS || !via) {
+            return false;
+        }
+
+        osip_via_set_host(via, osip_strdup(local_host.c_str()));
+        osip_via_set_port(via, osip_strdup(std::to_string(LOCAL_PORT).c_str()));
+        return true;
+    }
+}
+
 RegisterManager::RegisterManager(SipContext *context) : _sip_context_ptr(context) {
     Logger::tag(LOG_TAG).i("RegisterManager created");
 }
@@ -76,14 +125,17 @@ void RegisterManager::send_register_request(uint16_t expires) {
     osip_message_t *reg_request = nullptr;
     if (is_register) {
         const std::string contact = _sip_context_ptr->get_contact_uri();
-        Logger::tag(LOG_TAG).d_fmt("REGISTER Contact: %s", contact.c_str());
         const int rid = eXosip_register_build_initial_register(_sip_context_ptr->get_context_ptr(),
                                                                _sip_context_ptr->get_from_uri().c_str(),
                                                                _sip_context_ptr->get_proxy_uri().c_str(),
                                                                contact.c_str(),
                                                                expires,
                                                                &reg_request);
-        if (rid < 0) {
+        if (rid < 0 || !reg_request) {
+            if (reg_request) {
+                osip_message_free(reg_request);
+            }
+
             _sip_context_ptr->unlock();
             Logger::tag(LOG_TAG).e_fmt("构建初始注册请求失败: %d", rid);
             _register_id = -1;
@@ -92,10 +144,47 @@ void RegisterManager::send_register_request(uint16_t expires) {
             report_error(2000);
             return;
         }
+
+        if (!set_register_request_uri(reg_request, _sip_context_ptr->get_to_uri())) {
+            osip_message_free(reg_request);
+            eXosip_register_remove(_sip_context_ptr->get_context_ptr(), rid);
+
+            _sip_context_ptr->unlock();
+            Logger::tag(LOG_TAG).e("设置 REGISTER Request-URI 失败");
+            _register_id = -1;
+            reset_registering();
+            exchange_state(RegisterState::FAILED);
+            report_error(2000);
+            return;
+        }
+
+        const auto &local_host = _sip_context_ptr->get_sip_parameter().localHost;
+        if (!set_register_route(reg_request, _sip_context_ptr->get_proxy_uri())
+            || !set_register_call_id_host(reg_request, local_host)
+            || !set_register_via(reg_request, local_host)) {
+            Logger::tag(LOG_TAG).e_fmt("设置 Via 失败，localHost=%s", local_host.c_str());
+            osip_message_free(reg_request);
+            eXosip_register_remove(_sip_context_ptr->get_context_ptr(), rid);
+            _sip_context_ptr->unlock();
+            _register_id = -1;
+            reset_registering();
+            exchange_state(RegisterState::FAILED);
+            report_error(2000);
+            return;
+        }
+
         _register_id = rid;
+
+        char *buf = nullptr;
+        size_t buf_len = 0;
+        if (osip_message_to_str(reg_request, &buf, &buf_len) == 0 && buf) {
+            Logger::tag(LOG_TAG).d_box().add_block(buf).print();
+            osip_free(buf)
+        } else {
+            Logger::tag(LOG_TAG).e("序列化 REGISTER 失败");
+        }
     } else {
-        Logger::tag(LOG_TAG).d_fmt("使用默认 reg 执行注销，当前 register id: %d",
-                                   _register_id.load());
+        Logger::tag(LOG_TAG).d_fmt("执行注销，当前 register id: %d", _register_id.load());
     }
 
     /**
@@ -157,6 +246,19 @@ void RegisterManager::handle_authentication() {
                                    &auth_reg);
     Logger::tag(LOG_TAG).i("认证注册消息已构建");
 
+    const auto &local_host = _sip_context_ptr->get_sip_parameter().localHost;
+    if (!auth_reg || !set_register_via(auth_reg, local_host)) {
+        Logger::tag(LOG_TAG).e("设置认证 REGISTER Via 失败");
+        if (auth_reg) {
+            osip_message_free(auth_reg);
+        }
+        _sip_context_ptr->unlock();
+        reset_registering();
+        exchange_state(RegisterState::FAILED);
+        report_error(2003);
+        return;
+    }
+
     const int result = eXosip_register_send_register(_sip_context_ptr->get_context_ptr(),
                                                      _register_id.load(),
                                                      auth_reg);
@@ -173,7 +275,7 @@ void RegisterManager::handle_authentication() {
     Logger::tag(LOG_TAG).i("注册认证请求已发送");
 }
 
-std::string RegisterManager::to_state_string(RegisterState state) {
+std::string RegisterManager::to_state_string(RegisterState state) { // NOLINT
     switch (state) {
         case RegisterState::IDLE:
             return "idle";

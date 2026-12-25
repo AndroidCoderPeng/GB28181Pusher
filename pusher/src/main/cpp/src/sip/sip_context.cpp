@@ -39,16 +39,23 @@ bool SipContext::initialize() {
      * */
     ret = eXosip_listen_addr(_ex_context_ptr,
                              IPPROTO_TCP,
-                             nullptr,
-                             5060,
+                             _parameter.localHost.c_str(),
+                             LOCAL_PORT,
                              AF_INET,
                              0);
     if (ret != OSIP_SUCCESS) {
-        Logger::tag(LOG_TAG).e_fmt("eXosip_listen_addr 失败: %d (端口 5060 可能被占用)", ret);
+        Logger::tag(LOG_TAG).e_fmt("eXosip_listen_addr 失败: %d (端口可能被占用)", ret);
         eXosip_quit(_ex_context_ptr);
         osip_free(_ex_context_ptr)
         _ex_context_ptr = nullptr;
         return false;
+    }
+
+    // 发送初始外请求时剥离 Route 头
+    int remove_preroute_set = 1;
+    ret = eXosip_set_option(_ex_context_ptr, EXOSIP_OPT_REMOVE_PREROUTESET, &remove_preroute_set);
+    if (ret != OSIP_SUCCESS) {
+        Logger::tag(LOG_TAG).w_fmt("设置 EXOSIP_OPT_REMOVE_PREROUTESET 失败: %d", ret);
     }
 
     Logger::tag(LOG_TAG).i("SipContext 初始化成功");

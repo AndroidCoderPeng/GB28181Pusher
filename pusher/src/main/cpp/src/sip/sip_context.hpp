@@ -5,6 +5,8 @@
 #ifndef GB28181PUSHER_SRC_SIP_SIP_CONTEXT_HPP
 #define GB28181PUSHER_SRC_SIP_SIP_CONTEXT_HPP
 
+#include <sstream>
+
 #include <eXosip2/eX_setup.h>
 
 #include "src/common/global_definition.hpp"
@@ -61,10 +63,17 @@ public:
 
     /**
      * 获取 SIP Contact URI
-     * 固定为 TCP 传输方式，端口为 5060
+     * 固定为 TCP 传输方式，端口为 25060
      */
     [[nodiscard]] std::string get_contact_uri() const {
-        return "<sip:" + _parameter.deviceCode + "@" + _parameter.localHost + ":5060;transport=tcp>";
+        std::ostringstream oss;
+        oss << "<"
+            << "sip:" << _parameter.deviceCode
+            << "@" << _parameter.localHost
+            << ":" << LOCAL_PORT
+            << ";transport=TCP"
+            << ">";
+        return oss.str();
     }
 
     /**

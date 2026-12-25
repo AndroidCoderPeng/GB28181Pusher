@@ -38,7 +38,7 @@ public:
     void on_registration_response(const eXosip_event_t *event);
 
     bool is_registered() const {
-        return _register_id.load() > 0 && _state == RegisterState::SUCCESS;
+        return _register_id.load() > 0 && _state.load() == RegisterState::SUCCESS;
     }
 
     void reset_registering() {
@@ -46,13 +46,13 @@ public:
     }
 
     RegisterState get_state() const {
-        return _state;
+        return _state.load();
     }
 
     std::string to_state_string(RegisterState state);
 
     int get_register_id() const {
-        return _register_id;
+        return _register_id.load();
     }
 
     /**
