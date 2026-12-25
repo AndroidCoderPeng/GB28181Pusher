@@ -206,10 +206,8 @@ void RegisterManager::send_register_request(uint16_t expires) {
             exchange_state(RegisterState::FAILED);
             report_error(2001);
         }
-        // 失败就不要再打"已发送"日志
         return;
     } else if (is_register) {
-        // 初始注册请求发送成功，设置状态为 SENT_INITIAL
         exchange_state(RegisterState::SENT_INITIAL);
     }
     Logger::tag(LOG_TAG).d_fmt("%s请求已发送，等待服务器响应...", is_register ? "注册" : "注销");
@@ -228,7 +226,7 @@ void RegisterManager::handle_authentication() {
 
     _sip_context_ptr->lock();
 
-    // 添加认证信息（如果已存在也没关系，会更新）
+    // 添加认证信息
     const auto parameter = _sip_context_ptr->get_sip_parameter();
     eXosip_add_authentication_info(_sip_context_ptr->get_context_ptr(),
                                    parameter.deviceName.c_str(),
