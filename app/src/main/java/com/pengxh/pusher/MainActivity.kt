@@ -415,7 +415,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
             // 已注册或录制中禁止切换，回滚UI选中项
             if (!sessionCoordinator.currentState.canSwitchCodec) {
-                "请先停止录制并注销当前推流再切换编码".show(context)
+                "请先停止录制并注销当前推流再切换编码".show(this)
                 val id = if (selectedCodec == VideoCodecType.H264) {
                     R.id.h264RadioButton
                 } else {
@@ -460,7 +460,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
         binding.configButton.setOnClickListener {
             if (registering || unregistering || !sessionCoordinator.currentState.canModifyConfig) {
-                "请先注销当前推流再修改配置".show(context)
+                "请先注销当前推流再修改配置".show(this)
                 return@setOnClickListener
             }
             // 手动配置不触发自动注册
@@ -507,7 +507,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             return
         }
         if (registering || unregistering || !sessionCoordinator.currentState.canModifyConfig) {
-            "请先注销当前推流再切换服务模式".show(context)
+            "请先注销当前推流再切换服务模式".show(this)
             return
         }
         serviceMode = mode
@@ -518,7 +518,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         }
         updateServiceUi()
         val modeName = if (mode == SERVICE_MODE_LOCAL) "本地 GB 服务" else "远程 GB 服务"
-        "已切换至$modeName".show(context)
+        "已切换至$modeName".show(this)
     }
 
     /**
@@ -683,7 +683,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         configBinding.scanServerButton.setOnClickListener {
             configBinding.serverIpView.setText(LOCAL_SERVER_HOST)
             configBinding.serverPortView.setText(LOCAL_SERVER_PORT.toString())
-            "发现本地 GB 服务 $LOCAL_SERVER_HOST:$LOCAL_SERVER_PORT".show(context)
+            "发现本地 GB 服务 $LOCAL_SERVER_HOST:$LOCAL_SERVER_PORT".show(this)
         }
 
         configBinding.cancelButton.setOnClickListener {
@@ -703,19 +703,19 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             val latitude = configBinding.latitudeView.text.toString().trim().toDoubleOrNull()
 
             if (serverHost.isBlank()) {
-                "请填写服务地址".show(context)
+                "请填写服务地址".show(this)
                 return@setOnClickListener
             }
             if (serverPort == null || serverPort !in 1..65535) {
-                "服务端口必须为 1 ~ 65535 的数字".show(context)
+                "服务端口必须为 1 ~ 65535 的数字".show(this)
                 return@setOnClickListener
             }
             if (deviceCode.isBlank()) {
-                "请填写国标设备ID".show(context)
+                "请填写国标设备ID".show(this)
                 return@setOnClickListener
             }
             if (longitude == null || latitude == null) {
-                "设备经纬度格式错误".show(context)
+                "设备经纬度格式错误".show(this)
                 return@setOnClickListener
             }
 
@@ -741,7 +741,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             pendingRegister = false
 
             dialog.dismiss()
-            "配置成功".show(context)
+            "配置成功".show(this)
             updateServiceConfigUi()
             updateConnectionUi()
 

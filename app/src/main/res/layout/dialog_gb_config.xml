@@ -104,7 +104,7 @@
                     android:background="@drawable/background_dialog_edit"
                     android:padding="10dp"
                     android:singleLine="true"
-                    android:text="192.168.1.100"
+                    android:text="192.168.3.131"
                     android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                     android:textColor="#1D1B20" />
 
@@ -151,7 +151,7 @@
                 android:inputType="number"
                 android:padding="10dp"
                 android:singleLine="true"
-                android:text="5060"
+                android:text="15060"
                 android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                 android:textColor="#1D1B20" />
         </LinearLayout>
