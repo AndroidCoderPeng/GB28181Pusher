@@ -58,6 +58,14 @@ void PsMuxer::set_video_codec(const std::string &codec) {
     _is_idr_sent = false;
 }
 
+void PsMuxer::set_audio_codec(const std::string &codec) {
+    const bool is_alaw = !(codec == "G711U" || codec == "PCMU");
+    _is_audio_alaw.store(is_alaw, std::memory_order_relaxed);
+    Logger::tag(LOG_TAG).d_fmt("audio codec=%s, stream_type=0x%02X",
+                               codec.c_str(),
+                               is_alaw ? AUDIO_STREAM_TYPE_G711A : AUDIO_STREAM_TYPE_G711U);
+}
+
 /**
  * 帧封装
  *
@@ -324,9 +332,12 @@ void PsMuxer::build_ps_packet(const uint8_t *payload,
     if (is_key_frame) {
         config = header_builder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
         const auto type = _is_hevc ? VIDEO_STREAM_TYPE_H265 : VIDEO_STREAM_TYPE_H264;
+        const auto audio_type = _is_audio_alaw.load(std::memory_order_relaxed)
+                                ? AUDIO_STREAM_TYPE_G711A
+                                : AUDIO_STREAM_TYPE_G711U;
         auto psm = header_builder::build_ps_map(type,
                                                 VIDEO_STREAM_ID,
-                                                AUDIO_STREAM_TYPE,
+                                                audio_type,
                                                 AUDIO_STREAM_ID);
         config.insert(config.end(), psm.begin(), psm.end());
     }

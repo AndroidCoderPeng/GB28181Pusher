@@ -161,6 +161,24 @@ Java_com_pengxh_media_GB28181Pusher_setVideoCodec(JNIEnv *env, jobject thiz, jst
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_pengxh_media_GB28181Pusher_setAudioCodec(JNIEnv *env, jobject thiz, jstring codec) {
+    if (codec == nullptr) {
+        Logger::tag(LOG_TAG).w("audio codec type is null, keep current codec");
+        return;
+    }
+
+    const char *chars = env->GetStringUTFChars(codec, nullptr);
+    if (chars == nullptr) {
+        return;
+    }
+    std::string codec_str(chars);
+    env->ReleaseStringUTFChars(codec, chars);
+
+    PsMuxer::get()->set_audio_codec(codec_str);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_setVideoParameterSets(JNIEnv *env,
                                                           jobject thiz,
                                                           jbyteArray csd0,
@@ -327,12 +345,15 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioOriginalFrame(JNIEnv *env,
     }
 
     std::vector<uint8_t> g711_buffer(samples);
-    audio_processor::pcm_to_alaw(pcm_buffer.data(), samples, g711_buffer.data());
-//    audio_processor::pcm_to_ulaw(pcm_buffer.data(), samples, g711_buffer.data());
+    if (PsMuxer::get()->is_audio_alaw()) {
+        audio_processor::pcm_to_alaw(pcm_buffer.data(), samples, g711_buffer.data());
+    } else {
+        audio_processor::pcm_to_ulaw(pcm_buffer.data(), samples, g711_buffer.data());
+    }
 
     uint64_t pts_90kHz = us_to_90k(pts_us);
 
-    // 封装 G.711A 帧
+    // 封装 G.711 帧（A/μ律由 setAudioCodec 决定）
     PsMuxer::get()->write_audio_frame(g711_buffer.data(), g711_buffer.size(), pts_90kHz);
 }
 

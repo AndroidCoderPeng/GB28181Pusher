@@ -82,7 +82,8 @@ enum class RegisterState {
 
 #define VIDEO_STREAM_TYPE_H264 0x1B // ITU-T H.264
 #define VIDEO_STREAM_TYPE_H265 0x24 // ITU-T H.265 (HEVC)
-#define AUDIO_STREAM_TYPE 0x90 // 音频Stream Type（PCMA）
+#define AUDIO_STREAM_TYPE_G711A 0x90 // 音频Stream Type（PCMA，GB/T 28181 标准取值）
+#define AUDIO_STREAM_TYPE_G711U 0x91 // 音频Stream Type（PCMU，行业扩展）
 #define VIDEO_STREAM_ID 0xE0   // 视频Stream ID
 #define AUDIO_STREAM_ID 0xC0   // 音频Stream ID
 

@@ -49,7 +49,25 @@ object GB28181Pusher {
      */
     external fun unregister()
 
+    /**
+     * 设置上行视频编码类型（H264 / H265）
+     *
+     * 默认 H264，PSM 中视频 Stream Type 为 0x90，国标平台兼容性最好；
+     * H265 对应 0x91，仅部分平台支持
+     *
+     * @param codecType "H264" 或 "H265"
+     */
     external fun setVideoCodec(codecType: String = "H264")
+
+    /**
+     * 设置上行音频编码类型（PCMA / PCMU）
+     *
+     * 默认 PCMA（G.711A），PSM 中音频 Stream Type 为 0x90，国标平台兼容性最好；
+     * PCMU（G.711U）对应 0x91，仅部分平台支持
+     *
+     * @param codecType "G711A"（PCMA）或 "G711U"（PCMU）
+     */
+    external fun setAudioCodec(codecType: String = "G711A")
 
     /**
      * 预注入视频参数集（SPS/PPS，H.265 时为 VPS/SPS/PPS）

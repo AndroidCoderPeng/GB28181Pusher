@@ -106,6 +106,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     private var watermarkController: WatermarkController? = null
 
     // 上行音频
+    private var selectedAudioCodec = AudioCodecType.G711A
     private var audioPipeline: AudioPipeline? = null
 
     // 音频对讲播放
@@ -186,6 +187,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         // 默认选择H264编码
         binding.radioGroup.check(R.id.h264RadioButton)
         GB28181Pusher.setVideoCodec(selectedCodec.name)
+
+        // 默认选择PCMA（G.711A）音频编码，国标平台兼容性最好
+        binding.audioRadioGroup.check(R.id.pcmaRadioButton)
+        GB28181Pusher.setAudioCodec(selectedAudioCodec.name)
 
         val config = VideoEncoderConfig.Builder()
             .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
@@ -430,6 +435,33 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             GB28181Pusher.setVideoCodec(selectedCodec.name)
             // 更新编码器类型，下次开始推流（2100）时懒加载生效，预览不中断
             videoEncoder?.setCodecType(newCodec)
+        }
+
+        binding.audioRadioGroup.setOnCheckedChangeListener { group, checkedId ->
+            val newCodec = when (checkedId) {
+                R.id.pcmaRadioButton -> AudioCodecType.G711A
+                R.id.pcmuRadioButton -> AudioCodecType.G711U
+                else -> return@setOnCheckedChangeListener
+            }
+            if (newCodec == selectedAudioCodec) {
+                return@setOnCheckedChangeListener
+            }
+
+            // 已注册或录制中禁止切换，回滚UI选中项
+            if (!sessionCoordinator.currentState.canSwitchCodec) {
+                "请先停止录制并注销当前推流再切换音频编码".show(this)
+                val id = if (selectedAudioCodec == AudioCodecType.G711A) {
+                    R.id.pcmaRadioButton
+                } else {
+                    R.id.pcmuRadioButton
+                }
+                group.check(id)
+                return@setOnCheckedChangeListener
+            }
+
+            selectedAudioCodec = newCodec
+            // 通知native层切换音频编码（同步更新PSM中音频Stream Type）
+            GB28181Pusher.setAudioCodec(selectedAudioCodec.name)
         }
 
         // 本地/远程 GB 服务模式切换
@@ -880,7 +912,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             return
         }
 
-        val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711A).build()
+        val config = AudioEncoderConfig.Builder().setCodecType(selectedAudioCodec).build()
         val pipeline = AudioPipeline(this, config)
         pipeline.setG711Callback(object : EncodedAudioCallback {
             override fun onFormatDefined(csd0: ByteArray) {

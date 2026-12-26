@@ -43,6 +43,19 @@ public:
     void set_video_codec(const std::string &codec);
 
     /**
+     * @brief 设置上行音频编码类型（G.711A/G.711U），决定 PSM 中的音频 Stream Type。
+     * @param codec 音频编码类型，支持 "G711A"/"PCMA" 或 "G711U"/"PCMU"
+     * */
+    void set_audio_codec(const std::string &codec);
+
+    /**
+     * @brief 当前音频编码是否为 G.711A（PCMA）。
+     * */
+    bool is_audio_alaw() const {
+        return _is_audio_alaw.load(std::memory_order_relaxed);
+    }
+
+    /**
      * @brief 输出回调：每封装好一个完整的 PS 包（不含 RTP 头）触发一次。
      * @param ps                PS 包数据
      * @param length            PS 包长度
@@ -87,6 +100,7 @@ public:
 
 private:
     std::atomic<size_t> _max_pes_payload{MAX_PES_PAYLOAD_PER_PACKET};
+    std::atomic<bool> _is_audio_alaw{true}; // 音频编码是否为 G.711A（PCMA）
     bool _is_hevc = false; // 是否为 HEVC 编码
     std::vector<uint8_t> _vps_cache{ };
     std::vector<uint8_t> _sps_cache{ };
