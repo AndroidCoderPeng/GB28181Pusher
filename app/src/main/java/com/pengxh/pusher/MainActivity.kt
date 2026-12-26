@@ -880,7 +880,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             return
         }
 
-        val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711U).build()
+        val config = AudioEncoderConfig.Builder().setCodecType(AudioCodecType.G711A).build()
         val pipeline = AudioPipeline(this, config)
         pipeline.setG711Callback(object : EncodedAudioCallback {
             override fun onFormatDefined(csd0: ByteArray) {

@@ -327,12 +327,12 @@ Java_com_pengxh_media_GB28181Pusher_pushAudioOriginalFrame(JNIEnv *env,
     }
 
     std::vector<uint8_t> g711_buffer(samples);
-    audio_processor::pcm_to_ulaw(pcm_buffer.data(), samples, g711_buffer.data());
-//    audio_processor::pcm_to_alaw(pcm_buffer.data(), samples, g711_buffer.data());
+    audio_processor::pcm_to_alaw(pcm_buffer.data(), samples, g711_buffer.data());
+//    audio_processor::pcm_to_ulaw(pcm_buffer.data(), samples, g711_buffer.data());
 
     uint64_t pts_90kHz = us_to_90k(pts_us);
 
-    // 封装 G.711μ 帧
+    // 封装 G.711A 帧
     PsMuxer::get()->write_audio_frame(g711_buffer.data(), g711_buffer.size(), pts_90kHz);
 }
 
