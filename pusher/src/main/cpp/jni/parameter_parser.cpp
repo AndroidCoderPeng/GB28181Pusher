@@ -49,16 +49,16 @@ namespace parameter_parser {
 
         // 获取所有字段 ID
         FieldInfo fieldInfos[] = {
-                {"localHost", "Ljava/lang/String;", true},
+                {"localHost",  "Ljava/lang/String;", true},
                 {"serverHost", "Ljava/lang/String;", true},
-                {"serverPort", "I", true},
+                {"serverPort", "I",                  true},
                 {"serverCode", "Ljava/lang/String;", true},
                 {"serverDomain", "Ljava/lang/String;", true},
                 {"deviceCode", "Ljava/lang/String;", true},
                 {"deviceName", "Ljava/lang/String;", true},
-                {"password", "Ljava/lang/String;", true},
-                {"longitude", "D", true},
-                {"latitude", "D", true}
+                {"password",   "Ljava/lang/String;", true},
+                {"longitude",  "D",                  true},
+                {"latitude",   "D",                  true}
         };
 
         const int fieldCount = 10;
@@ -78,8 +78,8 @@ namespace parameter_parser {
         }
 
         Logger::tag(LOG_TAG).i("开始解析 SipParameter 参数");
-        auto box = Logger::tag(LOG_TAG).d_box().add("SipParameter 解析结果");
 
+        auto box = Logger::tag(LOG_TAG).d_box();
         auto read_string = [&](int index, std::string &dest) -> bool {
             auto jstr = (jstring) env->GetObjectField(obj, fieldIds[index]);
             if (!jstr) {
@@ -101,7 +101,10 @@ namespace parameter_parser {
             dest = cstr;
             env->ReleaseStringUTFChars(jstr, cstr);
             env->DeleteLocalRef(jstr);
-            box.add_fmt("%s = %s", fieldInfos[index].name, dest.c_str());
+
+            const auto value = std::strcmp(fieldInfos[index].name, "password") == 0 ? "******"
+                                                                                    : dest.c_str();
+            box.add_fmt("%s = %s", fieldInfos[index].name, value);
             return true;
         };
 
