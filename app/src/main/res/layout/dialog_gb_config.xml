@@ -1,262 +1,390 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/white"
-    android:gravity="center"
-    android:orientation="vertical"
-    android:padding="8dp">
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
+
+        <!-- 标题 + 当前服务模式 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="国标参数配置"
+                android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                android:textColor="#1D1B20" />
+
+            <TextView
+                android:id="@+id/serviceModeChipView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_mode_chip"
+                android:paddingStart="9dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="3dp"
+                android:text="本地服务"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#4F378B" />
+        </LinearLayout>
 
         <TextView
-            android:layout_width="90dp"
+            android:id="@+id/dialogHintView"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="流媒体地址" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/serverIpView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="111.198.10.15"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
+            android:layout_marginTop="10dp"
+            android:background="@drawable/background_dialog_hint"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp"
+            android:text="本地 GB 服务与设备处于同一局域网，SIP 固定使用 TCP 5060 端口注册，无需公网。本地与远程的配置参数独立保存。"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+            android:textColor="#4A3780" />
 
         <TextView
-            android:layout_width="90dp"
+            android:id="@+id/dialogPendingView"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="流媒体端口" />
+            android:layout_marginTop="8dp"
+            android:background="@drawable/background_dialog_pending"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp"
+            android:text="尚未配置当前模式的服务参数，确定后将自动发起注册"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+            android:textColor="#7A4A00"
+            android:visibility="gone" />
 
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/serverPortView"
-            android:layout_width="0dp"
+        <!-- 本地服务地址 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="number"
-            android:maxLines="5"
-            android:padding="8dp"
-            android:text="22175"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
+            android:layout_marginTop="12dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/serverIpLabelView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="本地服务地址"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.pengxh.kt.lite.widget.DeletableEditText
+                    android:id="@+id/serverIpView"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/background_dialog_edit"
+                    android:padding="10dp"
+                    android:singleLine="true"
+                    android:text="192.168.1.100"
+                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                    android:textColor="#1D1B20" />
+
+                <Button
+                    android:id="@+id/scanServerButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="24dp"
+                    android:text="扫描"
+                    android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                    android:textColor="#4F378B"
+                    app:backgroundTint="#EADDFF"
+                    app:cornerRadius="8dp"
+                    app:strokeColor="#6750A4"
+                    app:strokeWidth="1dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 本地服务端口 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/serverPortLabelView"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="本地服务端口"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/serverPortView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="number"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="5060"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 国标ID -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="国标ID"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/serverIdView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="number"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="11010800002000000001"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 国标域ID -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="国标域ID"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/domainIdView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="number"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="1101080000"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 国标设备ID -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="国标设备ID"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/deviceIdView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="number"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="11010800001300021220"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 国标设备名 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="国标设备名"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/deviceNameView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="M1300021220"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 国标注册密码 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="国标注册密码"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/passwordView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="textPassword"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="1234qwer"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 设备经度 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="设备经度"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/longitudeView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="numberDecimal"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="116.265794"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 设备纬度 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="设备纬度"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="#49454F" />
+
+            <com.pengxh.kt.lite.widget.DeletableEditText
+                android:id="@+id/latitudeView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/background_dialog_edit"
+                android:inputType="numberDecimal"
+                android:padding="10dp"
+                android:singleLine="true"
+                android:text="39.914264"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="#1D1B20" />
+        </LinearLayout>
+
+        <!-- 取消 / 确定 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/cancelButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="取消"
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                android:textColor="#6750A4"
+                app:cornerRadius="8dp"
+                app:strokeColor="#79747E" />
+
+            <Button
+                android:id="@+id/confirmButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="确定"
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                android:textColor="@color/white"
+                app:backgroundTint="#6750A4"
+                app:cornerRadius="8dp" />
+        </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="国标ID" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/serverIdView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="number"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="11010800002000000001"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="国标域ID" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/domainIdView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="number"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="1101080000"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="国标设备ID" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/deviceIdView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="number"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="11010800001300021220"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="国标设备名" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/deviceNameView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="M1300021220"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="国标注册密码" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/passwordView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="textPassword"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="1234qwer"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="设备经度" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/longitudeView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="numberDecimal"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="116.265794"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:layout_width="90dp"
-            android:layout_height="wrap_content"
-            android:text="设备纬度" />
-
-        <com.pengxh.kt.lite.widget.DeletableEditText
-            android:id="@+id/latitudeView"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/background_edit"
-            android:inputType="numberDecimal"
-            android:padding="8dp"
-            android:singleLine="true"
-            android:text="39.914264"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
-
-        <Button
-            android:id="@+id/cancelButton"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="取消"
-            app:cornerRadius="8dp" />
-
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="wrap_content" />
-
-        <Button
-            android:id="@+id/confirmButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="确定"
-            app:cornerRadius="8dp" />
-    </LinearLayout>
-</LinearLayout>
+</androidx.core.widget.NestedScrollView>
