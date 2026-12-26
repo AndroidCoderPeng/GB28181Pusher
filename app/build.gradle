@@ -22,20 +22,10 @@ android {
         }
     }
 
-    signingConfigs {
-        release {
-            storeFile file('GB28181Pusher.jks')
-            storePassword '123456789'
-            keyAlias 'key0'
-            keyPassword '123456789'
-        }
-    }
-
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles 'proguard-rules.pro'
-            signingConfig signingConfigs.release
         }
     }
 
@@ -75,5 +65,5 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'pub.devrel:easypermissions:3.0.0'
-    implementation 'com.google.code.gson:gson:2.14.0'
+    implementation 'com.google.code.gson:gson:2.15.0'
 }
