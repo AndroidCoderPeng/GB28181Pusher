@@ -5,8 +5,8 @@
 
 # 设置路径（请根据实际情况修改）
 SOURCE_DIR="$(pwd)"
-NDK_DIR="/home/vm/android-ndk-r21e"
-OSIP2_INSTALL_DIR="/home/vm/libosip2-5.3.1/install-android"
+NDK_DIR="/home/pengxh/android-ndk-r28c"
+OSIP2_INSTALL_DIR="/home/pengxh/libosip2-5.3.0/install-android"
 INSTALL_PREFIX="$SOURCE_DIR/install-android"
 
 # 支持的架构列表
@@ -77,10 +77,11 @@ for ARCH in "${ARCHS[@]}"; do
             ;;
     esac
 
+    # 设置编译参数，兼容16KB页面大小
     SYSROOT="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
     CFLAGS="-fPIC --sysroot=$SYSROOT -D__ANDROID_API__=$ANDROID_API"
     CPPFLAGS="-I${OSIP2_INSTALL}/include"
-    LDFLAGS="-L${OSIP2_INSTALL}/lib -llog"
+    LDFLAGS="-L${OSIP2_INSTALL}/lib -llog -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
     echo "✅ CC = $CC"
     echo "✅ CFLAGS = $CFLAGS"

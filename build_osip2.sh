@@ -5,7 +5,7 @@
 
 # 设置路径
 SOURCE_DIR="$(pwd)"
-NDK_DIR="/home/coder/android-ndk-r21e"
+NDK_DIR="/home/pengxh/android-ndk-r28c"
 BUILD_ROOT_DIR="$SOURCE_DIR/build-android"
 INSTALL_ROOT_DIR="$SOURCE_DIR/install-android"
 
@@ -78,10 +78,10 @@ for ARCH in "${ARCHS[@]}"; do
         exit 1
     fi
 
-    # 设置编译参数
+    # 设置编译参数，兼容16KB页面大小
     CFLAGS="-fPIC -DANDROID -D__ANDROID_API__=$ANDROID_API"
     CXXFLAGS="$CFLAGS"
-    LDFLAGS="-llog"
+    LDFLAGS="-llog -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
     # 进入构建目录并运行 configure
     echo "进入构建目录 $BUILD_DIR..."

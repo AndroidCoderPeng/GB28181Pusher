@@ -110,3 +110,8 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
         libosip2
         libosipparser2
 )
+
+# 设置链接器选项，确保页面大小为16KB，以支持大内存页
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
+           "-Wl,-z,max-page-size=16384"
+           "-Wl,-z,common-page-size=16384")

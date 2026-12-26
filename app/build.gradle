@@ -15,7 +15,7 @@ android {
         targetSdk 36
         versionCode 1001
         versionName '1.0.0.1'
-        ndkVersion '21.4.7075529'
+        ndkVersion '28.2.13676358'
         ndk {
             // 必须和 .so 的架构一致
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
