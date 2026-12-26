@@ -227,14 +227,15 @@
                 <LinearLayout
                     android:id="@+id/localModeLayout"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_weight="1"
                     android:background="@drawable/background_mode_option_selected"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="6dp"
+                    android:paddingHorizontal="8dp"
                     android:paddingVertical="4dp">
 
                     <ImageView
@@ -284,14 +285,15 @@
                 <LinearLayout
                     android:id="@+id/remoteModeLayout"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="0dp"
                     android:layout_marginTop="4dp"
+                    android:layout_weight="1"
                     android:background="@drawable/background_mode_option"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="6dp"
+                    android:paddingHorizontal="8dp"
                     android:paddingVertical="4dp">
 
                     <ImageView
@@ -347,10 +349,8 @@
                     android:ellipsize="end"
                     android:fontFamily="monospace"
                     android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="4dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="4dp"
                     android:singleLine="true"
                     android:text="未配置服务参数"
                     android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
@@ -393,7 +393,7 @@
                 <Button
                     android:id="@+id/registerButton"
                     android:layout_width="match_parent"
-                    android:layout_height="40dp"
+                    android:layout_height="38dp"
                     android:layout_marginTop="8dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
