@@ -27,6 +27,7 @@
         android:paddingBottom="6dp">
 
         <TextView
+            android:id="@+id/connectionStateDotView"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:includeFontPadding="false"
@@ -149,6 +150,7 @@
                 android:padding="7dp">
 
                 <ImageView
+                    android:id="@+id/localModeIconView"
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:background="@drawable/background_mode_icon_selected"
@@ -183,6 +185,7 @@
                 </LinearLayout>
 
                 <ImageView
+                    android:id="@+id/localModeCheckView"
                     android:layout_width="14dp"
                     android:layout_height="14dp"
                     android:src="@drawable/ic_check"
@@ -203,6 +206,7 @@
                 android:padding="7dp">
 
                 <ImageView
+                    android:id="@+id/remoteModeIconView"
                     android:layout_width="26dp"
                     android:layout_height="26dp"
                     android:background="@drawable/background_mode_icon"
@@ -237,6 +241,7 @@
                 </LinearLayout>
 
                 <ImageView
+                    android:id="@+id/remoteModeCheckView"
                     android:layout_width="14dp"
                     android:layout_height="14dp"
                     android:src="@drawable/ic_check"

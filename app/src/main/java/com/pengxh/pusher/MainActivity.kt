@@ -1,6 +1,7 @@
 package com.pengxh.pusher
 
 import android.Manifest
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.media.MediaFormat
@@ -15,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.gson.Gson
@@ -62,6 +64,19 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
         // 网络变化去抖时间
         const val NETWORK_CHANGE_DEBOUNCE_MS = 1000L
+
+        // 本地/远程 GB 服务模式与参数存储 Key
+        const val SERVICE_MODE_LOCAL = "local"
+        const val SERVICE_MODE_REMOTE = "remote"
+        const val KEY_SERVICE_MODE = "service_mode"
+        const val KEY_SIP_PARAMETER_LOCAL = "sip_parameter_local"
+        const val KEY_SIP_PARAMETER_REMOTE = "sip_parameter"
+
+        // 本地/远程 GB 服务默认地址
+        const val LOCAL_SERVER_HOST = "192.168.3.131"
+        const val LOCAL_SERVER_PORT = 5060
+        const val REMOTE_SERVER_HOST = "111.198.10.15"
+        const val REMOTE_SERVER_PORT = 22175
     }
 
     private val kTag = "MainActivity"
@@ -75,10 +90,12 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val connectivityManager by lazy { getSystemService(ConnectivityManager::class.java) }
-    private var reRegistering = false
+    private var registering = false
+    private var unregistering = false
     private var lastLinkSignature: String? = null
     private var lastCapabilitiesSignature: String? = null
 
+    private var serviceMode = SERVICE_MODE_LOCAL
     private var sipParameter: SipParameter? = null
     private var pendingRegister = false
     private var mainContentInitialized = false
@@ -99,6 +116,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     private var cachedVideoFormat: MediaFormat? = null
     private var cachedAacCsd0: ByteArray? = null
     private var recordStartPtsUs = -1L
+    private var recordSeconds = 0
 
     @Suppress("DEPRECATION")
     override fun setupTopBarLayout() {
@@ -147,13 +165,18 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         }
         mainContentInitialized = true
 
-        // 初始化SIP参数：本地已有保存参数则可直接注册，否则为空需要先进行参数配置
-        val json = SaveKeyValues.getString("sip_parameter", "")
-        if (json.isNotBlank()) {
-            sipParameter = runCatching {
-                gson.fromJson<SipParameter>(json, object : TypeToken<SipParameter>() {}.rawType)
-            }.getOrNull()
+        // 初始化服务模式：未保存过模式时，若存在旧版远程参数则默认远程，否则默认本地
+        val savedMode = SaveKeyValues.getString(KEY_SERVICE_MODE, "")
+        serviceMode = when {
+            savedMode == SERVICE_MODE_LOCAL || savedMode == SERVICE_MODE_REMOTE -> savedMode
+            SaveKeyValues.getString(KEY_SIP_PARAMETER_REMOTE, "")
+                .isNotBlank() -> SERVICE_MODE_REMOTE
+
+            else -> SERVICE_MODE_LOCAL
         }
+
+        // 按当前模式加载参数：本地与远程参数独立保存
+        sipParameter = loadSipParameter(serviceMode)
 
         // 提前解析参数并初始化 SIP 栈
         sipParameter?.let {
@@ -188,6 +211,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             start()
         }
         watermarkController = videoEncoder?.watermarkController
+
+        updateServiceUi()
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -271,6 +296,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
     private val registerRunnable = Runnable { registerOnNetworkChange() }
 
+    private val recordTimerRunnable = object : Runnable {
+        override fun run() {
+            recordSeconds++
+            binding.recordTimeView.text = formatRecordTime(recordSeconds)
+            mainHandler.postDelayed(this, 1000)
+        }
+    }
+
     private fun scheduleRegister() {
         mainHandler.removeCallbacks(registerRunnable)
         mainHandler.postDelayed(registerRunnable, NETWORK_CHANGE_DEBOUNCE_MS)
@@ -278,14 +311,14 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
     private fun registerOnNetworkChange() {
         // 未注册状态下网络变化不触发注册，重复回调也不重复发起
-        if (reRegistering || !sessionCoordinator.currentState.isRegistered) {
+        if (registering || unregistering || !sessionCoordinator.currentState.isRegistered) {
             return
         }
         val parameter = sipParameter ?: return
 
         Log.d(kTag, "网络变化，重新注册")
-        reRegistering = true
-        binding.registerButton.isEnabled = false
+        registering = true
+        updateConnectionUi()
         lifecycleScope.launch(Dispatchers.IO) {
             syncNetworkMtu()
             // 网络变化后出口 IP 可能变化，重新解析 localHost 并更新 native 缓存参数
@@ -399,7 +432,23 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             videoEncoder?.setCodecType(newCodec)
         }
 
+        // 本地/远程 GB 服务模式切换
+        binding.localModeLayout.setOnClickListener {
+            switchServiceMode(SERVICE_MODE_LOCAL)
+        }
+
+        binding.remoteModeLayout.setOnClickListener {
+            switchServiceMode(SERVICE_MODE_REMOTE)
+        }
+
         binding.registerButton.setOnClickListener {
+            if (registering || unregistering) {
+                return@setOnClickListener
+            }
+            if (sessionCoordinator.currentState.isRegistered) {
+                unregisterFromServer()
+                return@setOnClickListener
+            }
             if (sipParameter == null) {
                 // 未配置参数，先进行参数配置，配置完成后自动注册
                 pendingRegister = true
@@ -410,7 +459,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         }
 
         binding.configButton.setOnClickListener {
-            if (!sessionCoordinator.currentState.canModifyConfig) {
+            if (registering || unregistering || !sessionCoordinator.currentState.canModifyConfig) {
                 "请先注销当前推流再修改配置".show(context)
                 return@setOnClickListener
             }
@@ -420,58 +469,284 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         }
     }
 
+    private fun parameterKey(mode: String): String {
+        return if (mode == SERVICE_MODE_LOCAL) KEY_SIP_PARAMETER_LOCAL else KEY_SIP_PARAMETER_REMOTE
+    }
+
+    private fun loadSipParameter(mode: String): SipParameter? {
+        val json = SaveKeyValues.getString(parameterKey(mode), "")
+        if (json.isBlank()) {
+            return null
+        }
+        return runCatching {
+            gson.fromJson<SipParameter>(json, object : TypeToken<SipParameter>() {}.rawType)
+        }.getOrNull()
+    }
+
+    private fun defaultParameter(mode: String): SipParameter {
+        val isLocal = mode == SERVICE_MODE_LOCAL
+        return SipParameter(
+            "",
+            if (isLocal) LOCAL_SERVER_HOST else REMOTE_SERVER_HOST,
+            if (isLocal) LOCAL_SERVER_PORT else REMOTE_SERVER_PORT,
+            "11010800002000000001",
+            "1101080000",
+            "11010800001300021220",
+            "M1300021220",
+            "1234qwer",
+            116.265794,
+            39.914264
+        )
+    }
+
     /**
-     * 弹出SIP参数配置对话框，配置完成后写入 sipParameter
+     * 切换本地/远程 GB 服务模式；已注册或注册流程中禁止切换
+     */
+    private fun switchServiceMode(mode: String) {
+        if (mode == serviceMode) {
+            return
+        }
+        if (registering || unregistering || !sessionCoordinator.currentState.canModifyConfig) {
+            "请先注销当前推流再切换服务模式".show(context)
+            return
+        }
+        serviceMode = mode
+        SaveKeyValues.putString(KEY_SERVICE_MODE, serviceMode)
+        sipParameter = loadSipParameter(serviceMode)
+        sipParameter?.let {
+            GB28181Pusher.init(it, sipEventCallback)
+        }
+        updateServiceUi()
+        val modeName = if (mode == SERVICE_MODE_LOCAL) "本地 GB 服务" else "远程 GB 服务"
+        "已切换至$modeName".show(context)
+    }
+
+    /**
+     * 刷新服务模式卡片、配置状态摘要、连接状态胶囊与注册按钮
+     */
+    private fun updateServiceUi() {
+        updateModeUi()
+        updateServiceConfigUi()
+        updateConnectionUi()
+    }
+
+    private fun updateModeUi() {
+        val localSelected = serviceMode == SERVICE_MODE_LOCAL
+
+        binding.localModeLayout.setBackgroundResource(
+            if (localSelected) R.drawable.background_mode_option_selected else R.drawable.background_mode_option
+        )
+        binding.localModeIconView.setBackgroundResource(
+            if (localSelected) R.drawable.background_mode_icon_selected else R.drawable.background_mode_icon
+        )
+        binding.localModeIconView.imageTintList = ColorStateList.valueOf(
+            (if (localSelected) "#EADDFF" else "#D9FFFFFF").toColorInt()
+        )
+        binding.localModeCheckView.visibility = if (localSelected) View.VISIBLE else View.INVISIBLE
+
+        val remoteSelected = !localSelected
+
+        binding.remoteModeLayout.setBackgroundResource(
+            if (remoteSelected) R.drawable.background_mode_option_selected else R.drawable.background_mode_option
+        )
+        binding.remoteModeIconView.setBackgroundResource(
+            if (remoteSelected) R.drawable.background_mode_icon_selected else R.drawable.background_mode_icon
+        )
+        binding.remoteModeIconView.imageTintList = ColorStateList.valueOf(
+            (if (remoteSelected) "#EADDFF" else "#D9FFFFFF").toColorInt()
+        )
+        binding.remoteModeCheckView.visibility =
+            if (remoteSelected) View.VISIBLE else View.INVISIBLE
+    }
+
+    private fun updateServiceConfigUi() {
+        val parameter = sipParameter
+        if (parameter == null) {
+            binding.serviceConfigStateView.text = "未配置"
+            binding.serviceConfigStateView.setBackgroundResource(R.drawable.background_config_state)
+            binding.serviceConfigStateView.setTextColor("#FCD34D".toColorInt())
+            binding.serviceTargetView.text = "未配置服务参数"
+            binding.serviceTargetView.setTextColor("#FCD34D".toColorInt())
+        } else {
+            binding.serviceConfigStateView.text = "已配置"
+            binding.serviceConfigStateView.setBackgroundResource(R.drawable.background_config_state_configured)
+            binding.serviceConfigStateView.setTextColor("#86EFAC".toColorInt())
+            binding.serviceTargetView.text = "${parameter.serverHost}:${parameter.serverPort}"
+            binding.serviceTargetView.setTextColor("#D1FFFFFF".toColorInt())
+        }
+    }
+
+    private fun updateConnectionUi() {
+        val state = sessionCoordinator.currentState
+        val modeName = if (serviceMode == SERVICE_MODE_LOCAL) "本地服务" else "远程服务"
+
+        when {
+            registering -> {
+                binding.connectionStateLayout.setBackgroundResource(R.drawable.background_connection_pill)
+                binding.connectionStateDotView.setTextColor("#FBBF24".toColorInt())
+                binding.connectionStateView.setTextColor("#DBFFFFFF".toColorInt())
+                binding.connectionStateView.text = "注册中… · $modeName"
+            }
+
+            state.isRegistered -> {
+                binding.connectionStateLayout.setBackgroundResource(R.drawable.background_connection_pill_registered)
+                binding.connectionStateDotView.setTextColor("#4ADE80".toColorInt())
+                binding.connectionStateView.setTextColor("#D8FBE5".toColorInt())
+                val pushingText = if (state.isPushing) "推流中 · " else ""
+                binding.connectionStateView.text = "已注册 · $pushingText$modeName"
+            }
+
+            else -> {
+                binding.connectionStateLayout.setBackgroundResource(R.drawable.background_connection_pill)
+                binding.connectionStateDotView.setTextColor("#9CA3AF".toColorInt())
+                binding.connectionStateView.setTextColor("#DBFFFFFF".toColorInt())
+                binding.connectionStateView.text = "未注册 · $modeName"
+            }
+        }
+
+        val button = binding.registerButton
+        when {
+            registering -> {
+                button.isEnabled = false
+                button.text = "注册中…"
+                updateRegisterButtonStyle(false)
+            }
+
+            unregistering -> {
+                button.isEnabled = false
+                button.text = "注销中…"
+                updateRegisterButtonStyle(true)
+            }
+
+            state.isRegistered -> {
+                button.isEnabled = true
+                button.text = "注销流媒体"
+                updateRegisterButtonStyle(true)
+            }
+
+            else -> {
+                button.isEnabled = true
+                button.text = "国标注册"
+                updateRegisterButtonStyle(false)
+            }
+        }
+    }
+
+    private fun updateRegisterButtonStyle(registered: Boolean) {
+        val button = binding.registerButton
+        if (registered) {
+            button.backgroundTintList = ColorStateList.valueOf("#FFDAD6".toColorInt())
+            button.setTextColor("#601410".toColorInt())
+        } else {
+            button.backgroundTintList = ColorStateList.valueOf("#6750A4".toColorInt())
+            button.setTextColor(Color.WHITE)
+        }
+    }
+
+    /**
+     * 弹出SIP参数配置对话框，配置完成后写入当前服务模式的参数
      */
     private fun showConfigDialog() {
         val content = layoutInflater.inflate(R.layout.dialog_gb_config, null, false)
         val configBinding = DialogGbConfigBinding.bind(content)
+        val isLocal = serviceMode == SERVICE_MODE_LOCAL
+
+        configBinding.serviceModeChipView.text = if (isLocal) "本地服务" else "远程服务"
+        configBinding.serverIpLabelView.text = if (isLocal) "本地服务地址" else "流媒体地址"
+        configBinding.serverPortLabelView.text = if (isLocal) "本地服务端口" else "流媒体端口"
+        configBinding.dialogHintView.text = if (isLocal) {
+            "本地 GB 服务与设备处于同一局域网，SIP 固定使用 TCP 5060 端口注册，无需公网。本地与远程的配置参数独立保存。"
+        } else {
+            "远程 GB 平台需公网可达，SIP 固定使用 TCP 5060 端口注册，Contact 与 SDP 自动使用本机网络地址。本地与远程的配置参数独立保存。"
+        }
+        configBinding.scanServerButton.visibility = if (isLocal) View.VISIBLE else View.GONE
+        configBinding.dialogPendingView.visibility =
+            if (pendingRegister) View.VISIBLE else View.GONE
+
+        // 已有参数回显；未配置时填充当前模式的默认参数
+        val parameter = sipParameter ?: defaultParameter(serviceMode)
+        configBinding.serverIpView.setText(parameter.serverHost)
+        configBinding.serverPortView.setText(parameter.serverPort.toString())
+        configBinding.serverIdView.setText(parameter.serverCode)
+        configBinding.domainIdView.setText(parameter.serverDomain)
+        configBinding.deviceIdView.setText(parameter.deviceCode)
+        configBinding.deviceNameView.setText(parameter.deviceName)
+        configBinding.passwordView.setText(parameter.password)
+        configBinding.longitudeView.setText(parameter.longitude.toString())
+        configBinding.latitudeView.setText(parameter.latitude.toString())
+
         val dialog = MaterialAlertDialogBuilder(this)
             .setView(content)
             .setCancelable(false)
             .create()
 
-//        sipParameter?.let { parameter ->
-//            configBinding.serverIpView.setText(parameter.serverHost)
-//            configBinding.serverPortView.setText(parameter.serverPort.toString())
-//            configBinding.serverIdView.setText(parameter.serverCode)
-//            configBinding.domainIdView.setText(parameter.serverDomain)
-//            configBinding.deviceIdView.setText(parameter.deviceCode)
-//            configBinding.deviceNameView.setText(parameter.deviceName)
-//            configBinding.passwordView.setText(parameter.password)
-//            configBinding.longitudeView.setText(parameter.longitude.toString())
-//            configBinding.latitudeView.setText(parameter.latitude.toString())
-//        }
+        configBinding.scanServerButton.setOnClickListener {
+            configBinding.serverIpView.setText(LOCAL_SERVER_HOST)
+            configBinding.serverPortView.setText(LOCAL_SERVER_PORT.toString())
+            "发现本地 GB 服务 $LOCAL_SERVER_HOST:$LOCAL_SERVER_PORT".show(context)
+        }
 
         configBinding.cancelButton.setOnClickListener {
+            pendingRegister = false
             dialog.dismiss()
         }
 
         configBinding.confirmButton.setOnClickListener {
-            val parameter = SipParameter(
+            val serverHost = configBinding.serverIpView.text.toString().trim()
+            val serverPort = configBinding.serverPortView.text.toString().trim().toIntOrNull()
+            val serverCode = configBinding.serverIdView.text.toString().trim()
+            val serverDomain = configBinding.domainIdView.text.toString().trim()
+            val deviceCode = configBinding.deviceIdView.text.toString().trim()
+            val deviceName = configBinding.deviceNameView.text.toString()
+            val password = configBinding.passwordView.text.toString()
+            val longitude = configBinding.longitudeView.text.toString().trim().toDoubleOrNull()
+            val latitude = configBinding.latitudeView.text.toString().trim().toDoubleOrNull()
+
+            if (serverHost.isBlank()) {
+                "请填写服务地址".show(context)
+                return@setOnClickListener
+            }
+            if (serverPort == null || serverPort !in 1..65535) {
+                "服务端口必须为 1 ~ 65535 的数字".show(context)
+                return@setOnClickListener
+            }
+            if (deviceCode.isBlank()) {
+                "请填写国标设备ID".show(context)
+                return@setOnClickListener
+            }
+            if (longitude == null || latitude == null) {
+                "设备经纬度格式错误".show(context)
+                return@setOnClickListener
+            }
+
+            val newParameter = SipParameter(
                 "",
-                configBinding.serverIpView.text.toString(),
-                configBinding.serverPortView.text.toString().toInt(),
-                configBinding.serverIdView.text.toString(),
-                configBinding.domainIdView.text.toString(),
-                configBinding.deviceIdView.text.toString(),
-                configBinding.deviceNameView.text.toString(),
-                configBinding.passwordView.text.toString(),
-                configBinding.longitudeView.text.toString().toDouble(),
-                configBinding.latitudeView.text.toString().toDouble()
+                serverHost,
+                serverPort,
+                serverCode,
+                serverDomain,
+                deviceCode,
+                deviceName,
+                password,
+                longitude,
+                latitude
             )
-            SaveKeyValues.putString("sip_parameter", parameter.toJson())
-            sipParameter = parameter
+            SaveKeyValues.putString(parameterKey(serviceMode), newParameter.toJson())
+            sipParameter = newParameter
 
             // 参数变更：重新解析并更新 native 缓存
-            GB28181Pusher.init(parameter, sipEventCallback)
+            GB28181Pusher.init(newParameter, sipEventCallback)
+
+            val autoRegister = pendingRegister
+            pendingRegister = false
 
             dialog.dismiss()
             "配置成功".show(context)
+            updateServiceConfigUi()
+            updateConnectionUi()
 
             // 由注册流程触发的配置，配置完成后自动注册
-            if (pendingRegister) {
-                pendingRegister = false
+            if (autoRegister) {
                 registerToServer()
             }
         }
@@ -480,20 +755,31 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     }
 
     /**
-     * sipParameter 有值时直接注册；已注册则注销
+     * sipParameter 有值时直接注册
      */
     private fun registerToServer() {
-        // 防止快速重复点击
-        binding.registerButton.isEnabled = false
-
-        val isRegistered = sessionCoordinator.currentState.isRegistered
+        if (registering || unregistering) {
+            return
+        }
+        registering = true
+        updateConnectionUi()
         lifecycleScope.launch(Dispatchers.IO) {
-            if (!isRegistered) {
-                syncNetworkMtu()
-                GB28181Pusher.register()
-            } else {
-                GB28181Pusher.unregister()
-            }
+            syncNetworkMtu()
+            GB28181Pusher.register()
+        }
+    }
+
+    /**
+     * 已注册时注销
+     */
+    private fun unregisterFromServer() {
+        if (registering || unregistering) {
+            return
+        }
+        unregistering = true
+        updateConnectionUi()
+        lifecycleScope.launch(Dispatchers.IO) {
+            GB28181Pusher.unregister()
         }
     }
 
@@ -506,22 +792,22 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
                 val effects = sessionCoordinator.onSipEvent(code)
                 when (code) {
-                    1000 -> {
-                        reRegistering = false
-                        binding.registerButton.isEnabled = true
-                        binding.registerButton.text = "注销流媒体"
-                    }
-
-                    201, 408, 0, 2001, 2003, 2007, 3005 -> {
-                        reRegistering = false
-                        binding.registerButton.isEnabled = true
-                        binding.registerButton.text = "流媒体注册"
+                    1000, 201, 408, 0, 2001, 2003, 2007, 3005 -> {
+                        registering = false
+                        unregistering = false
                     }
 
                     2100, 2101, 2200, 2201 -> Unit
 
-                    else -> binding.registerButton.isEnabled = true
+                    else -> {
+                        // 媒体/对讲/消息类事件不结束注册流程；其余错误码结束注册并恢复按钮
+                        if (code !in 2100..2499) {
+                            registering = false
+                            unregistering = false
+                        }
+                    }
                 }
+                updateConnectionUi()
                 effects.forEach(::executeEffect)
             }
         }
@@ -615,13 +901,8 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         pipeline.setAacCallback(object : EncodedAudioCallback {
             override fun onFormatDefined(csd0: ByteArray) {
                 cachedAacCsd0 = csd0
-                mp4Wrapper?.setAudioFormat(
-                    MP4Wrapper.Companion.buildAacFormat(
-                        csd0,
-                        AAC_SAMPLE_RATE,
-                        1
-                    )
-                )
+                val aacFormat = MP4Wrapper.buildAacFormat(csd0, AAC_SAMPLE_RATE, 1)
+                mp4Wrapper?.setAudioFormat(aacFormat)
             }
 
             override fun onEncodedFrame(data: ByteArray, ptsUs: Long) {
@@ -658,16 +939,24 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         val videoDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
         val file = File(videoDir, "VID_$timeStamp.mp4")
-        val wrapper = MP4Wrapper.Companion.create(file.absolutePath)
+        val wrapper = MP4Wrapper.create(file.absolutePath)
 
         cachedVideoFormat?.let {
             wrapper.setVideoFormat(it)
         }
         cachedAacCsd0?.let {
-            val aacFormat = MP4Wrapper.Companion.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
+            val aacFormat = MP4Wrapper.buildAacFormat(it, AAC_SAMPLE_RATE, 1)
             wrapper.setAudioFormat(aacFormat)
         }
         mp4Wrapper = wrapper
+
+        // 录制角标与计时
+        recordSeconds = 0
+        binding.recordTimeView.text = formatRecordTime(0)
+        binding.recordBadgeLayout.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(recordTimerRunnable)
+        mainHandler.postDelayed(recordTimerRunnable, 1000)
+
         "本地录像已开启".show(this)
     }
 
@@ -683,7 +972,16 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         Thread {
             wrapper.stopAndRelease()
         }.start()
+
+        mainHandler.removeCallbacks(recordTimerRunnable)
+        binding.recordBadgeLayout.visibility = View.GONE
+        binding.recordTimeView.text = formatRecordTime(0)
+
         "本地录像已关闭".show(this)
+    }
+
+    private fun formatRecordTime(seconds: Int): String {
+        return String.format(Locale.CHINA, "%02d:%02d", seconds / 60, seconds % 60)
     }
 
     private fun startIntercomAudio() {
@@ -701,6 +999,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         super.onDestroy()
 
         mainHandler.removeCallbacks(registerRunnable)
+        mainHandler.removeCallbacks(recordTimerRunnable)
         connectivityManager.unregisterNetworkCallback(networkCallback)
 
         GB28181Pusher.shutdown()
