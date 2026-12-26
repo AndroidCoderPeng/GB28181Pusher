@@ -9,7 +9,7 @@ import androidx.annotation.NonNull;
  * 编码参数配置类（不可变 + Builder 模式）
  *
  * <p>提供 {@link #createDefault()} 返回与旧版本完全一致的默认参数
- * （1280x720@30fps, 2Mbps, 1s 关键帧, CBR）。</p>
+ * （1280x720@30fps, 3Mbps, 1s 关键帧, CBR）。</p>
  *
  * <p>示例：
  * <pre>{@code
@@ -17,8 +17,8 @@ import androidx.annotation.NonNull;
  *         .setCameraFacing(CameraCharacteristics.LENS_FACING_BACK)
  *         .setWidth(720)
  *         .setHeight(1280)
- *         .setFrameRate(25)
- *         .setBitrate(2_000_000)
+ *         .setFrameRate(30)
+ *         .setBitrate(3_000_000)
  *         .setIFrameInterval(1)
  *         .build();
  *
@@ -88,7 +88,7 @@ public class VideoEncoderConfig {
         private int width = 720;
         private int height = 1280;
         private int frameRate = 30;
-        private int bitrate = 2_000_000;
+        private int bitrate = 3_000_000;
         private int iFrameInterval = 1;
 
         /**

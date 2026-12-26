@@ -55,7 +55,7 @@
             android:paddingTop="8dp"
             android:paddingEnd="10dp"
             android:paddingBottom="8dp"
-            android:text="本地 GB 服务与设备处于同一局域网，SIP 固定使用 TCP 5060 端口注册，无需公网。本地与远程的配置参数独立保存。"
+            android:text="本地 GB 服务与设备处于同一局域网，SIP 固定使用 TCP 25060 端口注册，无需公网。本地与远程的配置参数独立保存。"
             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
             android:textColor="#4A3780" />
 
