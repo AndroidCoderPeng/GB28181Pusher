@@ -84,7 +84,7 @@ enum class RegisterState {
 #define VIDEO_STREAM_TYPE_H265 0x24 // ITU-T H.265 (HEVC)
 #define AUDIO_STREAM_TYPE 0x91 // 音频Stream Type（PCMU）
 #define VIDEO_STREAM_ID 0xE0   // 视频Stream ID
-#define AUDIO_STREAM_ID 0xBD   // 音频Stream ID（私有流，常用于非 MPEG 音频，如 AC-3、DTS、G.711）
+#define AUDIO_STREAM_ID 0xC0   // 音频Stream ID
 
 /**
  * GB28181 标准：每个 PS 包的最大大小（考虑 MTU 1500，减去 IP/UDP/RTP 头部）
