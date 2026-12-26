@@ -12,7 +12,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CPP_DIR="$(cd "${SCRIPT_DIR}/../../main/cpp" && pwd)"
 ADB="${ADB:-adb}"
-NDK_VERSION="${NDK_VERSION:-21.4.7075529}"
+NDK_VERSION="${NDK_VERSION:-28.2.13676358}"
 DEVICE_PATH="/data/local/tmp/pusher_native_tests"
 
 # Git Bash 需要 Windows 形式路径给编译器；adb 的远端路径则不能做路径转换
