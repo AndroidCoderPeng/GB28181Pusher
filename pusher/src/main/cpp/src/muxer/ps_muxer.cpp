@@ -15,35 +15,6 @@
 
 #define LOG_TAG "JNI-PsMuxer"
 
-void PsMuxer::set_network_mtu(int mtu) {
-    // IP(20)+UDP(8)+RTP(12)+PS(14)+SysHdr(20)+PSM(24)+PES(14)
-    constexpr int kMaxProtocolOverhead = 112;
-    constexpr int kMinPesPayload = 100;       // 低于此值没有分片意义，按无效 MTU 处理
-
-    if (mtu <= 0) {
-        _max_pes_payload = MAX_PES_PAYLOAD_PER_PACKET;
-        Logger::tag(LOG_TAG).d_fmt("network mtu=%d, 使用默认 max_pes_payload=%zu",
-                                   mtu, _max_pes_payload.load());
-        return;
-    }
-
-    // 钳到 1500：既避免超过 _rtp_buffer(1412)，也保证不超过原宏上限
-    const int effective_mtu = std::min(mtu, 1500);
-    const int available = effective_mtu - kMaxProtocolOverhead;
-    if (available < kMinPesPayload) {
-        // 极小 MTU 无法容纳最小 PS/PES 分片：回退默认值，避免 chunk_size=0 死循环
-        Logger::tag(LOG_TAG).w_fmt("network mtu=%d 过小，回退默认 max_pes_payload=%d",
-                                   mtu, MAX_PES_PAYLOAD_PER_PACKET);
-        _max_pes_payload = MAX_PES_PAYLOAD_PER_PACKET;
-        return;
-    }
-
-    _max_pes_payload = std::min(static_cast<size_t>(available),
-                                static_cast<size_t>(MAX_PES_PAYLOAD_PER_PACKET));
-    Logger::tag(LOG_TAG).d_fmt("network mtu=%d, effective=%d, max_pes_payload=%zu",
-                               mtu, effective_mtu, _max_pes_payload.load());
-}
-
 void PsMuxer::set_video_codec(const std::string &codec) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
     const bool is_hevc = (codec == "H.265" || codec == "H265");
@@ -270,64 +241,35 @@ void PsMuxer::build_pes_packet(uint8_t stream_id,
                                size_t len,
                                uint64_t pts_90k,
                                bool is_key_frame) {
-    const auto max_pes_payload = _max_pes_payload.load();
-    if (payload == nullptr || len == 0 || max_pes_payload == 0) {
-        Logger::tag(LOG_TAG).e("PES 分片上限为 0 或数据为空，丢弃当前包");
+    if (payload == nullptr || len == 0) {
+        Logger::tag(LOG_TAG).e("载荷数据为空，丢弃当前包");
         return;
     }
 
-    // 如果负载小于阈值，直接封装成一个 PS 包
-    if (len <= max_pes_payload) {
-        auto pes_header = header_builder::build_pes_header(stream_id, len, pts_90k);
+    // GB标准：一帧对应一个 PES 包，整帧不切片（超长帧由 PES 长度字段置 0 表示不定长）
+    const auto pes_header = header_builder::build_pes_header(stream_id, len, pts_90k);
 
-        // 不必管是SPS/PPS/G.711μ/IDR/P，这些都是PES的载荷，载荷位置 = 动态的，由第9字节决定。
-        std::vector<uint8_t> pes_pkt(pes_header.size() + len); // pes_header + 负载数据
+    // 不必管是SPS/PPS/G.711/IDR/P，这些都是PES的载荷，载荷位置 = 动态的，由第9字节决定。
+    std::vector<uint8_t> pes_pkt(pes_header.size() + len); // pes_header + 负载数据
 
-        // 添加 PES header
-        std::copy(pes_header.begin(), pes_header.end(), pes_pkt.begin());
+    // 添加 PES header
+    std::copy(pes_header.begin(), pes_header.end(), pes_pkt.begin());
 
-        // 添加载荷数据
-        std::memcpy(pes_pkt.data() + pes_header.size(), payload, len);
+    // 添加载荷数据
+    std::memcpy(pes_pkt.data() + pes_header.size(), payload, len);
 
-        // 封装PS包（单包即最后一包）
-        build_ps_packet(pes_pkt.data(), pes_pkt.size(), pts_90k, is_key_frame, true);
-    } else {
-        size_t remaining = len;
-        size_t offset = 0;
-
-        while (remaining > 0) {
-            size_t chunk_size = std::min(remaining, max_pes_payload);
-
-            // 为每个分片构建PES包
-            std::vector<uint8_t> pes_header = header_builder::build_pes_header(stream_id,
-                                                                               chunk_size,
-                                                                               pts_90k);
-            std::vector<uint8_t> pes_pkt(pes_header.size() + chunk_size);
-
-            std::copy(pes_header.begin(), pes_header.end(), pes_pkt.begin());
-            std::memcpy(pes_pkt.data() + pes_header.size(), payload + offset, chunk_size);
-
-            // 是否最后一包：只有最后一包设置 RTP marker 位（帧结束）
-            bool is_last = (remaining <= max_pes_payload);
-
-            // is_key_frame 贯穿每一片（保持 System Header / PSM）
-            build_ps_packet(pes_pkt.data(), pes_pkt.size(), pts_90k, is_key_frame, is_last);
-
-            offset += chunk_size;
-            remaining -= chunk_size;
-        }
-    }
+    // 一帧对应一个 PS 包，由 RTP 层按 MTU 切片发送
+    build_ps_packet(pes_pkt.data(), pes_pkt.size(), pts_90k, is_key_frame);
 }
 
 void PsMuxer::build_ps_packet(const uint8_t *payload,
                               size_t len,
                               uint64_t pts_90k,
-                              bool is_key_frame,
-                              bool is_last) {
+                              bool is_key_frame) {
     // 添加PS头
     auto ps_header = header_builder::build_ps_pack_header(pts_90k);
 
-    // 添加系统头和PSM
+    // 添加系统头和PSM（仅关键帧携带一次，位于 PS 包头之后、PES 包之前）
     std::vector<uint8_t> config{ };
     if (is_key_frame) {
         config = header_builder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
@@ -360,8 +302,7 @@ void PsMuxer::build_ps_packet(const uint8_t *payload,
     memcpy(ps_pkt.data() + offset, payload, len);
 
     if (_muxer_callback) {
-        // 参数顺序：ps, length, pts_90k, is_key_frame, is_last
-        _muxer_callback(ps_pkt.data(), ps_pkt.size(), pts_90k, is_key_frame, is_last);
+        _muxer_callback(ps_pkt.data(), ps_pkt.size(), pts_90k);
     }
 }
 

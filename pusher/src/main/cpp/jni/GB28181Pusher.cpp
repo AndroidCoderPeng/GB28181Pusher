@@ -14,6 +14,7 @@
 #include "src/common/logger.hpp"
 #include "src/muxer/ps_muxer.hpp"
 #include "src/sip/sip_manager.hpp"
+#include "src/transport/rtp_sender.hpp"
 #include "src/video/frame_splitter.hpp"
 #include "jni/java_callback.hpp"
 #include "jni/parameter_parser.hpp"
@@ -116,7 +117,7 @@ Java_com_pengxh_media_GB28181Pusher_register(JNIEnv *env, jobject thiz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_pengxh_media_GB28181Pusher_setNetworkMtu(JNIEnv *env, jobject thiz, jint mtu) {
-    PsMuxer::get()->set_network_mtu(mtu);
+    RtpSender::get()->set_network_mtu(mtu);
 }
 
 extern "C"

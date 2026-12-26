@@ -32,8 +32,10 @@ namespace header_builder {
         // 流ID【1字节】
         pes_header[3] = stream_id;
 
-        // PES 长度【2字节】，PES头之后的数据长度（即负载长度 + 可选头长度）
-        uint16_t pes_len = pes_header.size() - 6 + len;
+        // PES 长度【2字节】，PES头之后的数据长度（即负载长度 + 可选头长度）视频帧超过 65535 字节时按 MPEG-2 规范填 0 表示不定长
+        const size_t total_pes_len = pes_header.size() - 6 + len;
+        const uint16_t pes_len = (total_pes_len > 0xFFFF) ? 0
+                                                          : static_cast<uint16_t>(total_pes_len);
         pes_header[4] = (pes_len >> 8) & 0xFF;
         pes_header[5] = pes_len & 0xFF;
 

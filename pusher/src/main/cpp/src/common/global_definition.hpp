@@ -88,12 +88,10 @@ enum class RegisterState {
 #define AUDIO_STREAM_ID 0xC0   // 音频Stream ID
 
 /**
- * GB28181 标准：每个 PS 包的最大大小（考虑 MTU 1500，减去 IP/UDP/RTP 头部）
- * PS包 = PS Header(14) + System Header(~18) + PSM(~24) + PES Header(~19) + Payload
- * 为了确保不超过 MTU，PES 负载应控制在 1300 字节以内
+ * GB28181 标准：一帧视频封装为一个 PES 包 + 一个 PS 包
+ * 大帧由 RTP 层按 MTU 字节切片单个 RTP 负载上限 1400 字节，RTP 头 12 字节，完整 RTP 包最大 1412 字节
  * */
-#define MAX_PES_PAYLOAD_PER_PACKET 1300
-#define MAX_RTP_PAYLOAD 1400 // 单个 PS 包的最大尺寸
+#define MAX_RTP_PAYLOAD 1400 // 单个 RTP 包负载的最大长度
 #define MAX_RTP_PACKET 1412  // 完整 RTP 包最大长度（1412）
 #define TCP_POLL_TIMEOUT_MS 200 // TCP 发送等待可写的最长阻塞时间
 

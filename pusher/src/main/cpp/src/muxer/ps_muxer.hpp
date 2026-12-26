@@ -31,12 +31,6 @@ public:
     PsMuxer &operator=(const PsMuxer &) = delete;
 
     /**
-     * @brief 设置网络 MTU，单位字节，走 VPN/私网 时，必须设置，否则 RTP/PS 分片按公网默认值硬编码分片导致花屏/卡顿/对讲断续
-     * @param mtu 网络 MTU，单位字节
-     * */
-    void set_network_mtu(int mtu);
-
-    /**
      * @brief 设置视频编码类型（H.264/H.265）。
      * @param codec 视频编码类型，支持 "h264" 或 "h265"
      * */
@@ -56,17 +50,12 @@ public:
     }
 
     /**
-     * @brief 输出回调：每封装好一个完整的 PS 包（不含 RTP 头）触发一次。
+     * @brief 每封装好一帧完整的 PS 包（不含 RTP 头）触发一次输出回调。
      * @param ps                PS 包数据
      * @param length            PS 包长度
      * @param pts_90k           时间戳（90kHz 时钟）
-     * @param is_key_frame      是否为关键帧（决定是否携带 System Header / PSM）
      * */
-    using PsMuxerCallback = std::function<void(const uint8_t *ps,
-                                               size_t length,
-                                               uint64_t pts_90k,
-                                               bool is_key_frame,
-                                               bool is_last)>;
+    using PsMuxerCallback = std::function<void(const uint8_t *ps, size_t length, uint64_t pts_90k)>;
 
     /**
      * @brief 设置 PS 包输出回调。
@@ -99,7 +88,6 @@ public:
     void release();
 
 private:
-    std::atomic<size_t> _max_pes_payload{MAX_PES_PAYLOAD_PER_PACKET};
     std::atomic<bool> _is_audio_alaw{true}; // 音频编码是否为 G.711A（PCMA）
     bool _is_hevc = false; // 是否为 HEVC 编码
     std::vector<uint8_t> _vps_cache{ };
@@ -111,8 +99,10 @@ private:
     PsMuxerCallback _muxer_callback;
 
     /**
-     * 封装 PES 包，其实就是把 整帧的 NALU 或者 G.711μ 数据转为 PES 包，通俗来说就是将音视频同一化，方便后续封装为PS流
-     *
+     * 封装 PES 包，其实就是把 整帧的 NALU 或者 G.711 数据转为 PES 包，通俗来说就是将音视频同一化，方便后续封装为PS流
+     * <p>
+     * 一帧对应一个 PES 包（整帧不切片，超过 65535 字节由 PES 长度字段置 0 表示不定长）
+     * <p>
      * PES包 = [起始码] + [PES Header] + [负载数据]
      *
      * @param stream_id 流ID
@@ -120,7 +110,6 @@ private:
      * @param len 负载大小
      * @param pts_90k 时间戳（90kHz）
      * @param is_key_frame 是否为关键帧
-     * @param callback 输出回调
      * */
     void build_pes_packet(uint8_t stream_id,
                           const uint8_t *payload,
@@ -129,19 +118,14 @@ private:
                           bool is_key_frame);
 
     /**
-     * 封装 PS 包（PS Header + System Header/PSM + 单个 PES 分片）
+     * 封装 PS 包（PS Header + System Header/PSM + PES 包）
      *
      * @param payload PES 包数据
      * @param len PES 包大小
      * @param pts_90k 时间戳（90kHz）
-     * @param is_key_frame 是否关键帧首片（决定是否携带 System Header / PSM）
-     * @param is_last 是否本帧最后一个 PES 分片（决定 RTP marker 位）
+     * @param is_key_frame 是否关键帧（决定是否携带 System Header / PSM）
      */
-    void build_ps_packet(const uint8_t *payload,
-                         size_t len,
-                         uint64_t pts_90k,
-                         bool is_key_frame,
-                         bool is_last);
+    void build_ps_packet(const uint8_t *payload, size_t len, uint64_t pts_90k, bool is_key_frame);
 
     std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 };

@@ -4,6 +4,7 @@
 
 #include "rtp_sender.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstdio>
@@ -117,14 +118,40 @@ bool RtpSender::init_tcp_socket(const SdpStruct &sdp) {
             .add("传输协议: TCP")
             .add_fmt("目标地址: %s:%d", sdp.remote_host.c_str(), sdp.remote_port)
             .print();
-    PsMuxer::get()->set_ps_muxer_callback([this](const uint8_t *ps,
-                                                 size_t length,
-                                                 uint64_t pts_90k,
-                                                 bool is_key_frame,
-                                                 bool is_last) {
-        send_data_packet(ps, length, is_last, pts_90k);
-    });
+
+    const auto callback = [this](const uint8_t *ps, size_t length, uint64_t pts_90k) {
+        send_data_packet(ps, length, static_cast<uint32_t>(pts_90k));
+    };
+    PsMuxer::get()->set_ps_muxer_callback(callback);
     return true;
+}
+
+void RtpSender::set_network_mtu(int mtu) {
+    // IP(20)+TCP(20)+RFC4571(4)+RTP(12)+余量(12)
+    constexpr int kRtpProtocolOverhead = 68;
+    constexpr int kMinRtpPayload = 200; // 低于此值按无效 MTU 处理
+
+    if (mtu <= 0) {
+        _max_rtp_payload = MAX_RTP_PAYLOAD;
+        Logger::tag(LOG_TAG).d_fmt("network mtu=%d, 使用默认 max_rtp_payload=%zu",
+                                   mtu, _max_rtp_payload.load());
+        return;
+    }
+
+    // 钳到 1500：既不触发 IP 分片，也不超过 _rtp_buffer(1412) 上限
+    const int effective_mtu = std::min(mtu, 1500);
+    const int available = effective_mtu - kRtpProtocolOverhead;
+    if (available < kMinRtpPayload) {
+        Logger::tag(LOG_TAG).w_fmt("network mtu=%d 过小，回退默认 max_rtp_payload=%d",
+                                   mtu, MAX_RTP_PAYLOAD);
+        _max_rtp_payload = MAX_RTP_PAYLOAD;
+        return;
+    }
+
+    _max_rtp_payload = std::min(static_cast<size_t>(available),
+                                static_cast<size_t>(MAX_RTP_PAYLOAD));
+    Logger::tag(LOG_TAG).d_fmt("network mtu=%d, effective=%d, max_rtp_payload=%zu",
+                               mtu, effective_mtu, _max_rtp_payload.load());
 }
 
 bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
@@ -182,13 +209,11 @@ bool RtpSender::init_udp_socket(const SdpStruct &sdp) {
     }
 
     Logger::tag(LOG_TAG).i("UDP socket 初始化成功");
-    PsMuxer::get()->set_ps_muxer_callback([this](const uint8_t *ps,
-                                                 size_t length,
-                                                 uint64_t pts_90k,
-                                                 bool is_key_frame,
-                                                 bool is_last) {
-        send_data_packet(ps, length, is_last, pts_90k);
-    });
+
+    const auto callback = [this](const uint8_t *ps, size_t length, uint64_t pts_90k) {
+        send_data_packet(ps, length, static_cast<uint32_t>(pts_90k));
+    };
+    PsMuxer::get()->set_ps_muxer_callback(callback);
     return true;
 }
 
@@ -237,38 +262,53 @@ RtpSender::~RtpSender() {
     close_socket_locked();
 }
 
-void RtpSender::send_data_packet(const uint8_t *pkt, size_t pkt_len, bool is_end, uint32_t ts) {
-    if (pkt == nullptr || pkt_len == 0 || pkt_len > MAX_RTP_PAYLOAD) {
+void RtpSender::send_data_packet(const uint8_t *pkt, size_t pkt_len, uint32_t ts) {
+    if (pkt == nullptr || pkt_len == 0) {
         Logger::tag(LOG_TAG).w_fmt("Invalid packet data, packet dropped: pkt=%p, len=%zu",
                                    pkt, pkt_len);
         return;
     }
 
-    // 读取当前 seq 与 ssrc（原子，无需锁）
-    uint16_t seq = _seq.load(std::memory_order_relaxed);
-    uint32_t ssrc = _ssrc.load(std::memory_order_relaxed);
+    const size_t max_payload = std::min(_max_rtp_payload.load(std::memory_order_relaxed),
+                                        static_cast<size_t>(MAX_RTP_PAYLOAD));
+    if (max_payload == 0) {
+        return;
+    }
 
+    // 同一帧的所有 RTP 包必须在锁内连续发出，避免与音频包交错
     std::lock_guard<std::mutex> lock(_buffer_mutex);
 
-    // 填充 RTP 头 (12 bytes)
-    _rtp_buffer[0] = 0x80;
-    _rtp_buffer[1] = (is_end ? 0x80 : 0x00) | (_payload_type & 0x7F);
-    _rtp_buffer[2] = (seq >> 8) & 0xFF;
-    _rtp_buffer[3] = seq & 0xFF;
-    _rtp_buffer[4] = (ts >> 24) & 0xFF;
-    _rtp_buffer[5] = (ts >> 16) & 0xFF;
-    _rtp_buffer[6] = (ts >> 8) & 0xFF;
-    _rtp_buffer[7] = ts & 0xFF;
-    _rtp_buffer[8] = (ssrc >> 24) & 0xFF;
-    _rtp_buffer[9] = (ssrc >> 16) & 0xFF;
-    _rtp_buffer[10] = (ssrc >> 8) & 0xFF;
-    _rtp_buffer[11] = ssrc & 0xFF;
+    size_t offset = 0;
+    while (offset < pkt_len) {
+        const size_t chunk_len = std::min(pkt_len - offset, max_payload);
+        const bool is_end = (offset + chunk_len >= pkt_len);
 
-    // 填充负载
-    memcpy(_rtp_buffer + 12, pkt, pkt_len);
+        // 读取当前 seq 与 ssrc（原子，无需锁）
+        const uint16_t seq = _seq.load(std::memory_order_relaxed);
+        const uint32_t ssrc = _ssrc.load(std::memory_order_relaxed);
 
-    if (send_packet(_rtp_buffer, 12 + pkt_len)) {
+        // 填充 RTP 头 (12 bytes)，同一帧最后一个包才置 marker 位
+        _rtp_buffer[0] = 0x80;
+        _rtp_buffer[1] = (is_end ? 0x80 : 0x00) | (_payload_type & 0x7F);
+        _rtp_buffer[2] = (seq >> 8) & 0xFF;
+        _rtp_buffer[3] = seq & 0xFF;
+        _rtp_buffer[4] = (ts >> 24) & 0xFF;
+        _rtp_buffer[5] = (ts >> 16) & 0xFF;
+        _rtp_buffer[6] = (ts >> 8) & 0xFF;
+        _rtp_buffer[7] = ts & 0xFF;
+        _rtp_buffer[8] = (ssrc >> 24) & 0xFF;
+        _rtp_buffer[9] = (ssrc >> 16) & 0xFF;
+        _rtp_buffer[10] = (ssrc >> 8) & 0xFF;
+        _rtp_buffer[11] = ssrc & 0xFF;
+
+        // 填充负载
+        memcpy(_rtp_buffer + 12, pkt + offset, chunk_len);
+
+        if (!send_packet(_rtp_buffer, 12 + chunk_len)) {
+            break;
+        }
         _seq.fetch_add(1, std::memory_order_relaxed);
+        offset += chunk_len;
     }
 }
 
@@ -341,8 +381,8 @@ bool RtpSender::send_tcp_all(const uint8_t *data, size_t length) const {
 
             const int poll_result = poll(&poll_fd, 1, TCP_POLL_TIMEOUT_MS);
             if (poll_result > 0
-                    && (poll_fd.revents & POLLOUT)
-                    && !(poll_fd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                && (poll_fd.revents & POLLOUT)
+                && !(poll_fd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
                 continue;
             }
             errno = (poll_result == 0) ? ETIMEDOUT : EPIPE;
