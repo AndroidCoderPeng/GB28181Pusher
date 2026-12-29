@@ -372,17 +372,18 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
 
             if (state.isRecording) {
                 val mp4 = mp4Wrapper ?: return
-                if (recordStartPtsUs < 0) {
-                    if (!isKeyFrame) {
-                        return
-                    }
-                    recordStartPtsUs = ptsUs
+                if (recordStartPtsUs < 0 && !isKeyFrame) {
+                    return
                 }
                 val copy = ByteArray(size)
                 val dup = buffer.duplicate()
                 dup.position(0)
                 dup.get(copy, 0, size)
                 mp4.writeVideoFrame(copy, ptsUs, isKeyFrame)
+                // 首个关键帧写入并启动 mux 后才对齐录制起点，避免音频回调抢在 mux 启动前通过门限
+                if (recordStartPtsUs < 0) {
+                    recordStartPtsUs = ptsUs
+                }
             }
         }
 
@@ -841,6 +842,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
                 }
                 updateConnectionUi()
                 effects.forEach(::executeEffect)
+                // 恢复推流时编码器可能已在录制中持续编码，主动请求一个 IDR
+                if (code == 2100) {
+                    videoEncoder?.requestKeyFrame()
+                }
             }
         }
 
@@ -896,9 +901,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
     }
 
     private fun syncMediaPipeline() {
-        val needPipeline = sessionCoordinator.currentState.needPipeline
+        val state = sessionCoordinator.currentState
+        val needPipeline = state.needPipeline
         if (needPipeline) {
-            startAudioPipeline()
+            startAudioPipeline(state.isPushing, state.isRecording)
         } else {
             audioPipeline?.stop()
             audioPipeline = null
@@ -906,9 +912,10 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         videoEncoder?.setEncodingEnable(needPipeline)
     }
 
-    private fun startAudioPipeline() {
-        if (audioPipeline != null) {
-            Log.w(kTag, "startAudioPipeline: 已在运行")
+    private fun startAudioPipeline(needG711: Boolean, needAac: Boolean) {
+        val running = audioPipeline
+        if (running != null) {
+            running.applyBranches(needG711, needAac)
             return
         }
 
@@ -958,6 +965,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
             Log.e(kTag, "startAudioPipeline: 启动异常", e)
             return
         }
+        pipeline.applyBranches(needG711, needAac)
         audioPipeline = pipeline
     }
 
@@ -971,7 +979,7 @@ class MainActivity : KotlinBaseActivity<ActivityMainBinding>(),
         val videoDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
         val file = File(videoDir, "VID_$timeStamp.mp4")
-        val wrapper = MP4Wrapper.create(file.absolutePath)
+        val wrapper = MP4Wrapper.create(file.absolutePath).setStartOnKeyFrame(true)
 
         cachedVideoFormat?.let {
             wrapper.setVideoFormat(it)

@@ -323,6 +323,26 @@ public class VideoEncoder {
         }
     }
 
+    /**
+     * 请求编码器立即输出一个 IDR 帧。
+     * 2100 恢复推流但编码器已在编码时，setEncodingEnable(true) 不会重启 codec，
+     * 需要主动请求关键帧，避免平台从 P 帧开始解不出来。
+     */
+    public void requestKeyFrame() {
+        mCodecHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                MediaCodec codec = mCodec;
+                if (mCodecReleased || mState != EncoderState.ENCODING || codec == null) {
+                    return;
+                }
+                Bundle bundle = new Bundle();
+                bundle.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                codec.setParameters(bundle);
+            }
+        });
+    }
+
     private void startEncode() {
         mCodecHandler.post(new Runnable() {
             @Override

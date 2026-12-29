@@ -391,7 +391,8 @@ AudioCapture(48kHz/mono/16bit, 20ms=960 samples)
     └── [AAC 分支]   AacEncoder(独立线程, 1024 样本/帧)      → 本地录制
 ```
 
-注册了哪个回调就启用哪条分支；两条分支互不阻塞（G.711 同步算完立即返回，AAC 只入队）。
+注册了哪个回调就启用哪条分支；两条分支互不阻塞（G.711 同步算完立即返回，AAC 只入队），
+运行期由 `AudioPipeline.applyBranches()` 按 `isPushing` / `isRecording` 独立启停，采集与编码器不重启。
 
 ```kotlin
 val config = AudioEncoderConfig.Builder()
@@ -447,25 +448,36 @@ GB28181Pusher.setAudioOutput(needG711 = true)   // 额外回调原始 G.711 裸�
 ## 本地录制
 
 录制是一个**独立于推流**的会话：由 UI 开关控制，不依赖注册与推流状态。
-编码器和录音的生命周期 = `isPushing || isRecording`，编码产物按各自开关分发。
+视频编码与音频采集的生命周期 = `isPushing || isRecording`，G.711 / AAC 分支分别绑定 `isPushing` /
+`isRecording`。
 
 ### 状态机
 
-| 事件             | isPushing | isRecording | 视频编码   | 录音     | MP4      | 推 native |
-|----------------|-----------|-------------|--------|--------|----------|----------|
-| 勾选录制（未推流）      | false     | → true      | **开启** | **开启** | 建会话，等关键帧 | 不推       |
-| 勾选录制（推流中）      | true      | → true      | 已开（幂等） | 已开（幂等） | 建会话，等关键帧 | 继续       |
-| 2100 开始推流（录制中） | → true    | true        | 已开     | 已开     | **不动**   | **开始推**  |
-| 2101 停止推流（录制中） | → false   | true        | **继续** | **继续** | **继续**   | 停推       |
-| 取消勾选（推流中）      | true      | → false     | 继续     | 继续     | **封口**   | 继续       |
-| 取消勾选（未推流）      | false     | → false     | **停止** | **停止** | **封口**   | —        |
+音频编码按用途拆成两条独立分支：**G.711（推流）** 与 **AAC（录像）**，生命周期互不耦合。
+
+| 事件             | isPushing | isRecording | 视频编码   | G.711（推流） | AAC（录像） | MP4      | 推 native |
+|----------------|-----------|-------------|--------|-----------|---------|----------|----------|
+| 勾选录制（未推流）      | false     | → true      | **开启** | 关         | **开启**  | 建会话，等关键帧 | 不推       |
+| 勾选录制（推流中）      | true      | → true      | 已开（幂等） | 已开        | **开启**  | 建会话，等关键帧 | 继续       |
+| 2100 开始推流（录制中） | → true    | true        | 已开     | **开启**    | 已开      | **不动**   | **开始推**  |
+| 2101 停止推流（录制中） | → false   | true        | **继续** | **停止**    | 继续      | **继续**   | 停推       |
+| 2100 开始推流（未录制） | → true    | false       | 开启     | **开启**    | 关       | 不动       | **开始推**  |
+| 2101 停止推流（未录制） | → false   | false       | **停止** | **停止**    | 关       | 不动       | 停推       |
+| 取消勾选（推流中）      | true      | → false     | 继续     | 继续        | **停止**  | **封口**   | 继续       |
+| 取消勾选（未推流）      | false     | → false     | **停止** | 关         | **停止**  | **封口**   | —        |
+
+补充约束：
+
+- 推流恢复（2100）时强制编码器出一个 IDR，避免平台从 P 帧开始解不出来
+- MP4 会话延后到首个视频关键帧才 `MediaMuxer.start()`，此前不写任何样本
+- 若会话已建但未收到任何关键帧就取消，封口时不生成 0 字节空文件
 
 ### 用法
 
 ```kotlin
 // 开录
 val file = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "VID_$timeStamp.mp4")
-mp4Wrapper = MP4Wrapper.create(file.absolutePath).apply {
+mp4Wrapper = MP4Wrapper.create(file.absolutePath).setStartOnKeyFrame(true).apply {
     cachedVideoFormat?.let { setVideoFormat(it) }                       // 编码器输出格式
     cachedAacCsd0?.let { setAudioFormat(MP4Wrapper.buildAacFormat(it, 48000, 1)) }
 }
@@ -481,9 +493,10 @@ syncMediaPipeline()
 
 要点：
 
-- **两轨齐备才 `start()`**：视频 `setVideoFormat()` + 音频 `setAudioFormat()` 都调用后 muxer 才启动；
+- **两轨齐备且收到首个视频 IDR 才 `start()`**：视频 `setVideoFormat()` + 音频 `setAudioFormat()` 都调用，
+  并开启 `setStartOnKeyFrame(true)` 等首个关键帧写入时才启动 muxer；
   纯视频录制可通过 `setExpectAudioTrack(false)` 关闭等待
-- **录制起点对齐关键帧**：示例应用在首个 IDR 时记录 `recordStartPtsUs`，之前的视频帧与音频帧均丢弃，
+- **录制起点对齐关键帧**：示例应用在首个 IDR 写入后记录 `recordStartPtsUs`，之前的视频帧与音频帧均丢弃，
   避免文件开头"有声音没画面"
 - **非单调 pts 直接丢弃**：`MediaMuxer` 硬性要求每轨 pts 严格递增
 - **封口必须调用 `stopAndRelease()`**，否则不写 moov，文件无法播放

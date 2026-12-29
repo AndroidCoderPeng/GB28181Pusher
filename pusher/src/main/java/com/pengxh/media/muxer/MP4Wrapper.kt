@@ -56,6 +56,12 @@ class MP4Wrapper private constructor(private val outputPath: String) {
      * */
     private var expectAudioTrack = true
 
+    /**
+     * 是否等首个视频关键帧才 start（避免未起流就取消时留下空 MP4）
+     * */
+    private var startOnKeyFrame = false
+    private var videoKeyFrameSeen = false
+
     // 每轨道上一个已写入的 pts，MediaMuxer 要求单调递增
     private var lastVideoPtsUs = -1L
     private var lastAudioPtsUs = -1L
@@ -74,6 +80,17 @@ class MP4Wrapper private constructor(private val outputPath: String) {
     fun setExpectAudioTrack(expect: Boolean): MP4Wrapper {
         synchronized(lock) {
             expectAudioTrack = expect
+        }
+        return this
+    }
+
+    /**
+     * 设置是否等首个视频关键帧到达才启动封装，须在 setVideoFormat 前调用。
+     * 开启后从建会话到首个 IDR 之间不写任何样本，取消录制时可直接删除 0 字节残留文件。
+     */
+    fun setStartOnKeyFrame(enabled: Boolean): MP4Wrapper {
+        synchronized(lock) {
+            startOnKeyFrame = enabled
         }
         return this
     }
@@ -137,7 +154,7 @@ class MP4Wrapper private constructor(private val outputPath: String) {
     }
 
     private fun maybeStart() {
-        if (started || mediaMuxer == null) {
+        if (started || mediaMuxer == null || (startOnKeyFrame && !videoKeyFrameSeen)) {
             return
         }
         val videoReady = videoTrackIndex >= 0
@@ -158,6 +175,12 @@ class MP4Wrapper private constructor(private val outputPath: String) {
      * @param isKeyFrame 是否为关键帧（IDR）
      */
     fun writeVideoFrame(data: ByteArray, ptsUs: Long, isKeyFrame: Boolean) {
+        synchronized(lock) {
+            if (isKeyFrame && !videoKeyFrameSeen) {
+                videoKeyFrameSeen = true
+                maybeStart()
+            }
+        }
         writeSample(videoTrackIndex, data, ptsUs, isKeyFrame, ::checkVideoPts)
     }
 
@@ -258,6 +281,7 @@ class MP4Wrapper private constructor(private val outputPath: String) {
                 }
                 mediaMuxer = null
                 started = false
+                videoKeyFrameSeen = false
             }
             // 未成功 start（无有效数据）则清理残留文件
             val file = File(outputPath)

@@ -18,6 +18,7 @@ import androidx.annotation.Nullable;
  *     └── [AAC 分支]   AacEncoder(内部独立线程) → 回调
  * </pre>
  * 两条分支互不阻塞：G.711 同步算完立即返回；AAC 仅入队。任一分支未注册回调即不启用。
+ * 运行期可通过 {@link #applyBranches(boolean, boolean)} 独立启停两条分支，采集与编码器不重启。
  * </p>
  */
 public final class AudioPipeline implements AudioCapture.PcmListener {
@@ -58,28 +59,45 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     private boolean mStarted = false;
     private volatile boolean mAcceptFrames = false;
 
+    /**
+     * 运行期分支开关：G.711 随推流、AAC 随录制，切换时只停喂数据，不重启采集与编码器
+     */
+    private volatile boolean mG711BranchEnabled = true;
+    private volatile boolean mAacBranchEnabled = true;
+
+    /**
+     * 关闭 G.711 分支后需清空帧对齐残量；由采集线程消费，避免跨线程竞争
+     */
+    private volatile boolean mResetG711Pending = false;
+
     public AudioPipeline(@NonNull Activity activity, @NonNull AudioEncoderConfig config) {
         mConfig = config;
         mCapture = new AudioCapture(activity, config, this);
     }
 
     /**
-     * 采集调度线程回调：扇出到各编码分支
+     * 采集调度线程回调：扇出到各已启用编码分支
      */
     @Override
     public void onPcmFrame(@NonNull short[] pcm, long ptsUs) {
         if (!mAcceptFrames) {
             return;
         }
-        G711Encoder g711 = mG711Encoder;
-        PcmResampler resampler = mResampler;
-        if (g711 != null && resampler != null) {
-            short[] resampled = resampler.push(pcm);
-            emitG711Frames(resampled, ptsUs, g711);
+        if (mG711BranchEnabled) {
+            G711Encoder g711 = mG711Encoder;
+            PcmResampler resampler = mResampler;
+            if (g711 != null && resampler != null) {
+                if (mResetG711Pending) {
+                    mResetG711Pending = false;
+                    mG711Pending = new short[0];
+                }
+                short[] resampled = resampler.push(pcm);
+                emitG711Frames(resampled, ptsUs, g711);
+            }
         }
 
         AacEncoder aac = mAacEncoder;
-        if (aac != null && mAcceptFrames) {
+        if (mAacBranchEnabled && aac != null && mAcceptFrames) {
             aac.encode(pcm, ptsUs);
         }
     }
@@ -131,7 +149,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     }
 
     /**
-     * 采集错误处理：停止接收后续帧、通知所有已注册分支回调，
+     * 采集错误处理：停止接收后续帧、通知所有已启用分支回调，
      * 并切到主线程完成管线停止（避免在工作线程内同步 stop 等待自身）
      */
     @Override
@@ -142,8 +160,8 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         }
         mAcceptFrames = false;
         mMainHandler.post(this::stop);
-        EncodedAudioCallback g711 = mG711Callback;
-        EncodedAudioCallback aac = mAacCallback;
+        EncodedAudioCallback g711 = mG711BranchEnabled ? mG711Callback : null;
+        EncodedAudioCallback aac = mAacBranchEnabled ? mAacCallback : null;
         if (g711 != null) {
             g711.onError(e);
         }
@@ -167,6 +185,18 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
     }
 
     /**
+     * 运行期独立启停两条编码分支；只停喂 PCM，采集与已启动的编码器不重启。
+     * 关闭 G.711 时置位残量清理标记，由采集线程在下次启用前消费。
+     */
+    public void applyBranches(boolean g711, boolean aac) {
+        mG711BranchEnabled = g711;
+        mAacBranchEnabled = aac;
+        if (!g711) {
+            mResetG711Pending = true;
+        }
+    }
+
+    /**
      * 启动音频管线
      *
      * @return true 启动成功（或已在运行）；false 采集初始化失败，编码器已回滚
@@ -186,6 +216,9 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
 
         mG711Pending = new short[0];
         mG711PendingPtsUs = 0L;
+        mG711BranchEnabled = g711Enabled;
+        mAacBranchEnabled = aacEnabled;
+        mResetG711Pending = false;
 
         G711Encoder g711 = null;
         AacEncoder aac = null;
@@ -226,6 +259,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         mResampler = null;
         mG711Pending = new short[0];
         mG711PendingPtsUs = 0L;
+        mResetG711Pending = false;
         if (g711 != null) {
             try {
                 g711.stop();
@@ -273,6 +307,7 @@ public final class AudioPipeline implements AudioCapture.PcmListener {
         mResampler = null;
         mG711Pending = new short[0];
         mG711PendingPtsUs = 0L;
+        mResetG711Pending = false;
         Log.d(TAG, "stop: released");
     }
 }
