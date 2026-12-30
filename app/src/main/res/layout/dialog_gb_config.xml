@@ -262,7 +262,7 @@
                 android:background="@drawable/background_dialog_edit"
                 android:padding="10dp"
                 android:singleLine="true"
-                android:text="M1300021220"
+                android:text="GB1300021220"
                 android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                 android:textColor="#1D1B20" />
         </LinearLayout>
