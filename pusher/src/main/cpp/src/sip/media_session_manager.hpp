@@ -50,6 +50,12 @@ public:
 
     bool stop_push_stream(bool from_peer);
 
+    /**
+     * 由 SIP 事件线程每 100ms 调用一次，轮询 RTP 链路失效标志。
+     * - 若发现 RtpSender 已置位 _link_broken（TCP/UDP 真错误关 socket），立即在 SIP 线程内走 stop_push_stream(false)：发 BYE + 复位会话 + 回调 2101。
+     */
+    void poll_link_broken();
+
     // 重置，唯一完整的清理入口（静默释放所有媒体资源并复位会话状态）
     void reset();
 

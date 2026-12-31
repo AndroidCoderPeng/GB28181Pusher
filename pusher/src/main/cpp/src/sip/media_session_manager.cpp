@@ -387,6 +387,15 @@ void MediaSessionManager::reset() {
     _audio_dialog_id = -1;
 }
 
+void MediaSessionManager::poll_link_broken() {
+    // 仅在 SIP 事件线程调用。RtpSender 内部用原子标志跨线程通知，这里拉走并处理。
+    if (!RtpSender::get()->consume_link_broken()) {
+        return;
+    }
+    Logger::tag(LOG_TAG).w("检测到 RTP 链路失效（socket 已关），主动挂断视频推流");
+    stop_push_stream(false);
+}
+
 void MediaSessionManager::release_audio_receiver() {
     std::lock_guard<std::mutex> lock(_audio_mutex);
     if (_audio_receiver_ptr) {

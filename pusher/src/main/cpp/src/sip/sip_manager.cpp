@@ -290,6 +290,11 @@ void SipManager::run_loop() {
                         .print();
                 last_heartbeat_log_time = now;
             }
+
+            // 在 SIP 线程轮询 RTP 链路失效标志
+            if (_media_session_manager_ptr) {
+                _media_session_manager_ptr->poll_link_broken();
+            }
             continue;
         }
 
@@ -308,6 +313,13 @@ void SipManager::run_loop() {
          * - 其他关联资源
          */
         eXosip_event_free(event);
+
+        // 每轮循环末尾统一轮询 RTP 链路失效标志：
+        // 之前只在 event==nullptr 的空闲分支调用，事件密集/重传风暴时会推迟挂断。
+        // 现在无论本轮有没有 SIP 事件都调一次，最多延迟一个事件处理周期（远小于 100ms）。
+        if (_media_session_manager_ptr) {
+            _media_session_manager_ptr->poll_link_broken();
+        }
     }
     Logger::tag(LOG_TAG).d_box()
             .add("SIP 事件循环线程正常退出")
