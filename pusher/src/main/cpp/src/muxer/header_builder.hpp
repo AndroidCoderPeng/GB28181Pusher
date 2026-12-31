@@ -5,6 +5,7 @@
 #ifndef GB28181PUSHER_SRC_MUXER_HEADER_BUILDER_HPP
 #define GB28181PUSHER_SRC_MUXER_HEADER_BUILDER_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 

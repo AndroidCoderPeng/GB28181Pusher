@@ -5,11 +5,12 @@
 #ifndef GB28181PUSHER_SRC_MUXER_PS_MUXER_HPP
 #define GB28181PUSHER_SRC_MUXER_PS_MUXER_HPP
 
+#include <atomic>
+#include <cstddef>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <vector>
-
-#include "src/common/global_definition.hpp"
 
 /**
  * PS 的基本单位包括：
@@ -45,7 +46,7 @@ public:
     /**
      * @brief 当前音频编码是否为 G.711A（PCMA）。
      * */
-    bool is_audio_alaw() const {
+    [[nodiscard]] bool is_audio_alaw() const {
         return _is_audio_alaw.load(std::memory_order_relaxed);
     }
 
@@ -78,7 +79,9 @@ public:
     /**
      * @brief 显式缓存视频参数集（H.264: SPS/PPS；H.265: VPS/SPS/PPS）。
      * @param csd0 H.264: [SPS][PPS]；H.265: [VPS][SPS]
+     * @param csd0_len csd0 长度
      * @param csd1 H.265: [PPS]，可为空
+     * @param csd1_len csd1 长度
      * */
     void cache_parameter_sets(const uint8_t *csd0,
                               size_t csd0_len,
@@ -95,39 +98,11 @@ private:
     std::vector<uint8_t> _pps_cache{ };
     bool _is_waiting_for_idr = true; // 等待接收IDR帧
     bool _is_idr_sent = false;
+    std::vector<uint8_t> _config_cache{ }; // System Header + PSM 拼接后的缓存，仅随编码参数变化
     std::mutex _muxer_mutex{ };
     PsMuxerCallback _muxer_callback;
 
-    /**
-     * 封装 PES 包，其实就是把 整帧的 NALU 或者 G.711 数据转为 PES 包，通俗来说就是将音视频同一化，方便后续封装为PS流
-     * <p>
-     * 一帧对应一个 PES 包（整帧不切片，超过 65535 字节由 PES 长度字段置 0 表示不定长）
-     * <p>
-     * PES包 = [起始码] + [PES Header] + [负载数据]
-     *
-     * @param stream_id 流ID
-     * @param payload 负载数据（没有起始码）
-     * @param len 负载大小
-     * @param pts_90k 时间戳（90kHz）
-     * @param is_key_frame 是否为关键帧
-     * */
-    void build_pes_packet(uint8_t stream_id,
-                          const uint8_t *payload,
-                          size_t len,
-                          uint64_t pts_90k,
-                          bool is_key_frame);
-
-    /**
-     * 封装 PS 包（PS Header + System Header/PSM + PES 包）
-     *
-     * @param payload PES 包数据
-     * @param len PES 包大小
-     * @param pts_90k 时间戳（90kHz）
-     * @param is_key_frame 是否关键帧（决定是否携带 System Header / PSM）
-     */
-    void build_ps_packet(const uint8_t *payload, size_t len, uint64_t pts_90k, bool is_key_frame);
-
-    std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
+    static std::string bytes_to_hex(const std::vector<uint8_t> &data, size_t length);
 };
 
 #endif // GB28181PUSHER_SRC_MUXER_PS_MUXER_HPP

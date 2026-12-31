@@ -5,15 +5,20 @@
 #include "ps_muxer.hpp"
 
 #include <algorithm>
-#include <cstring>
+#include <cstdio>
 #include <string>
 
+#include "src/common/global_definition.hpp"
 #include "src/common/logger.hpp"
 #include "src/muxer/header_builder.hpp"
-#include "src/transport/rtp_sender.hpp"
 #include "src/video/frame_splitter.hpp"
 
 #define LOG_TAG "JNI-PsMuxer"
+
+namespace {
+    // Annex-B 4 字节起始码，所有 NALU 前统一使用
+    constexpr uint8_t kStartCode[4] = {0x00, 0x00, 0x00, 0x01};
+}
 
 void PsMuxer::set_video_codec(const std::string &codec) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
@@ -25,13 +30,20 @@ void PsMuxer::set_video_codec(const std::string &codec) {
     _vps_cache.clear();
     _sps_cache.clear();
     _pps_cache.clear();
+    _config_cache.clear(); // 视频流类型变化，PSM 随之变化，失效缓存的 System Header + PSM
     _is_waiting_for_idr = true;
     _is_idr_sent = false;
 }
 
 void PsMuxer::set_audio_codec(const std::string &codec) {
     const bool is_alaw = !(codec == "G711U" || codec == "PCMU");
+    std::lock_guard<std::mutex> lock(_muxer_mutex);
+    if (is_alaw == _is_audio_alaw.load(std::memory_order_relaxed)) {
+        return; // 值未变化，无需失效 PSM 缓存
+    }
+    // store 与清缓存放同一把锁内，避免视频线程读到新 _is_audio_alaw 却仍用旧 _config_cache 的窗口
     _is_audio_alaw.store(is_alaw, std::memory_order_relaxed);
+    _config_cache.clear(); // 音频流类型变化，PSM 随之变化，失效缓存的 System Header + PSM
     Logger::tag(LOG_TAG).d_fmt("audio codec=%s, stream_type=0x%02X",
                                codec.c_str(),
                                is_alaw ? AUDIO_STREAM_TYPE_G711A : AUDIO_STREAM_TYPE_G711U);
@@ -51,22 +63,23 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
     std::lock_guard<std::mutex> lock(_muxer_mutex);
 
     std::vector<NALU> nalu_vector{ };
-    const auto codec = _is_hevc ? frame_splitter::VideoCodec::H265
-                                : frame_splitter::VideoCodec::H264;
+    const auto codec = _is_hevc
+                       ? frame_splitter::VideoCodec::H265
+                       : frame_splitter::VideoCodec::H264;
     const size_t nalu_count = frame_splitter::split_frame(annex_b, len, nalu_vector, codec);
     if (nalu_count == 0) {
-        Logger::tag(LOG_TAG).w("frame is empty, frame dropped");
+        Logger::tag(LOG_TAG).w("帧为空，丢弃该帧");
         return;
     }
 
     std::vector<NALU> other_frames{ };
     std::vector<NALU> idr_frames{ };
-    NALU *vps_ptr = nullptr;
-    NALU *sps_ptr = nullptr;
-    NALU *pps_ptr = nullptr;
+    const NALU *vps_ptr = nullptr;
+    const NALU *sps_ptr = nullptr;
+    const NALU *pps_ptr = nullptr;
 
     // 解析NALUs并识别SPS/PPS/IDR
-    for (auto &nalu: nalu_vector) {
+    for (auto &nalu : nalu_vector) {
         if (!nalu.data) {
             continue;
         }
@@ -124,16 +137,19 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
     // 等待接收到第一个IDR帧才开始处理
     if (_is_waiting_for_idr) {
         if (idr_frames.empty()) {
-            Logger::tag(LOG_TAG).i("Waiting for first IDR frame, dropping current frame");
+            Logger::tag(LOG_TAG).i("等待首个 IDR 帧，丢弃当前帧");
             return;
         }
         _is_waiting_for_idr = false;
-        Logger::tag(LOG_TAG).i("First IDR frame received, starting stream");
+        Logger::tag(LOG_TAG).i("已收到首个 IDR 帧");
     }
 
     // 如果是关键帧（包含IDR）
     if (!idr_frames.empty()) {
-        std::vector<uint8_t> pes_payload;
+        if (!other_frames.empty()) {
+            Logger::tag(LOG_TAG).w_fmt("关键帧同时携带 %zu 个非 IDR NALU，已丢弃不封装",
+                                       other_frames.size());
+        }
 
         // 优先使用当前帧的参数集，否则使用缓存
         const uint8_t *vps_data = nullptr;
@@ -168,55 +184,99 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
         }
 
         if (!sps_data || !pps_data || (_is_hevc && !vps_data)) {
-            Logger::tag(LOG_TAG).w("No parameter sets available, dropping IDR frame");
+            // 参数集缺失导致 IDR 丢弃时，保持"等待首个 IDR"状态，否则后续 P 帧会被直接封包发送出去，平台永远收不到关键帧
+            _is_waiting_for_idr = true;
+            Logger::tag(LOG_TAG).w("无可用参数集，丢弃首个 IDR 帧，继续等待下一个关键帧");
             return;
         }
 
         // H.265：[VPS][SPS][PPS][IDR...]
         // H.264：[SPS][PPS][IDR...]
+        // 所有 NALU 仅带 4 字节起始码拼接，一次性写入最终 PS 包缓冲，不落地中间拷贝
+        // System Header + PSM 配置块：内容固定，缓存只构建一次；因携带成本几乎为零，
+        // 每个关键帧都附上，保证中途加入的接收端能在每个 IDR 前拿到 PSM
+        if (_config_cache.empty()) {
+            const auto type = _is_hevc ? VIDEO_STREAM_TYPE_H265 : VIDEO_STREAM_TYPE_H264;
+            const auto audio_type = _is_audio_alaw.load(std::memory_order_relaxed)
+                                    ? AUDIO_STREAM_TYPE_G711A
+                                    : AUDIO_STREAM_TYPE_G711U;
+            auto config = header_builder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
+            auto psm = header_builder::build_ps_map(type,
+                                                    VIDEO_STREAM_ID,
+                                                    audio_type,
+                                                    AUDIO_STREAM_ID);
+            _config_cache.assign(config.begin(), config.end());
+            _config_cache.insert(_config_cache.end(), psm.begin(), psm.end());
+        }
+
+        size_t pes_payload_size = sps_size + pps_size;
         if (_is_hevc) {
-            pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
-            pes_payload.insert(pes_payload.end(), vps_data, vps_data + vps_size);
+            pes_payload_size += vps_size;
+        }
+        for (const auto &idr : idr_frames) {
+            pes_payload_size += idr.size;
+        }
+        // 每个 NALU 前都有 4 字节起始码：H.264 = SPS+PPS 共 2 个；H.265 = VPS+SPS+PPS 共 3 个
+        pes_payload_size += (_is_hevc ? 12 : 8) + idr_frames.size() * 4;
+
+        const auto ps_header = header_builder::build_ps_pack_header(pts_90k);
+        const auto pes_header = header_builder::build_pes_header(VIDEO_STREAM_ID,
+                                                                 pes_payload_size,
+                                                                 pts_90k);
+
+        std::vector<uint8_t> ps_pkt;
+        ps_pkt.reserve(
+                ps_header.size() + _config_cache.size() + pes_header.size() + pes_payload_size);
+
+        // PS 头（SCR 随 pts 变化，逐帧构建）
+        ps_pkt.insert(ps_pkt.end(), ps_header.begin(), ps_header.end());
+
+        // System Header + PSM：每个关键帧都携带缓存内容
+        ps_pkt.insert(ps_pkt.end(), _config_cache.begin(), _config_cache.end());
+
+        // PES 头（长度字段由 build_pes_header 内部按 8+len 计算，超 64KB 置 0）
+        ps_pkt.insert(ps_pkt.end(), pes_header.begin(), pes_header.end());
+
+        if (_is_hevc) {
+            ps_pkt.insert(ps_pkt.end(), kStartCode, kStartCode + 4);
+            ps_pkt.insert(ps_pkt.end(), vps_data, vps_data + vps_size);
+        }
+        ps_pkt.insert(ps_pkt.end(), kStartCode, kStartCode + 4);
+        ps_pkt.insert(ps_pkt.end(), sps_data, sps_data + sps_size);
+        ps_pkt.insert(ps_pkt.end(), kStartCode, kStartCode + 4);
+        ps_pkt.insert(ps_pkt.end(), pps_data, pps_data + pps_size);
+        for (const auto &idr : idr_frames) {
+            ps_pkt.insert(ps_pkt.end(), kStartCode, kStartCode + 4);
+            ps_pkt.insert(ps_pkt.end(), idr.data, idr.data + idr.size);
         }
 
-        // 添加 SPS（带起始码）
-        pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
-        pes_payload.insert(pes_payload.end(), sps_data, sps_data + sps_size);
-
-        // 添加 PPS（带起始码）
-        pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
-        pes_payload.insert(pes_payload.end(), pps_data, pps_data + pps_size);
-
-        // 添加所有IDR帧（带起始码）
-        for (const auto &idr: idr_frames) {
-            pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
-            pes_payload.insert(pes_payload.end(), idr.data, idr.data + idr.size);
-        }
-
-        // 封装IDR帧为PES包（标记为关键帧）
-        build_pes_packet(VIDEO_STREAM_ID,
-                         pes_payload.data(),
-                         pes_payload.size(),
-                         pts_90k,
-                         true);
         _is_idr_sent = true;
+        if (_muxer_callback) {
+            _muxer_callback(ps_pkt.data(), ps_pkt.size(), pts_90k);
+        }
     } else if (!other_frames.empty()) {
-        // 处理非IDR帧（P/B帧）
-        std::vector<uint8_t> pes_payload;
-
-        for (const auto &nalu: other_frames) {
-            // 添加起始码 + NALU payload
-            pes_payload.insert(pes_payload.end(), {0x00, 0x00, 0x00, 0x01});
-            pes_payload.insert(pes_payload.end(), nalu.data, nalu.data + nalu.size);
+        // 处理非IDR帧（P/B帧），同样一次性写入最终 PS 包缓冲
+        size_t pes_payload_size = 0;
+        for (const auto &nalu : other_frames) {
+            pes_payload_size += nalu.size + 4; // 4 字节起始码 + NALU 净荷
         }
 
-        if (!pes_payload.empty()) {
-            // 封装非关键帧为PES包
-            build_pes_packet(VIDEO_STREAM_ID,
-                             pes_payload.data(),
-                             pes_payload.size(),
-                             pts_90k,
-                             false);
+        const auto ps_header = header_builder::build_ps_pack_header(pts_90k);
+        const auto pes_header = header_builder::build_pes_header(VIDEO_STREAM_ID,
+                                                                 pes_payload_size, pts_90k);
+
+        std::vector<uint8_t> ps_pkt;
+        ps_pkt.reserve(ps_header.size() + pes_header.size() + pes_payload_size);
+        ps_pkt.insert(ps_pkt.end(), ps_header.begin(), ps_header.end());
+        ps_pkt.insert(ps_pkt.end(), pes_header.begin(), pes_header.end());
+
+        for (const auto &nalu : other_frames) {
+            ps_pkt.insert(ps_pkt.end(), kStartCode, kStartCode + 4);
+            ps_pkt.insert(ps_pkt.end(), nalu.data, nalu.data + nalu.size);
+        }
+
+        if (_muxer_callback) {
+            _muxer_callback(ps_pkt.data(), ps_pkt.size(), pts_90k);
         }
     } else {
         Logger::tag(LOG_TAG).w("没有IDR帧也没有P帧");
@@ -228,78 +288,24 @@ void PsMuxer::write_video_frame(const uint8_t *annex_b, size_t len, uint64_t pts
  * */
 void PsMuxer::write_audio_frame(const uint8_t *g711, size_t len, uint64_t pts_90k) {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
-    // 第一个视频 IDR 帧发送前，丢弃所有音频帧（防止先听到声音却看不到画面）
+    // 第一个视频 IDR 帧发送前，丢弃所有音频帧（防止先听到声音却看不到画面），静默丢弃
     if (!_is_idr_sent) {
         return;
     }
-    // 封装 PES 包
-    build_pes_packet(AUDIO_STREAM_ID, g711, len, pts_90k, false);
-}
-
-void PsMuxer::build_pes_packet(uint8_t stream_id,
-                               const uint8_t *payload,
-                               size_t len,
-                               uint64_t pts_90k,
-                               bool is_key_frame) {
-    if (payload == nullptr || len == 0) {
-        Logger::tag(LOG_TAG).e("载荷数据为空，丢弃当前包");
+    if (g711 == nullptr || len == 0) {
+        Logger::tag(LOG_TAG).e("音频载荷为空，丢弃当前包");
         return;
     }
 
-    // GB标准：一帧对应一个 PES 包，整帧不切片（超长帧由 PES 长度字段置 0 表示不定长）
-    const auto pes_header = header_builder::build_pes_header(stream_id, len, pts_90k);
+    // 一次性写入最终 PS 包缓冲：PS 头 + PES 头 + G.711 数据
+    const auto ps_header = header_builder::build_ps_pack_header(pts_90k);
+    const auto pes_header = header_builder::build_pes_header(AUDIO_STREAM_ID, len, pts_90k);
 
-    // 不必管是SPS/PPS/G.711/IDR/P，这些都是PES的载荷，载荷位置 = 动态的，由第9字节决定。
-    std::vector<uint8_t> pes_pkt(pes_header.size() + len); // pes_header + 负载数据
-
-    // 添加 PES header
-    std::copy(pes_header.begin(), pes_header.end(), pes_pkt.begin());
-
-    // 添加载荷数据
-    std::memcpy(pes_pkt.data() + pes_header.size(), payload, len);
-
-    // 一帧对应一个 PS 包，由 RTP 层按 MTU 切片发送
-    build_ps_packet(pes_pkt.data(), pes_pkt.size(), pts_90k, is_key_frame);
-}
-
-void PsMuxer::build_ps_packet(const uint8_t *payload,
-                              size_t len,
-                              uint64_t pts_90k,
-                              bool is_key_frame) {
-    // 添加PS头
-    auto ps_header = header_builder::build_ps_pack_header(pts_90k);
-
-    // 添加系统头和PSM（仅关键帧携带一次，位于 PS 包头之后、PES 包之前）
-    std::vector<uint8_t> config{ };
-    if (is_key_frame) {
-        config = header_builder::build_system_header(VIDEO_STREAM_ID, AUDIO_STREAM_ID);
-        const auto type = _is_hevc ? VIDEO_STREAM_TYPE_H265 : VIDEO_STREAM_TYPE_H264;
-        const auto audio_type = _is_audio_alaw.load(std::memory_order_relaxed)
-                                ? AUDIO_STREAM_TYPE_G711A
-                                : AUDIO_STREAM_TYPE_G711U;
-        auto psm = header_builder::build_ps_map(type,
-                                                VIDEO_STREAM_ID,
-                                                audio_type,
-                                                AUDIO_STREAM_ID);
-        config.insert(config.end(), psm.begin(), psm.end());
-    }
-
-    // 封装 PS 包
-    size_t total_size = ps_header.size() + config.size() + len;
-    std::vector<uint8_t> ps_pkt(total_size);
-
-    size_t offset = 0;
-    memcpy(ps_pkt.data() + offset, ps_header.data(), ps_header.size());
-    offset += ps_header.size();
-
-    // 添加 System Header 和 PSM（如果存在）
-    if (!config.empty()) {
-        memcpy(ps_pkt.data() + offset, config.data(), config.size());
-        offset += config.size();
-    }
-
-    // 添加 PES 载荷数据
-    memcpy(ps_pkt.data() + offset, payload, len);
+    std::vector<uint8_t> ps_pkt;
+    ps_pkt.reserve(ps_header.size() + pes_header.size() + len);
+    ps_pkt.insert(ps_pkt.end(), ps_header.begin(), ps_header.end());
+    ps_pkt.insert(ps_pkt.end(), pes_header.begin(), pes_header.end());
+    ps_pkt.insert(ps_pkt.end(), g711, g711 + len);
 
     if (_muxer_callback) {
         _muxer_callback(ps_pkt.data(), ps_pkt.size(), pts_90k);
@@ -310,7 +316,8 @@ void PsMuxer::reset_session() {
     std::lock_guard<std::mutex> lock(_muxer_mutex);
     _is_waiting_for_idr = true;
     _is_idr_sent = false;
-    Logger::tag(LOG_TAG).i("session reset: waiting for first IDR frame");
+    // 参数集缓存保留，单实例编码器跨会话常驻，SPS/PPS 不变，首个 IDR 若不带内联参数集可靠缓存补上，清空反而会丢关键帧
+    Logger::tag(LOG_TAG).i("会话已重置：等待首个 IDR 帧（参数集缓存保留）");
 }
 
 void PsMuxer::cache_parameter_sets(const uint8_t *csd0,
@@ -331,7 +338,7 @@ void PsMuxer::cache_parameter_sets(const uint8_t *csd0,
         }
         std::vector<NALU> nalu_vector;
         frame_splitter::split_frame(buffers[i], lengths[i], nalu_vector, codec);
-        for (auto &nalu: nalu_vector) {
+        for (auto &nalu : nalu_vector) {
             if (!nalu.data) {
                 continue;
             }
@@ -353,7 +360,7 @@ void PsMuxer::cache_parameter_sets(const uint8_t *csd0,
         }
     }
     Logger::tag(LOG_TAG).d_box()
-            .add("cache parameter sets")
+            .add("缓存参数集")
             .add_fmt("vps: %s", bytes_to_hex(_vps_cache, _vps_cache.size()).c_str())
             .add_fmt("sps: %s", bytes_to_hex(_sps_cache, _sps_cache.size()).c_str())
             .add_fmt("pps: %s", bytes_to_hex(_pps_cache, _pps_cache.size()).c_str())
@@ -366,11 +373,12 @@ void PsMuxer::release() {
     _vps_cache.clear();
     _sps_cache.clear();
     _pps_cache.clear();
+    _config_cache.clear();
     _is_waiting_for_idr = true;
     _is_idr_sent = false;
     _muxer_callback = nullptr;
 
-    Logger::tag(LOG_TAG).i("PsMuxer released");
+    Logger::tag(LOG_TAG).i("PsMuxer 已释放");
 }
 
 std::string PsMuxer::bytes_to_hex(const std::vector<uint8_t> &data, size_t length) { // NOLINT
@@ -378,7 +386,7 @@ std::string PsMuxer::bytes_to_hex(const std::vector<uint8_t> &data, size_t lengt
         return "";
     }
     std::string str;
-    size_t len = std::min(length, data.size());
+    const size_t len = std::min(length, data.size());
     str.reserve(len * 3);
     for (size_t i = 0; i < len; i++) {
         char hex_byte[4];
@@ -386,7 +394,7 @@ std::string PsMuxer::bytes_to_hex(const std::vector<uint8_t> &data, size_t lengt
         str += hex_byte;
         if (i < len - 1) {
             // 只在中间加空格，末尾不加
-            str += " ";
+            str += ' ';
         }
     }
     return str;
